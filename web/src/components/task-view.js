@@ -78,8 +78,7 @@
 
     return h('div', { className: 'space-y-2 border-t border-[#F1F5F9] pt-3.5' },
       h('div', { className: 'flex items-center justify-between' },
-        h('span', { className: 'text-[11.5px] font-semibold text-[#0F172A]' }, '最新进度（本地）' + (entries.length ? (' · ' + entries.length) : '')),
-        h('span', { className: 'text-[10.5px] text-[#94A3B8]' }, '仅存本地，同步至周报')
+        h('span', { className: 'text-[11.5px] font-semibold text-[#0F172A]' }, '最新进度' + (entries.length ? (' · ' + entries.length) : ''))
       ),
       h('form', { onSubmit: submit, className: 'flex items-center gap-1.5' },
         h('input', {
@@ -88,7 +87,7 @@
           disabled: submitting,
           onChange: function (e) { setDraft(e.target.value); },
           placeholder: '补充最新进度，回车保存...',
-          className: 'h-8 flex-1 rounded-[9px] border border-[#DCE4F2] bg-white px-2.5 text-[12px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:outline-none'
+          className: 'h-8 flex-1 rounded-[9px] border border-[#DCE4F2] bg-white px-2.5 text-[11.5px] text-[#0F172A] placeholder:text-[11px] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:outline-none'
         }),
         h('button', {
           type: 'submit',
@@ -530,11 +529,7 @@
         entries: progressEntries,
         onAdd: onAddProgress,
         onRemove: onRemoveProgress
-      }),
-
-      h('div', { className: 'border-t border-[#F1F5F9] pt-2.5 text-[11px] text-[#94A3B8]' },
-        '任务主体由主管（' + (task.leaderName || '团队主管') + '）在 planZeal 中维护；上方「最新进度」保存在本地'
-      )
+      })
     );
   }
 
