@@ -991,6 +991,7 @@
     if (s.indexOf('控制塔') >= 0) return '控制塔';
     if (s.indexOf('天眼') >= 0) return '天眼';
     if (s.indexOf('jusgo') >= 0) return 'jusgo';
+    if (s.indexOf('大数据') >= 0) return '大数据';
     return s;
   }
 

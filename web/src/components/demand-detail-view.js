@@ -8,7 +8,7 @@
   var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   var PRIORITY_OPTIONS = ['P0', 'P1', 'P2', 'P3'];
   var SYSTEM_OPTIONS = ['业务中台', '智链平台', '技术中台'];
-  var BUSINESS_SIDE_OPTIONS = ['天眼', '控制塔', 'JusGo', 'Juslink 自营', '4PL'];
+  var BUSINESS_SIDE_OPTIONS = ['天眼', '控制塔', 'JusGo', 'Juslink 自营', '4PL', '大数据'];
 
   function splitBusinessSides(raw) {
     if (!raw) return [];
@@ -23,6 +23,7 @@
       else if (s.toLowerCase().indexOf('jusgo') === 0) mapped = 'JusGo';
       else if (s.indexOf('自营') >= 0 || s.toLowerCase().indexOf('juslink') === 0) mapped = 'Juslink 自营';
       else if (s.toUpperCase().indexOf('4PL') === 0) mapped = '4PL';
+      else if (s.indexOf('大数据') >= 0) mapped = '大数据';
       if (mapped && !seen[mapped]) {
         seen[mapped] = true;
         out.push(mapped);

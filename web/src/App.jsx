@@ -202,7 +202,7 @@ function AppleWorkstation() {
   var VERSION_STATUS_OPTIONS = DEMAND_STATUS_OPTIONS;
   var DEMAND_PRIORITY_OPTIONS = ['P0 / 非常重要', 'P1 / 重要', 'P2 / 一般', 'P3 / 低'];
   var BUG_PRIORITY_OPTIONS = ['P0 / 阻断性', 'P1 / 严重', 'P2 / 一般', 'P3 / 轻微'];
-  var DEMAND_BUSINESS_SIDE_OPTIONS = ['天眼', '控制塔', 'JusGo', 'Juslink 自营', '4PL'];
+  var DEMAND_BUSINESS_SIDE_OPTIONS = ['天眼', '控制塔', 'JusGo', 'Juslink 自营', '4PL', '大数据'];
   var _useStateDemandFields = useState(createEmptyDemandFields()),
     _useStateDemandFields2 = _slicedToArray(_useStateDemandFields, 2),
     demandFields = _useStateDemandFields2[0],
@@ -480,7 +480,7 @@ function AppleWorkstation() {
     var remarkStr = String(payload.remark || '').trim();
     var verNo = String(payload.versionNo || '').trim();
     var verId = String(payload.versionId || '').trim();
-    var logSummary = detailStr || '新建需求';
+    var logSummary = (detailStr.split(/\r?\n/)[0] || '').trim() || '新建需求';
 
     var matchedVersion = null;
     if (verId || verNo) {
@@ -502,7 +502,7 @@ function AppleWorkstation() {
       title: String(payload.title || '').trim(),
       pinyin: typeof charToPinyinInitials === 'function' ? charToPinyinInitials(payload.title) : '',
       current_log: logSummary,
-      logs: [{ log: logSummary, date: today, attachments: [] }],
+      logs: [],
       associated_party: '',
       special: String(payload.milestone || '').trim(),
       tags: sys,
@@ -691,13 +691,14 @@ function AppleWorkstation() {
       var bsStr = Array.isArray(d.business_side) ? d.business_side.join('、') : String(d.business_side || '');
       var sys = d.system || '业务中台';
       var st = d.status || '规划中';
-      var detail = d.detail || '';
+      var detail = String(d.detail || '').trim();
+      var firstLineSummary = (detail.split(/\r?\n/)[0] || '').trim() || 'AI 指令创建需求';
       return {
         id: String(Date.now() + idx + Math.floor(Math.random() * 1000)),
         title: d.title,
         pinyin: typeof charToPinyinInitials === 'function' ? charToPinyinInitials(d.title) : '',
-        current_log: detail || 'AI 指令创建需求',
-        logs: [{ log: detail || 'AI 指令创建需求', date: today, attachments: [] }],
+        current_log: firstLineSummary,
+        logs: [],
         associated_party: bsStr,
         special: d.milestone || '',
         tags: sys,
@@ -721,6 +722,7 @@ function AppleWorkstation() {
           expected_launch_date: d.planned_launch_date || '',
           wecom_remark: d.remark || '',
           remark: d.remark || '',
+          detail_spec: detail,
           detail: detail
         }
       };

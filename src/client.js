@@ -31,7 +31,8 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function KorinDeskWorkbench() {
+    function KorinDeskWorkbench(props) {
+      const hidden = Boolean(props && props.hidden);
       return h(
         'div',
         {
@@ -39,9 +40,9 @@ window.__ModuleLoader__.load({
             width: '100%',
             height: '100%',
             minHeight: 0,
-            display: 'flex',
+            display: hidden ? 'none' : 'flex',
             flexDirection: 'column',
-            background: '#ffffff',
+            background: '#F5F7FC',
             overflow: 'hidden',
           },
         },
@@ -54,7 +55,7 @@ window.__ModuleLoader__.load({
             flex: 1,
             border: 0,
             display: 'block',
-            background: '#ffffff',
+            background: '#F5F7FC',
           },
         })
       );
@@ -69,7 +70,10 @@ window.__ModuleLoader__.load({
             () => store.getSnapshot().activePanelId === PANEL_ID
           )
         : true;
-      return active ? h(KorinDeskWorkbench) : null;
+      const mountedRef = React.useRef(false);
+      if (active) mountedRef.current = true;
+      if (!mountedRef.current) return null;
+      return h(KorinDeskWorkbench, { hidden: !active });
     }
 
     function registerBetterSidebarTab(ctx) {

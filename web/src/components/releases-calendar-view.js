@@ -83,6 +83,7 @@
       else if (s.toLowerCase().indexOf('jusgo') === 0) mapped = 'JusGo';
       else if (s.indexOf('自营') >= 0 || s.toLowerCase().indexOf('juslink') === 0) mapped = 'Juslink 自营';
       else if (s.toUpperCase().indexOf('4PL') === 0) mapped = '4PL';
+      else if (s.indexOf('大数据') >= 0) mapped = '大数据';
       if (mapped && !seen[mapped]) {
         seen[mapped] = true;
         out.push(mapped);
