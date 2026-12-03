@@ -463,6 +463,9 @@ export function createKorinDeskHandler(options = {}) {
     if (!rawText) throw Object.assign(new Error('请输入任务内容'), { status: 400 })
 
     let enriched = { text: rawText }
+    let aiUsed = false
+    let aiEngine = ''
+    let aiError = ''
     if (hostCtx) {
       const now = new Date()
       const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
@@ -482,14 +485,16 @@ export function createKorinDeskHandler(options = {}) {
       const user = `今天是 ${today}（${weekday}）。\n用户输入：${rawText}`
 
       try {
-        const { text } = await callDshHostModel(hostCtx, {
+        const { text, model } = await callDshHostModel(hostCtx, {
           system,
           user,
-          maxTokens: 500,
-          timeoutMs: 20_000,
+          maxTokens: 1600,
+          timeoutMs: 35_000,
         })
         const parsed = extractJson(text)
         if (parsed && typeof parsed === 'object' && parsed.title) {
+          aiUsed = true
+          aiEngine = `dsh:${model}`
           enriched = {
             text: rawText,
             title: String(parsed.title).trim(),
@@ -501,13 +506,18 @@ export function createKorinDeskHandler(options = {}) {
             materialsPending: Number(parsed.materialsPending) || 0,
             steps: Array.isArray(parsed.steps) ? parsed.steps : [],
           }
+        } else {
+          aiError = '模型返回非 JSON'
         }
-      } catch (_err) {
-        // Fallback to raw local store parsing
+      } catch (err) {
+        aiError = (err && err.message) || '模型调用失败'
       }
+    } else {
+      aiError = 'DSH 模型上下文未就绪'
     }
 
-    return localTaskStore.add(enriched)
+    const saved = localTaskStore.add(enriched)
+    return { ...saved, aiUsed, aiEngine, aiError }
   }
 
   async function handleRequest(req, res) {

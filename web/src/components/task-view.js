@@ -555,11 +555,17 @@
         return;
       }
       setAdding(true);
-      api.localTaskAdd(text).then(function () {
+      api.localTaskAdd(text).then(function (res) {
         setQuickText('');
         setAdding(false);
         setTab('active');
-        showToast('已创建本地任务');
+        if (res && res.aiUsed) {
+          showToast('已由 AI 解析并创建任务');
+        } else if (res && res.aiError) {
+          showToast('已创建任务（AI 未生效：' + res.aiError + '）');
+        } else {
+          showToast('已创建本地任务（请 Cmd + Q 重启 DSH 激活 AI 解析）');
+        }
         loadTasks(true);
       }).catch(function (err) {
         setAdding(false);
