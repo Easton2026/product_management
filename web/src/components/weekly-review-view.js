@@ -501,7 +501,7 @@
           style: { background: accentBg, color: accentColor },
           className: 'flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-bold'
         }, index),
-        h('h3', { className: 'text-[15px] font-semibold text-[#0F172A]' }, title)
+        h('h3', { className: 'text-[17px] font-bold tracking-[-0.015em] text-[#0F172A]' }, title)
       ),
 
       versionGroups.length === 0
@@ -654,7 +654,7 @@
             style: { background: '#EEF2FF', color: '#0022AB' },
             className: 'flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-bold'
           }, '3'),
-          h('h3', { className: 'text-[15px] font-semibold text-[#0F172A]' }, '正在执行的其他事务')
+          h('h3', { className: 'text-[17px] font-bold tracking-[-0.015em] text-[#0F172A]' }, '正在执行的其他事务')
         ),
         affairs.length > 0 && h('span', { className: 'text-[11.5px] text-[#94A3B8]' }, '按截止日期由近到远排序')
       ),
@@ -761,7 +761,7 @@
             style: { background: accentBg, color: accentColor },
             className: 'flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-bold'
           }, index),
-          h('h3', { className: 'text-[15px] font-semibold text-[#0F172A]' }, title)
+          h('h3', { className: 'text-[17px] font-bold tracking-[-0.015em] text-[#0F172A]' }, title)
         ),
         !editing && !generating && h('button', {
           type: 'button',
@@ -1424,66 +1424,8 @@
         )
       ),
 
-      // 3 Soft KPI Cards (matching reference screenshot)
-      h('section', { className: 'grid grid-cols-1 sm:grid-cols-3 gap-4' },
-        h('div', { className: 'flex items-center gap-4 rounded-[18px] border border-[#EDF1F7] bg-white px-5 py-4 shadow-[0_2px_12px_rgba(15,23,42,0.025)]' },
-          h('span', { className: 'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ECFDF5] text-[#059669]' },
-            h('svg', { className: 'h-5 w-5', fill: 'none', stroke: 'currentColor', strokeWidth: '1.9', viewBox: '0 0 24 24' },
-              h('path', { strokeLinecap: 'round', strokeLinejoin: 'round', d: 'M5 13l4 4L19 7' })
-            )
-          ),
-          h('div', null,
-            h('div', { className: 'text-[24px] font-bold leading-none text-[#0F172A]' }, activeData.launchedOrReady.length),
-            h('div', { className: 'mt-1.5 text-[12px] text-[#64748B]' }, '本周上线 / 可验收')
-          )
-        ),
-        h('div', { className: 'flex items-center gap-4 rounded-[18px] border border-[#EDF1F7] bg-white px-5 py-4 shadow-[0_2px_12px_rgba(15,23,42,0.025)]' },
-          h('span', { className: 'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF7ED] text-[#EA580C]' },
-            h('svg', { className: 'h-5 w-5', fill: 'none', stroke: 'currentColor', strokeWidth: '1.9', viewBox: '0 0 24 24' },
-              h('path', { strokeLinecap: 'round', strokeLinejoin: 'round', d: 'M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z' })
-            )
-          ),
-          h('div', null,
-            h('div', { className: 'text-[24px] font-bold leading-none text-[#0F172A]' }, activeData.inProgress.length),
-            h('div', { className: 'mt-1.5 text-[12px] text-[#64748B]' }, '本周进行中需求')
-          )
-        ),
-        h('div', { className: 'flex items-center gap-4 rounded-[18px] border border-[#EDF1F7] bg-white px-5 py-4 shadow-[0_2px_12px_rgba(15,23,42,0.025)]' },
-          h('span', { className: 'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#0022AB]' },
-            h('svg', { className: 'h-5 w-5', fill: 'none', stroke: 'currentColor', strokeWidth: '1.9', viewBox: '0 0 24 24' },
-              h('path', { strokeLinecap: 'round', strokeLinejoin: 'round', d: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2' })
-            )
-          ),
-          h('div', null,
-            h('div', { className: 'text-[24px] font-bold leading-none text-[#0F172A]' }, activeData.otherAffairs.length),
-            h('div', { className: 'mt-1.5 text-[12px] text-[#64748B]' }, '正在执行的其他事务')
-          )
-        )
-      ),
-
-      // Main Section: AI Weekly Briefing
+      // Main 3 Sections
       h('section', { className: 'space-y-4' },
-        h('div', { className: 'flex items-end justify-between px-1' },
-          h('div', null,
-            h('h2', { className: 'text-[17px] font-bold text-[#0F172A]' }, 'AI 本周汇报'),
-            h('p', { className: 'mt-0.5 text-[12px] text-[#94A3B8]' }, '由 AI 按周会口径归拢生成，点击任意段落可直接修改并自动保存')
-          ),
-          h('div', { className: 'text-right' },
-            h('button', {
-              type: 'button',
-              disabled: generating,
-              onClick: function () { runAiGenerate(selectedWeek, liveData); },
-              className: 'inline-flex items-center gap-1.5 text-[13px] font-medium text-[#0022AB] hover:text-[#00187A] disabled:opacity-50 transition'
-            },
-              h('span', { className: generating ? 'inline-block animate-spin' : '' }, '↻'),
-              h('span', null, generating ? '生成中...' : '刷新')
-            ),
-            h('div', { className: 'mt-0.5 text-[11px] text-[#94A3B8]' },
-              saveHint || (generatedAt ? (formatTimeHHMM(generatedAt) + ' 生成') : '')
-            )
-          )
-        ),
-
         h(VersionDemandGroupCard, {
           index: '1',
           title: '本周上线/可验收',
