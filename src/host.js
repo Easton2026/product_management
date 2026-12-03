@@ -19,6 +19,7 @@ const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbac
 const { createRoadmapStore } = require('../core/roadmap-store.js')
 const { createWeeklyReviewStore, buildWeeklyReviewPrompts, buildLocalWeeklyFallback, cleanParagraph } = require('../core/weekly-review-store.js')
 const { createPzService } = require('../core/pz-service.js')
+const { createLocalTaskStore } = require('../core/local-task-store.js')
 
 const PLUGIN_SESSION_ID = `dsh-korin-desk-${randomUUID()}`
 
@@ -165,6 +166,7 @@ export function createKorinDeskHandler(options = {}) {
   const roadmapStore = createRoadmapStore(dataDir)
   const weeklyReviewStore = createWeeklyReviewStore(dataDir)
   const pzService = createPzService()
+  const localTaskStore = createLocalTaskStore(dataDir)
 
   async function matchMetaWithFallback(body = {}) {
     const dict = metaDictStore.load()
@@ -250,7 +252,9 @@ export function createKorinDeskHandler(options = {}) {
       pzService.listTasks({ status: 'all' }).catch(() => ({ data: [] })),
       pzService.listAssigned().catch(() => ({ data: [] })),
     ])
-    const tasks = Array.isArray(pzTasksRes?.data) ? pzTasksRes.data : []
+    const localTasks = localTaskStore.list()
+    const pzTasks = Array.isArray(pzTasksRes?.data) ? pzTasksRes.data : []
+    const tasks = [...localTasks, ...pzTasks]
     const assignedTasks = Array.isArray(pzAssignedRes?.data) ? pzAssignedRes.data : []
     const prompts = buildCommandPrompts({
       instruction,
@@ -603,6 +607,36 @@ export function createKorinDeskHandler(options = {}) {
         }
         if (req.method === 'POST' && subPath === '/api/pz/tasks/rm') {
           return sendJson(res, 200, await pzService.removeTask(await readJsonBody(req)))
+        }
+        if (req.method === 'GET' && subPath === '/api/local-tasks') {
+          return sendJson(res, 200, { ok: true, data: localTaskStore.list() })
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/add') {
+          return sendJson(res, 200, localTaskStore.add(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/toggle') {
+          return sendJson(res, 200, localTaskStore.toggle(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/move') {
+          return sendJson(res, 200, localTaskStore.move(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/edit') {
+          return sendJson(res, 200, localTaskStore.edit(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/block') {
+          return sendJson(res, 200, localTaskStore.setBlock(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/meeting') {
+          return sendJson(res, 200, localTaskStore.setMeeting(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/materials') {
+          return sendJson(res, 200, localTaskStore.setMaterials(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/step') {
+          return sendJson(res, 200, localTaskStore.stepAction(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/rm') {
+          return sendJson(res, 200, localTaskStore.remove(await readJsonBody(req)))
         }
         const roadmapViewMatch = req.method === 'GET' && subPath.match(/^\/api\/roadmaps\/([a-zA-Z0-9_-]+)\/view$/)
         if (roadmapViewMatch) {

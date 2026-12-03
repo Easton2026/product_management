@@ -902,16 +902,18 @@
     var autoTriggeredRef = useRef({});
 
     useEffect(function () {
-      if (api && api.pzListTasks) {
+      if (api && (api.localTaskList || api.pzListTasks)) {
         Promise.all([
-          api.pzListTasks('todo').catch(function () { return { data: [] }; }),
+          api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
+          api.pzListTasks ? api.pzListTasks('todo').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
           api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] })
         ]).then(function (results) {
-          var own = (results[0] && Array.isArray(results[0].data)) ? results[0].data : [];
-          var assigned = (results[1] && Array.isArray(results[1].data)) ? results[1].data.map(function (t) {
+          var localOwn = (results[0] && Array.isArray(results[0].data)) ? results[0].data.filter(function (t) { return t && t.status !== 'done'; }) : [];
+          var pzOwn = (results[1] && Array.isArray(results[1].data)) ? results[1].data : [];
+          var assigned = (results[2] && Array.isArray(results[2].data)) ? results[2].data.map(function (t) {
             return Object.assign({}, t, { __assigned: true });
           }) : [];
-          setPzTasks(own.concat(assigned));
+          setPzTasks(localOwn.concat(pzOwn, assigned));
         }).catch(function () {});
       }
       if (!api || !api.listWeeklyReviews) {

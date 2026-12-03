@@ -80,6 +80,16 @@
     pzMeetingTask: function (id, stage) { return post('/pz/tasks/meeting', { id: id, stage: stage }); },
     pzMaterialsTask: function (id, state) { return post('/pz/tasks/materials', { id: id, state: state }); },
     pzStepTask: function (payload) { return post('/pz/tasks/step', payload || {}); },
-    pzRemoveTask: function (id) { return post('/pz/tasks/rm', { id: id }); }
+    pzRemoveTask: function (id) { return post('/pz/tasks/rm', { id: id }); },
+    localTaskList: function () { return request('/local-tasks'); },
+    localTaskAdd: function (text) { return post('/local-tasks/add', { text: text }); },
+    localTaskToggle: function (id, done) { return post('/local-tasks/toggle', { id: id, done: Boolean(done) }); },
+    localTaskMove: function (id, quadrant) { return post('/local-tasks/move', { id: id, quadrant: quadrant }); },
+    localTaskEdit: function (payload) { return post('/local-tasks/edit', payload || {}); },
+    localTaskBlock: function (id, reasons) { return post('/local-tasks/block', { id: id, reasons: reasons }); },
+    localTaskMeeting: function (id, stage) { return post('/local-tasks/meeting', { id: id, stage: stage }); },
+    localTaskMaterials: function (id, state) { return post('/local-tasks/materials', { id: id, state: state }); },
+    localTaskStep: function (payload) { return post('/local-tasks/step', payload || {}); },
+    localTaskRemove: function (id) { return post('/local-tasks/rm', { id: id }); }
   };
 })();

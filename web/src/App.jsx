@@ -744,14 +744,17 @@ function AppleWorkstation() {
 
     var api = window.CoreStudioDesktopApi;
     var taskPromises = taskActions.map(function (act) {
-      if (act.type === 'create_task' && api && api.pzAddTask) {
-        return api.pzAddTask(act.text || act.title);
+      var isLocal = String(act.taskId || '').indexOf('lt_') === 0;
+      if (act.type === 'create_task' && api && api.localTaskAdd) {
+        return api.localTaskAdd(act.text || act.title);
       }
-      if (act.type === 'complete_task' && api && api.pzToggleTask) {
-        return api.pzToggleTask(act.taskId, act.done !== false);
+      if (act.type === 'complete_task' && api) {
+        var toggleFn = isLocal ? api.localTaskToggle : api.pzToggleTask;
+        if (toggleFn) return toggleFn(act.taskId, act.done !== false);
       }
-      if (act.type === 'move_task' && api && api.pzMoveTask) {
-        return api.pzMoveTask(act.taskId, act.quadrant);
+      if (act.type === 'move_task' && api) {
+        var moveFn = isLocal ? api.localTaskMove : api.pzMoveTask;
+        if (moveFn) return moveFn(act.taskId, act.quadrant);
       }
       return Promise.resolve();
     });

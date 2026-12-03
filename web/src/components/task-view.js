@@ -315,7 +315,7 @@
       h('div', { className: 'flex items-center justify-between border-t border-[#F1F5F9] pt-3' },
         task.okrName
           ? h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-medium text-[#0022AB] truncate max-w-[180px]' }, 'OKR · ' + task.okrName)
-          : h('span', { className: 'text-[11px] text-[#94A3B8]' }, 'planZeal 同步'),
+          : h('span', { className: 'text-[11px] text-[#94A3B8]' }, task.__source === 'local' ? '本地自建任务' : 'planZeal 同步'),
         !confirmDel
           ? h('button', {
               type: 'button',
@@ -486,28 +486,38 @@
       window.__korinTaskToastTimer = window.setTimeout(function () { setToast(''); }, 2400);
     };
 
+    var isLocalTaskId = function (id) {
+      return String(id || '').indexOf('lt_') === 0;
+    };
+
     var loadTasks = function (silent) {
-      if (!api || !api.pzListTasks) {
+      if (!api || (!api.localTaskList && !api.pzListTasks)) {
         setLoading(false);
-        setError('请先完全退出并重启 DSH Desktop（Cmd + Q）以启用 planZeal 接口。');
+        setError('请先完全退出并重启 DSH Desktop（Cmd + Q）以启用任务接口。');
         return;
       }
       if (!silent) setLoading(true);
       setError('');
       Promise.all([
-        api.pzListTasks('all'),
+        api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
+        api.pzListTasks ? api.pzListTasks('all').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
         api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] })
       ]).then(function (results) {
-        var list = (results[0] && Array.isArray(results[0].data)) ? results[0].data : [];
-        var assignedList = (results[1] && Array.isArray(results[1].data)) ? results[1].data.map(function (t) {
-          return Object.assign({}, t, { __assigned: true });
+        var localList = (results[0] && Array.isArray(results[0].data)) ? results[0].data.map(function (t) {
+          return Object.assign({}, t, { __source: 'local' });
         }) : [];
-        setTasks(list);
+        var pzList = (results[1] && Array.isArray(results[1].data)) ? results[1].data.map(function (t) {
+          return Object.assign({}, t, { __source: 'pz' });
+        }) : [];
+        var assignedList = (results[2] && Array.isArray(results[2].data)) ? results[2].data.map(function (t) {
+          return Object.assign({}, t, { __assigned: true, __source: 'assigned' });
+        }) : [];
+        setTasks(localList.concat(pzList));
         setAssigned(assignedList);
         setLoading(false);
       }).catch(function (err) {
         setLoading(false);
-        setError((err && err.message) || '读取 planZeal 任务失败');
+        setError((err && err.message) || '读取任务失败');
       });
     };
 
@@ -540,12 +550,16 @@
       e.preventDefault();
       var text = quickText.trim();
       if (!text || adding) return;
+      if (!api || !api.localTaskAdd) {
+        showToast('请先重启 DSH Desktop（Cmd + Q）以启用本地任务创建');
+        return;
+      }
       setAdding(true);
-      api.pzAddTask(text).then(function () {
+      api.localTaskAdd(text).then(function () {
         setQuickText('');
         setAdding(false);
         setTab('active');
-        showToast('已添加任务并同步至 planZeal');
+        showToast('已创建本地任务');
         loadTasks(true);
       }).catch(function (err) {
         setAdding(false);
@@ -554,13 +568,13 @@
     };
 
     var handleToggleDone = function (task, nextDone) {
-      // Optimistic update
       setTasks(function (prev) {
         return prev.map(function (t) {
           return t.id === task.id ? Object.assign({}, t, { status: nextDone ? 'done' : 'todo' }) : t;
         });
       });
-      api.pzToggleTask(task.id, nextDone).then(function () {
+      var fn = isLocalTaskId(task.id) ? api.localTaskToggle : api.pzToggleTask;
+      fn(task.id, nextDone).then(function () {
         showToast(nextDone ? '已完成任务' : '已重新打开任务');
         loadTasks(true);
       }).catch(function (err) {
@@ -570,44 +584,51 @@
     };
 
     var handleMoveQuadrant = function (id, qShort) {
-      api.pzMoveTask(id, qShort).then(function () {
+      var fn = isLocalTaskId(id) ? api.localTaskMove : api.pzMoveTask;
+      fn(id, qShort).then(function () {
         showToast('已调整优先级象限');
         loadTasks(true);
       }).catch(function (err) { showToast((err && err.message) || '调整失败'); });
     };
 
     var handleEdit = function (payload) {
-      api.pzEditTask(payload).then(function () {
+      var fn = isLocalTaskId(payload && payload.id) ? api.localTaskEdit : api.pzEditTask;
+      fn(payload).then(function () {
         loadTasks(true);
       }).catch(function (err) { showToast((err && err.message) || '保存失败'); });
     };
 
     var handleSetBlock = function (id, reasons) {
-      api.pzBlockTask(id, reasons).then(function () {
+      var fn = isLocalTaskId(id) ? api.localTaskBlock : api.pzBlockTask;
+      fn(id, reasons).then(function () {
         loadTasks(true);
       }).catch(function (err) { showToast((err && err.message) || '更新阻塞失败'); });
     };
 
     var handleSetMeeting = function (id, stage) {
-      api.pzMeetingTask(id, stage).then(function () {
+      var fn = isLocalTaskId(id) ? api.localTaskMeeting : api.pzMeetingTask;
+      fn(id, stage).then(function () {
         loadTasks(true);
       }).catch(function (err) { showToast((err && err.message) || '更新会议状态失败'); });
     };
 
     var handleSetMaterials = function (id, state) {
-      api.pzMaterialsTask(id, state).then(function () {
+      var fn = isLocalTaskId(id) ? api.localTaskMaterials : api.pzMaterialsTask;
+      fn(id, state).then(function () {
         loadTasks(true);
       }).catch(function (err) { showToast((err && err.message) || '更新材料状态失败'); });
     };
 
     var handleStepAction = function (payload) {
-      api.pzStepTask(payload).then(function () {
+      var fn = isLocalTaskId(payload && payload.id) ? api.localTaskStep : api.pzStepTask;
+      fn(payload).then(function () {
         loadTasks(true);
       }).catch(function (err) { showToast((err && err.message) || '步骤更新失败'); });
     };
 
     var handleRemove = function (id) {
-      api.pzRemoveTask(id).then(function () {
+      var fn = isLocalTaskId(id) ? api.localTaskRemove : api.pzRemoveTask;
+      fn(id).then(function () {
         setSelectedId('');
         showToast('已删除任务');
         loadTasks(true);
@@ -664,6 +685,12 @@
           isAssigned && h('span', {
             className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]'
           }, '主管指派' + (t.leaderName ? (' · ' + t.leaderName) : '')),
+          !isAssigned && t.__source === 'pz' && h('span', {
+            className: 'rounded-full border border-[#DCE4F2] bg-[#F8FAFC] px-2 py-0.5 text-[10.5px] font-medium text-[#64748B]'
+          }, 'planZeal'),
+          !isAssigned && t.__source === 'local' && h('span', {
+            className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]'
+          }, '本地'),
           badges.map(function (b) {
             return h('span', {
               key: b,
@@ -793,7 +820,7 @@
           value: quickText,
           disabled: adding,
           onChange: function (e) { setQuickText(e.target.value); },
-          placeholder: '输入一句话快速添加任务，如：明天下午3点和王总开会讨论预算（回车 AI 自动拆解并同步 planZeal）',
+          placeholder: '输入一句话快速创建本地任务，如：明天下午3点和王总开会讨论预算（回车即刻保存）',
           className: 'flex-1 bg-transparent text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none'
         }),
         h('button', {
