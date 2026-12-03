@@ -1,0 +1,1019 @@
+(function () {
+  var React = window.React;
+  if (!React) return;
+  var h = React.createElement;
+  var useState = React.useState;
+  var useMemo = React.useMemo;
+  var useEffect = React.useEffect;
+  var useRef = React.useRef;
+
+  var SYSTEM_OPTIONS = [
+    { id: '', label: 'All', fullName: '全部系统', dot: '#64748B', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' },
+    { id: '智链平台', label: 'IChain', fullName: '智链平台', dot: '#0022AB', bg: '#EEF3FE', color: '#0022AB', border: '#D4E1FC' },
+    { id: '业务中台', label: 'Biz', fullName: '业务中台', dot: '#0F766E', bg: '#F0FDFA', color: '#0F766E', border: '#CCFBF1' },
+    { id: '技术中台', label: 'Tech', fullName: '技术中台', dot: '#475569', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' }
+  ];
+
+  var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
+  var WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+  function getSystemMeta(sys) {
+    return SYSTEM_OPTIONS.find(function (s) { return s.id === sys; }) || SYSTEM_OPTIONS[2];
+  }
+
+  function normalizeVersionStatus(status) {
+    var text = String(status || '规划中').trim();
+    if (text.indexOf('取消') >= 0 || text.indexOf('作废') >= 0) return '已取消';
+    if (text.indexOf('上线') >= 0 || text.indexOf('完成') >= 0 || text.indexOf('完毕') >= 0) return '已上线';
+    if (text.indexOf('验收') >= 0 || text.indexOf('UAT') >= 0) return '验收中';
+    if (text.indexOf('测试') >= 0 || text.indexOf('SIT') >= 0 || text.indexOf('提测') >= 0) return '测试中';
+    if (text.indexOf('研发') >= 0 || text.indexOf('进行') >= 0 || text.indexOf('处理') >= 0) return '研发中';
+    return '规划中';
+  }
+
+  function getStatusStyle(status) {
+    var s = normalizeVersionStatus(status);
+    // 科学冷暖色阶（适配瑞幸钴蓝 #0022AB，彻底避开显脏的黄绿/青柠色）：
+    // 规划中(玫红) → 研发中(暖橙) → 测试中(琥珀金) → 验收中(青黛绿) → 已上线(翡翠绿)
+    if (s === '已上线') return { bg: '#ECFDF5', color: '#047857', border: '#A7F3D0', dot: '#059669', cardBg: '#FFFFFF', cardBorder: '#D5EEDF', shortLabel: '已发' };
+    if (s === '验收中') return { bg: '#F0FDFA', color: '#0F766E', border: '#99F6E4', dot: '#0D9488', cardBg: '#FFFFFF', cardBorder: '#CDEAE5', shortLabel: '验收' };
+    if (s === '测试中') return { bg: '#FFFBEB', color: '#B45309', border: '#FDE68A', dot: '#D97706', cardBg: '#FFFFFF', cardBorder: '#F3E4BE', shortLabel: '测试' };
+    if (s === '研发中') return { bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA', dot: '#EA580C', cardBg: '#FFFFFF', cardBorder: '#F5DBC4', shortLabel: '研发' };
+    if (s === '已取消') return { bg: '#F1F5F9', color: '#64748B', border: '#E2E8F0', dot: '#94A3B8', cardBg: '#F8FAFC', cardBorder: '#E2E8F0', shortLabel: '取消' };
+    return { bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3', dot: '#E11D48', cardBg: '#FFFFFF', cardBorder: '#F5D0D8', shortLabel: '规划' };
+  }
+
+  function extractIsoDate(raw) {
+    var m = String(raw || '').trim().match(/(\d{4})-(\d{2})-(\d{2})/);
+    return m ? (m[1] + '-' + m[2] + '-' + m[3]) : '';
+  }
+
+  function extractPureVersion(raw) {
+    var s = String(raw || '').trim();
+    if (!s || s === '—' || s === '-') return '';
+    var m = s.match(/V\d+(?:\.\d+){1,3}/i);
+    return m ? m[0].toUpperCase() : s;
+  }
+
+  function cleanDemandTitle(title) {
+    return String(title || '').trim().replace(/^(管理端|客户端|基础能力|桌面端插件|平台底座)\s*[·•\-—–:]\s*/, '').trim();
+  }
+
+  function splitBusinessSides(raw) {
+    if (!raw) return [];
+    var seen = {};
+    var out = [];
+    String(raw).split(/[,，、;；/]+/).forEach(function (part) {
+      var s = part.trim();
+      if (!s) return;
+      var mapped = '';
+      if (s.indexOf('天眼') === 0) mapped = '天眼';
+      else if (s.indexOf('控制塔') === 0) mapped = '控制塔';
+      else if (s.toLowerCase().indexOf('jusgo') === 0) mapped = 'JusGo';
+      else if (s.indexOf('自营') >= 0 || s.toLowerCase().indexOf('juslink') === 0) mapped = 'Juslink 自营';
+      else if (s.toUpperCase().indexOf('4PL') === 0) mapped = '4PL';
+      if (mapped && !seen[mapped]) {
+        seen[mapped] = true;
+        out.push(mapped);
+      }
+    });
+    return out;
+  }
+
+  function buildInstantFallbackSummary(demands) {
+    if (!demands || !demands.length) return '暂未关联需求';
+    var titles = demands.map(function (d) { return cleanDemandTitle(d.title); }).filter(Boolean);
+    if (!titles.length) return '正在汇总本版本核心能力';
+    if (titles.length === 1) return String(demands[0].detail || titles[0]).slice(0, 34);
+    return '涵盖' + titles.slice(0, 3).join('、') + '等能力交付';
+  }
+
+  function computeDemandSignature(demands) {
+    return (demands || [])
+      .map(function (d) {
+        return String(d.id) + ':' + String(d.title || '').trim() + ':' + String(d.detail || '').slice(0, 50);
+      })
+      .sort()
+      .join('|');
+  }
+
+  function formatDateYmd(date) {
+    var y = date.getFullYear();
+    var m = String(date.getMonth() + 1).padStart(2, '0');
+    var d = String(date.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + d;
+  }
+
+  function formatCnDate(isoDate) {
+    var m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return { dateText: '', weekdayText: '' };
+    var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    var dt = new Date(Date.UTC(y, mo - 1, d, 12, 0, 0));
+    var days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    return { dateText: y + '年' + mo + '月' + d + '日', weekdayText: days[dt.getUTCDay()] || '' };
+  }
+
+  function downloadBase64File(file) {
+    var binary = atob(file.base64 || '');
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    var blob = new Blob([bytes], { type: file.mime || 'application/octet-stream' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = file.name || 'release-file';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+      if (a.parentNode) a.parentNode.removeChild(a);
+    }, 1500);
+  }
+
+  // 构建整月（按周一~周日排布）的日期矩阵
+  function buildMonthDays(year, monthIndex) {
+    var firstDay = new Date(year, monthIndex, 1);
+    var startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+    var gridStart = new Date(year, monthIndex, 1 - startOffset);
+    var lastDay = new Date(year, monthIndex + 1, 0);
+    var endOffset = 6 - ((lastDay.getDay() + 6) % 7);
+    var totalDays = startOffset + lastDay.getDate() + endOffset;
+    var days = [];
+    for (var i = 0; i < totalDays; i += 1) {
+      var dt = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+      days.push({
+        date: dt,
+        ymd: formatDateYmd(dt),
+        dayNum: dt.getDate(),
+        inCurrentMonth: dt.getMonth() === monthIndex
+      });
+    }
+    return days;
+  }
+
+  // 构建单周（周一~周日 7 天）
+  function buildWeekDays(anchorDate) {
+    var offset = (anchorDate.getDay() + 6) % 7;
+    var monday = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate() - offset);
+    var days = [];
+    for (var i = 0; i < 7; i += 1) {
+      var dt = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      days.push({
+        date: dt,
+        ymd: formatDateYmd(dt),
+        dayNum: dt.getDate(),
+        monthNum: dt.getMonth() + 1,
+        inCurrentMonth: true
+      });
+    }
+    return days;
+  }
+
+  function ReleasesCalendarView(props) {
+    var items = props.items || [];
+    var versionRecords = props.versionRecords || [];
+    var activeSystem = props.activeSystem || '';
+    var onChangeSystem = props.onChangeSystem || function () {};
+    var onBackToBacklog = props.onBackToBacklog || function () {};
+    var onCreateVersion = props.onCreateVersion || function () {};
+    var onOpenDemandDetail = props.onOpenDemandDetail || function () {};
+    var onSaveVersion = props.onSaveVersion || function () {};
+    var onDeleteVersion = props.onDeleteVersion || function () {};
+    var onUpdateVersionStatus = props.onUpdateVersionStatus || function () {};
+    var onUpdateVersionDates = props.onUpdateVersionDates || function () {};
+
+    var todayStr = useMemo(function () { return formatDateYmd(new Date()); }, []);
+
+    var _calMode = useState('month'); // 'month' | 'week'
+    var calMode = _calMode[0], setCalMode = _calMode[1];
+
+    var _anchorDate = useState(function () { return new Date(); });
+    var anchorDate = _anchorDate[0], setAnchorDate = _anchorDate[1];
+
+    var _selectedKey = useState('');
+    var selectedKey = _selectedKey[0], setSelectedKey = _selectedKey[1];
+
+    var _editorOpen = useState(false);
+    var editorOpen = _editorOpen[0], setEditorOpen = _editorOpen[1];
+
+    var _editingTarget = useState(null);
+    var editingTarget = _editingTarget[0], setEditingTarget = _editingTarget[1];
+
+    var _detailOpen = useState(false);
+    var detailOpen = _detailOpen[0], setDetailOpen = _detailOpen[1];
+
+    var _summariesMap = useState({}); // { [versionKey]: { summary, signature, engine } }
+    var summariesMap = _summariesMap[0], setSummariesMap = _summariesMap[1];
+
+    var _generatingKeys = useState({});
+    var generatingKeys = _generatingKeys[0], setGeneratingKeys = _generatingKeys[1];
+
+    var _exporting = useState(false);
+    var exporting = _exporting[0], setExporting = _exporting[1];
+
+    var _releasePackOpen = useState(false);
+    var releasePackOpen = _releasePackOpen[0], setReleasePackOpen = _releasePackOpen[1];
+
+    var _toast = useState('');
+    var toast = _toast[0], setToast = _toast[1];
+
+    var inflightSigRef = useRef({});
+    var initializedAnchorRef = useRef(false);
+
+    // 1. 聚合全部版本（合并手动版本记录 + 需求表里标了版本号的自动聚合版本）
+    var allVersions = useMemo(function () {
+      var DEMAND_CATS = ['业务中台', '智链平台', '技术中台'];
+      var demandItems = (items || []).filter(function (it) {
+        return it && DEMAND_CATS.indexOf(String(it.tags || '').trim()) >= 0;
+      });
+
+      function toDemandSummaryObj(it) {
+        var f = it.demand_fields || {};
+        var detail = String(f.detail_spec || f.detail || f.description || it.current_log || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        var remark = String(f.wecom_remark || f.remark || '').trim();
+        var businessSides = splitBusinessSides(f.business_side || '');
+        return {
+          id: String(it.id),
+          item: it,
+          title: String(it.title || '未命名需求').trim(),
+          detail: detail,
+          status: String(it.status || f.status || '规划中').trim(),
+          priority: String(f.priority || 'P1').trim(),
+          system: String(it.tags || '业务中台').trim(),
+          moduleText: String(f.system_module || f.module || '').trim(),
+          businessSides: businessSides,
+          acceptanceDate: extractIsoDate(f.acceptance_date),
+          releaseDate: extractIsoDate(f.planned_launch_date || f.expected_launch_date),
+          remark: remark,
+          hasBlocker: Boolean(remark && remark !== '—')
+        };
+      }
+
+      var map = {};
+
+      // 先载入手工创建的版本记录
+      (versionRecords || []).forEach(function (v) {
+        if (!v) return;
+        var f = v.fields || {};
+        var verNo = extractPureVersion(v.version_no || f.version_no || '');
+        if (!verNo) return;
+        var sys = String(v.system || '智链平台').trim();
+        var explicitIds = Array.isArray(v.linked_demand_ids) ? v.linked_demand_ids.map(String) : [];
+        var linked = demandItems.filter(function (it) {
+          if (explicitIds.indexOf(String(it.id)) >= 0) return true;
+          var df = it.demand_fields || {};
+          var vText = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ');
+          return vText.toUpperCase().indexOf(verNo.toUpperCase()) >= 0;
+        }).map(toDemandSummaryObj);
+
+        var launchDate = extractIsoDate(f.actual_launch_time || v.actual_launch_time || f.planned_launch_time || v.planned_launch_time || f.target_date || v.target_date);
+        if (!launchDate) {
+          var dRels = linked.map(function (d) { return d.releaseDate; }).filter(Boolean).sort();
+          if (dRels.length) launchDate = dRels[dRels.length - 1];
+        }
+        var acceptanceDate = extractIsoDate(f.dev_test_time || f.acceptance_time || f.acceptance_date);
+        if (!acceptanceDate) {
+          var dAccs = linked.map(function (d) { return d.acceptanceDate; }).filter(Boolean).sort();
+          if (dAccs.length) acceptanceDate = dAccs[dAccs.length - 1];
+        }
+
+        var key = sys + '::' + verNo;
+        map[key] = {
+          versionKey: key,
+          versionNo: verNo,
+          system: sys,
+          status: normalizeVersionStatus(v.status || f.status),
+          launchDate: launchDate,
+          acceptanceDate: acceptanceDate,
+          reviewDate: extractIsoDate(f.review_time),
+          linkedDemands: linked,
+          record: v,
+          isVirtual: false
+        };
+      });
+
+      // 再聚合仅在需求表里出现版本号的虚拟版本
+      var virtualBuckets = {};
+      demandItems.forEach(function (it) {
+        var df = it.demand_fields || {};
+        var verNo = extractPureVersion(df.iteration_version || df.version_no || df.version || '');
+        if (!verNo) return;
+        var sys = String(it.tags || '业务中台').trim();
+        // 如果已存在同版本号记录（哪怕系统不同先按同版本归并或按系统区分）
+        var exactKey = sys + '::' + verNo;
+        if (map[exactKey]) return;
+        var anySameVerKey = Object.keys(map).find(function (k) { return map[k].versionNo === verNo; });
+        if (anySameVerKey) return;
+        if (!virtualBuckets[exactKey]) {
+          virtualBuckets[exactKey] = { verNo: verNo, sys: sys, demands: [] };
+        }
+        virtualBuckets[exactKey].demands.push(toDemandSummaryObj(it));
+      });
+
+      Object.keys(virtualBuckets).forEach(function (key) {
+        var b = virtualBuckets[key];
+        var rels = b.demands.map(function (d) { return d.releaseDate; }).filter(Boolean).sort();
+        var accs = b.demands.map(function (d) { return d.acceptanceDate; }).filter(Boolean).sort();
+        var allDone = b.demands.length > 0 && b.demands.every(function (d) { return d.status === '已上线'; });
+        var anyTesting = b.demands.some(function (d) { return d.status === '测试中' || d.status === '验收中'; });
+        var anyDev = b.demands.some(function (d) { return d.status === '研发中'; });
+        var derivedStatus = allDone ? '已上线' : anyTesting ? '测试中' : anyDev ? '研发中' : '规划中';
+
+        map[key] = {
+          versionKey: key,
+          versionNo: b.verNo,
+          system: b.sys,
+          status: derivedStatus,
+          launchDate: rels.length ? rels[rels.length - 1] : '',
+          acceptanceDate: accs.length ? accs[accs.length - 1] : '',
+          reviewDate: '',
+          linkedDemands: b.demands,
+          record: null,
+          isVirtual: true
+        };
+      });
+
+      return Object.keys(map)
+        .map(function (k) {
+          var v = map[k];
+          var doneCount = v.linkedDemands.filter(function (d) { return d.status === '已上线'; }).length;
+          var blockers = v.linkedDemands.filter(function (d) { return d.hasBlocker; });
+          var notifySet = {};
+          var notifyParties = [];
+          v.linkedDemands.forEach(function (d) {
+            (d.businessSides || []).forEach(function (s) {
+              if (!notifySet[s]) {
+                notifySet[s] = true;
+                notifyParties.push(s);
+              }
+            });
+          });
+          return Object.assign({}, v, {
+            doneCount: doneCount,
+            totalCount: v.linkedDemands.length,
+            pct: v.linkedDemands.length ? Math.round((doneCount / v.linkedDemands.length) * 100) : (v.status === '已上线' ? 100 : 0),
+            blockers: blockers,
+            notifyParties: notifyParties,
+            signature: computeDemandSignature(v.linkedDemands),
+            fallbackSummary: buildInstantFallbackSummary(v.linkedDemands)
+          });
+        })
+        .filter(function (v) {
+          if (activeSystem && v.system !== activeSystem) return false;
+          return true;
+        })
+        .sort(function (a, b) {
+          var da = a.launchDate || '9999-12-31';
+          var db = b.launchDate || '9999-12-31';
+          return da.localeCompare(db);
+        });
+    }, [items, versionRecords, activeSystem]);
+
+    // 2. 加载持久化 AI 版本总结缓存
+    useEffect(function () {
+      var api = window.CoreStudioDesktopApi;
+      if (!api || !api.loadReleaseSummaries) return;
+      api.loadReleaseSummaries().then(function (res) {
+        if (res && res.summaries && typeof res.summaries === 'object') {
+          setSummariesMap(res.summaries);
+        }
+      }).catch(function () {});
+    }, []);
+
+    // 3. 监听版本关联需求变化：signature 变化或缺失时自动触发 AI 生成并同步更新
+    function triggerSummaryForVersion(v, force) {
+      var api = window.CoreStudioDesktopApi;
+      if (!api || !api.generateReleaseSummary || !v || !v.linkedDemands.length) return;
+      var inflightToken = v.versionKey + '::' + v.signature;
+      if (!force && inflightSigRef.current[inflightToken]) return;
+      inflightSigRef.current[inflightToken] = true;
+
+      setGeneratingKeys(function (prev) {
+        var next = Object.assign({}, prev);
+        next[v.versionKey] = true;
+        return next;
+      });
+
+      api.generateReleaseSummary({
+        versionKey: v.versionKey,
+        versionNo: v.versionNo,
+        system: v.system,
+        signature: v.signature,
+        force: Boolean(force),
+        demands: v.linkedDemands.map(function (d) {
+          return { id: d.id, title: d.title, detail: d.detail };
+        })
+      }).then(function (res) {
+        if (res && res.summary) {
+          setSummariesMap(function (prev) {
+            var next = Object.assign({}, prev);
+            next[v.versionKey] = {
+              summary: res.summary,
+              signature: res.signature || v.signature,
+              engine: res.engine || ''
+            };
+            return next;
+          });
+        }
+      }).catch(function () {
+        // 静默兜底使用本地 fallbackSummary
+      }).finally(function () {
+        setGeneratingKeys(function (prev) {
+          var next = Object.assign({}, prev);
+          delete next[v.versionKey];
+          return next;
+        });
+      });
+    }
+
+    useEffect(function () {
+      allVersions.forEach(function (v) {
+        if (!v.linkedDemands.length) return;
+        var cached = summariesMap[v.versionKey];
+        if (!cached || cached.signature !== v.signature || !cached.summary) {
+          triggerSummaryForVersion(v, false);
+        }
+      });
+    }, [allVersions, summariesMap]);
+
+    // 4. 初次进入智能定位到有版本的月份 + 自动默认选中最近版本
+    useEffect(function () {
+      if (!allVersions.length) return;
+      if (!selectedKey || !allVersions.some(function (v) { return v.versionKey === selectedKey; })) {
+        var preferred = allVersions.find(function (v) { return v.status !== '已上线' && v.launchDate; })
+          || allVersions.find(function (v) { return v.launchDate; })
+          || allVersions[0];
+        if (preferred) setSelectedKey(preferred.versionKey);
+      }
+      if (!initializedAnchorRef.current) {
+        initializedAnchorRef.current = true;
+        var curYm = todayStr.slice(0, 7);
+        var hasInCurMonth = allVersions.some(function (v) { return (v.launchDate || '').slice(0, 7) === curYm; });
+        if (!hasInCurMonth) {
+          var firstDated = allVersions.find(function (v) { return v.status !== '已上线' && v.launchDate; })
+            || allVersions.find(function (v) { return v.launchDate; });
+          if (firstDated && firstDated.launchDate) {
+            var p = firstDated.launchDate.split('-');
+            setAnchorDate(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
+          }
+        }
+      }
+    }, [allVersions, selectedKey, todayStr]);
+
+    // 月份快捷跳转列表（仅含真实存在版本的月份）
+    var populatedMonths = useMemo(function () {
+      var counts = {};
+      allVersions.forEach(function (v) {
+        if (!v.launchDate) return;
+        var ym = v.launchDate.slice(0, 7);
+        counts[ym] = (counts[ym] || 0) + 1;
+      });
+      return Object.keys(counts).sort().map(function (ym) {
+        return { ym: ym, count: counts[ym] };
+      });
+    }, [allVersions]);
+
+    // 日期索引
+    var launchByDate = useMemo(function () {
+      var map = {};
+      allVersions.forEach(function (v) {
+        if (!v.launchDate) return;
+        if (!map[v.launchDate]) map[v.launchDate] = [];
+        map[v.launchDate].push(v);
+      });
+      return map;
+    }, [allVersions]);
+
+    var acceptByDate = useMemo(function () {
+      var map = {};
+      allVersions.forEach(function (v) {
+        if (!v.acceptanceDate || v.acceptanceDate === v.launchDate) return;
+        if (!map[v.acceptanceDate]) map[v.acceptanceDate] = [];
+        map[v.acceptanceDate].push(v);
+      });
+      return map;
+    }, [allVersions]);
+
+    var undatedVersions = useMemo(function () {
+      return allVersions.filter(function (v) { return !v.launchDate; });
+    }, [allVersions]);
+
+    var calendarDays = useMemo(function () {
+      return calMode === 'week'
+        ? buildWeekDays(anchorDate)
+        : buildMonthDays(anchorDate.getFullYear(), anchorDate.getMonth());
+    }, [calMode, anchorDate]);
+
+    var selectedVersion = useMemo(function () {
+      return allVersions.find(function (v) { return v.versionKey === selectedKey; }) || allVersions[0] || null;
+    }, [allVersions, selectedKey]);
+
+    function showToast(msg) {
+      setToast(msg);
+      setTimeout(function () {
+        setToast(function (cur) { return cur === msg ? '' : cur; });
+      }, 4200);
+    }
+
+    function shiftCalendar(delta) {
+      setAnchorDate(function (prev) {
+        if (calMode === 'week') {
+          return new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + delta * 7);
+        }
+        return new Date(prev.getFullYear(), prev.getMonth() + delta, 1);
+      });
+    }
+
+    function jumpToYm(ym) {
+      var p = ym.split('-');
+      setAnchorDate(new Date(Number(p[0]), Number(p[1]) - 1, 1));
+      setCalMode('month');
+    }
+
+    function getVersionDisplaySummary(v) {
+      if (!v) return '';
+      var cached = summariesMap[v.versionKey];
+      if (cached && cached.summary && cached.signature === v.signature) return cached.summary;
+      if (cached && cached.summary) return cached.summary;
+      return v.fallbackSummary;
+    }
+
+    function handleExportReleaseDocs(v) {
+      if (!v) return;
+      var api = window.CoreStudioDesktopApi;
+      if (!api || !api.createReleaseDocuments) {
+        showToast('发版文档接口未就绪');
+        return;
+      }
+      var cn = formatCnDate(v.launchDate || todayStr);
+      var updateItems = v.linkedDemands.map(function (d) {
+        return d.detail ? (d.title + '：' + d.detail) : d.title;
+      });
+      if (!updateItems.length) updateItems = ['待补充本次版本更新内容'];
+      setExporting(true);
+      api.createReleaseDocuments({
+        releaseSystemName: v.system || '业务中台',
+        releaseVersionNo: v.versionNo,
+        releaseDateText: cn.dateText,
+        releaseWeekdayText: cn.weekdayText,
+        updateItems: updateItems
+      }).then(function (res) {
+        var previewTitles = v.linkedDemands.map(function (d) { return d.title; }).slice(0, 2).join('、');
+        var countHint = v.linkedDemands.length > 0
+          ? ('（含 ' + v.linkedDemands.length + ' 项：' + previewTitles + (v.linkedDemands.length > 2 ? ' 等' : '') + '）')
+          : '';
+        if (res && res.zipFile) {
+          downloadBase64File(res.zipFile);
+          showToast('已生成并下载发版三件套：' + res.zipFile.name + countHint);
+        } else if (res && res.files && res.files.length) {
+          res.files.forEach(downloadBase64File);
+          showToast('已生成并下载 ' + res.files.length + ' 份发版文档' + countHint);
+        }
+      }).catch(function (err) {
+        showToast('生成失败：' + (err && err.message ? err.message : String(err)));
+      }).finally(function () {
+        setExporting(false);
+      });
+    }
+
+    var calTitle = calMode === 'week'
+      ? (calendarDays[0].monthNum + '月' + calendarDays[0].dayNum + '日 – ' + calendarDays[6].monthNum + '月' + calendarDays[6].dayNum + '日')
+      : (anchorDate.getFullYear() + ' 年 ' + (anchorDate.getMonth() + 1) + ' 月');
+
+    var activeYm = anchorDate.getFullYear() + '-' + String(anchorDate.getMonth() + 1).padStart(2, '0');
+
+    return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pb-4 space-y-4' },
+      // 1. 冻结吸顶页头（与 Backlog 完全同款同位）
+      h('header', {
+        className: 'sticky top-0 z-30 -mx-5 flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F4]/70 bg-[#F3F6FB]/92 px-5 py-3.5 backdrop-blur-md'
+      },
+        h('div', {
+          className: 'inline-flex flex-wrap items-center gap-2 rounded-full border border-[#DCE4F2] bg-white p-1 shadow-[0_2px_10px_rgba(15,23,42,0.045)]'
+        },
+          h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5' },
+            SYSTEM_OPTIONS.map(function (sys) {
+              var active = activeSystem === sys.id;
+              return h('button', {
+                key: sys.id || 'all',
+                type: 'button',
+                title: sys.fullName,
+                onClick: function () { onChangeSystem(sys.id); },
+                className: 'rounded-full px-3 py-1.5 text-[12.5px] tracking-[-0.01em] transition-all ' +
+                  (active
+                    ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]'
+                    : 'font-medium text-[#64748B] hover:text-[#0F172A]')
+              }, sys.label);
+            })
+          ),
+          h('span', { className: 'h-4 w-px bg-[#E2E8F4]' }),
+          h('div', { className: 'inline-flex items-center gap-0.5' },
+            h('button', {
+              type: 'button',
+              onClick: onBackToBacklog,
+              className: 'rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-[#64748B] hover:text-[#0F172A] transition-all'
+            }, 'Backlog'),
+            h('button', {
+              type: 'button',
+              className: 'rounded-full bg-[#0F172A] px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-white shadow-[0_2px_8px_rgba(15,23,42,0.18)] transition-all'
+            }, 'Releases')
+          )
+        ),
+        h('div', { className: 'flex items-center gap-2.5 shrink-0' },
+          h('button', {
+            type: 'button',
+            onClick: function () {
+              setEditingTarget(null);
+              setEditorOpen(true);
+            },
+            className: 'h-[34px] px-4 rounded-full bg-[#0022AB] hover:bg-[#00187A] text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(0,34,171,0.22)] transition-all'
+          }, '+ 新增版本')
+        )
+      ),
+
+      toast && h('div', { className: 'rounded-[12px] border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-2 text-[12px] font-medium text-[#15803D]' }, toast),
+
+      // 2. 主体分栏：左侧 3/4 周历表格 + 右侧 1/4 版本详情栏
+      h('div', { className: 'grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(310px,1fr)] items-start' },
+        // 左侧 3/4：按周排布的发版日历表格
+        h('section', { className: 'overflow-hidden rounded-[18px] border border-[#DFE6F3] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.035)]' },
+          // 日历控制栏
+          h('div', { className: 'flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF2F8] px-4 py-3' },
+            h('div', { className: 'flex flex-wrap items-center gap-2' },
+              h('div', { className: 'inline-flex items-center rounded-full border border-[#E2E8F4] bg-[#F8FAFD] p-0.5' },
+                h('button', {
+                  type: 'button',
+                  onClick: function () { shiftCalendar(-1); },
+                  className: 'flex h-7 w-7 items-center justify-center rounded-full text-[13px] text-[#475569] hover:bg-white hover:text-[#0F172A] transition-colors'
+                }, '‹'),
+                h('span', { className: 'px-2.5 text-[13px] font-bold tracking-[-0.01em] text-[#0F172A] tabular-nums' }, calTitle),
+                h('button', {
+                  type: 'button',
+                  onClick: function () { shiftCalendar(1); },
+                  className: 'flex h-7 w-7 items-center justify-center rounded-full text-[13px] text-[#475569] hover:bg-white hover:text-[#0F172A] transition-colors'
+                }, '›')
+              ),
+              h('button', {
+                type: 'button',
+                onClick: function () { setAnchorDate(new Date()); },
+                className: 'h-7 rounded-full border border-[#E2E8F4] bg-white px-3 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB]/35 hover:text-[#0022AB] transition-colors'
+              }, '今天'),
+              h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5' },
+                h('button', {
+                  type: 'button',
+                  onClick: function () { setCalMode('month'); },
+                  className: 'rounded-full px-2.5 py-1 text-[11.5px] transition-all ' + (calMode === 'month' ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]' : 'font-medium text-[#64748B] hover:text-[#0F172A]')
+                }, '月历'),
+                h('button', {
+                  type: 'button',
+                  onClick: function () { setCalMode('week'); },
+                  className: 'rounded-full px-2.5 py-1 text-[11.5px] transition-all ' + (calMode === 'week' ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]' : 'font-medium text-[#64748B] hover:text-[#0F172A]')
+                }, '单周')
+              )
+            )
+          ),
+
+          // 周一 ~ 周日表头
+          h('div', { className: 'grid grid-cols-7 border-b border-[#EEF2F8] bg-[#F8FAFD]' },
+            WEEKDAYS.map(function (wd, idx) {
+              return h('div', {
+                key: wd,
+                className: 'py-2 text-center text-[11px] font-semibold ' + (idx >= 5 ? 'text-[#94A3B8]' : 'text-[#475569]')
+              }, wd);
+            })
+          ),
+
+          // 日历网格
+          h('div', { className: 'grid grid-cols-7 divide-x divide-y divide-[#EEF2F8]' },
+            calendarDays.map(function (cell) {
+              var isToday = cell.ymd === todayStr;
+              var dayReleases = launchByDate[cell.ymd] || [];
+
+              return h('div', {
+                key: cell.ymd,
+                className: 'flex flex-col p-2 transition-colors ' +
+                  (calMode === 'week' ? 'min-h-[380px]' : 'min-h-[118px]') + ' ' +
+                  (cell.inCurrentMonth ? 'bg-white' : 'bg-[#FAFBFD]')
+              },
+                // 日期角标
+                h('div', { className: 'mb-1.5 flex items-center justify-between' },
+                  h('span', {
+                    className: 'inline-flex h-6 min-w-[24px] items-center justify-center rounded-full px-1 text-[11.5px] font-semibold tabular-nums ' +
+                      (isToday
+                        ? 'bg-[#0022AB] text-white shadow-[0_2px_6px_rgba(0,34,171,0.28)]'
+                        : cell.inCurrentMonth ? 'text-[#334155]' : 'text-[#CBD5E1]')
+                  }, calMode === 'week' ? (cell.monthNum + '/' + cell.dayNum) : cell.dayNum),
+                  dayReleases.length > 0 && h('span', { className: 'text-[10px] font-medium text-[#94A3B8] tabular-nums' }, dayReleases.length + '版')
+                ),
+
+                // 版本卡片（月历下同日 ≥2 版自动切紧凑条，单日 1 版或单周视图完整展开）
+                (function () {
+                  var isCompact = calMode === 'month' && dayReleases.length >= 2;
+                  return h('div', { className: 'flex flex-col ' + (isCompact ? 'gap-1' : 'gap-1.5') },
+                    dayReleases.map(function (v) {
+                      var selected = selectedVersion && selectedVersion.versionKey === v.versionKey;
+                      var vSt = getStatusStyle(v.status);
+                      var sysMeta = getSystemMeta(v.system);
+                      var summaryText = getVersionDisplaySummary(v);
+                      var isGen = Boolean(generatingKeys[v.versionKey]);
+
+                      return h('button', {
+                        key: v.versionKey,
+                        type: 'button',
+                        onClick: function () { setSelectedKey(v.versionKey); },
+                        style: {
+                          backgroundColor: selected ? vSt.bg : vSt.cardBg,
+                          borderColor: selected ? vSt.dot : vSt.cardBorder,
+                          borderLeftWidth: '3px',
+                          borderLeftColor: vSt.dot,
+                          boxShadow: selected ? ('0 4px 12px ' + vSt.dot + '1F') : '0 1px 2px rgba(15,23,42,0.03)'
+                        },
+                        className: 'w-full rounded-[9px] border text-left transition-all cursor-pointer hover:shadow-sm ' +
+                          (isCompact ? 'py-1.5 pl-2 pr-1.5' : 'py-2 pl-2.5 pr-2')
+                      },
+                        h('div', { className: 'flex items-center justify-between gap-1' },
+                          h('div', { className: 'flex min-w-0 items-center gap-1' },
+                            h('span', { className: 'h-1.5 w-1.5 shrink-0 rounded-full', style: { backgroundColor: vSt.dot } }),
+                            h('span', { className: 'truncate font-bold text-[#0F172A] tabular-nums ' + (isCompact ? 'text-[11px]' : 'text-[11.5px]') }, v.versionNo),
+                            !activeSystem && h('span', {
+                              title: sysMeta.fullName,
+                              className: 'shrink-0 rounded bg-[#F1F5F9] px-1 py-0 text-[9px] font-medium text-[#64748B]'
+                            }, sysMeta.label)
+                          ),
+                          h('div', { className: 'flex shrink-0 items-center gap-1' },
+                            v.blockers.length > 0 && h('span', {
+                              title: '含 ' + v.blockers.length + ' 项堵点',
+                              className: 'h-1.5 w-1.5 rounded-full bg-[#EA580C]'
+                            }),
+                            h('span', {
+                              className: 'text-[9.5px] font-semibold',
+                              style: { color: vSt.color }
+                            }, vSt.shortLabel)
+                          )
+                        ),
+                        h('div', {
+                          className: (isCompact
+                            ? 'mt-0.5 truncate text-[10px] leading-snug text-[#64748B]'
+                            : ('mt-1 text-[10.5px] leading-snug text-[#475569] ' + (calMode === 'week' ? 'line-clamp-4' : 'line-clamp-2'))),
+                          title: summaryText
+                        }, isGen ? 'AI 总结中...' : summaryText)
+                      );
+                    })
+                  );
+                })()
+              );
+            })
+          ),
+
+          // 待定上线日的版本条（仅当存在时展示）
+          undatedVersions.length > 0 && h('div', {
+            className: 'flex flex-wrap items-center gap-2 border-t border-[#EEF2F8] bg-[#F8FAFD] px-4 py-2.5'
+          },
+            h('span', { className: 'text-[11px] font-semibold text-[#64748B]' }, '待定上线日：'),
+            undatedVersions.map(function (v) {
+              var selected = selectedVersion && selectedVersion.versionKey === v.versionKey;
+              var vSt = getStatusStyle(v.status);
+              return h('button', {
+                key: v.versionKey,
+                type: 'button',
+                onClick: function () { setSelectedKey(v.versionKey); },
+                style: {
+                  backgroundColor: selected ? vSt.bg : '#FFFFFF',
+                  borderColor: selected ? vSt.dot : vSt.cardBorder,
+                  boxShadow: selected ? ('0 2px 8px ' + vSt.dot + '20') : undefined
+                },
+                className: 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold text-[#0F172A] transition-all'
+              },
+                h('span', { className: 'h-1.5 w-1.5 rounded-full', style: { backgroundColor: vSt.dot } }),
+                h('span', null, v.versionNo),
+                h('span', { className: 'max-w-[140px] truncate font-normal text-[#64748B]' }, getVersionDisplaySummary(v))
+              );
+            })
+          )
+        ),
+
+        // 右侧 1/4：实时版本详情检查栏（sticky 跟随）
+        h('aside', {
+          className: 'sticky top-[74px] overflow-hidden rounded-[18px] border border-[#DFE6F3] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.04)]'
+        },
+          !selectedVersion
+            ? h('div', { className: 'px-5 py-14 text-center space-y-2' },
+                h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, '暂无版本记录'),
+                h('p', { className: 'text-[11.5px] text-[#94A3B8]' }, '点击右上角「+ 新增版本」，或在 Backlog 给需求填上版本号即可自动出现在日历中')
+              )
+            : (function () {
+                var v = selectedVersion;
+                var sysMeta = getSystemMeta(v.system);
+                var stStyle = getStatusStyle(v.status);
+                var summaryText = getVersionDisplaySummary(v);
+                var isGen = Boolean(generatingKeys[v.versionKey]);
+
+                return h('div', { className: 'flex flex-col' },
+                  // 顶部版本头
+                  h('div', { className: 'border-b border-[#EEF2F8] px-4 py-3.5 space-y-2.5' },
+                    h('div', { className: 'flex items-start justify-between gap-2' },
+                      h('div', { className: 'flex flex-wrap items-center gap-1.5' },
+                        h('h2', { className: 'text-[17px] font-bold tracking-[-0.02em] text-[#0F172A] tabular-nums' }, v.versionNo),
+                        h('span', {
+                          className: 'rounded-full border px-2 py-0.5 text-[10.5px] font-semibold',
+                          style: { backgroundColor: sysMeta.bg, color: sysMeta.color, borderColor: sysMeta.border }
+                        }, sysMeta.label)
+                      ),
+                      h('button', {
+                        type: 'button',
+                        onClick: function () {
+                          setEditingTarget(v);
+                          setEditorOpen(true);
+                        },
+                        className: 'shrink-0 rounded-full border border-[#DCE4F2] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#475569] hover:border-[#0022AB]/40 hover:text-[#0022AB] transition-colors'
+                      }, '编辑')
+                    ),
+
+                    // 状态切换（切换后同步该版本下所有需求的状态，绝不修改上线日）
+                    h('div', { className: 'flex items-center justify-between gap-2' },
+                      h('select', {
+                        value: v.status,
+                        onChange: function (e) {
+                          var nextSt = e.target.value;
+                          onUpdateVersionStatus(v, nextSt);
+                          showToast('已将 ' + v.versionNo + (v.totalCount ? (' 及 ' + v.totalCount + ' 条关联需求') : '') + '状态同步为「' + nextSt + '」');
+                        },
+                        className: 'h-[24px] rounded-full border px-2.5 text-[11px] font-semibold outline-none cursor-pointer',
+                        style: { backgroundColor: stStyle.bg, color: stStyle.color, borderColor: stStyle.border }
+                      },
+                        STATUS_OPTIONS.map(function (opt) { return h('option', { key: opt, value: opt }, opt); })
+                      ),
+                      h('span', { className: 'text-[11px] font-semibold text-[#0022AB] tabular-nums' },
+                        v.doneCount + ' / ' + v.totalCount + ' 已上线 (' + v.pct + '%)'
+                      )
+                    ),
+
+                    // 进度条（颜色随版本状态联动）
+                    h('div', { className: 'h-1.5 w-full overflow-hidden rounded-full bg-[#EEF2F8]' },
+                      h('div', {
+                        className: 'h-full rounded-full transition-all',
+                        style: { width: v.pct + '%', backgroundColor: stStyle.dot }
+                      })
+                    )
+                  ),
+
+                  // AI 版本内容总结 + 时间节点 + 堵点
+                  h('div', { className: 'space-y-3 border-b border-[#EEF2F8] px-4 py-3.5' },
+                    // AI 总结卡
+                    h('div', { className: 'rounded-[12px] border border-[#DCE6FF] bg-[#F5F8FF] p-3' },
+                      h('div', { className: 'mb-1 flex items-center justify-between gap-2' },
+                        h('span', { className: 'text-[11px] font-semibold text-[#0022AB]' }, '✨ AI 版本内容总结'),
+                        v.linkedDemands.length > 0 && h('button', {
+                          type: 'button',
+                          disabled: isGen,
+                          onClick: function () { triggerSummaryForVersion(v, true); },
+                          className: 'text-[10.5px] font-medium text-[#64748B] hover:text-[#0022AB] disabled:opacity-45'
+                        }, isGen ? '生成中...' : '刷新')
+                      ),
+                      h('p', { className: 'text-[12px] leading-relaxed text-[#1E293B]' },
+                        isGen ? '正在根据当前关联需求提炼版本总结...' : summaryText
+                      )
+                    ),
+
+                    // 关键时间节点（手动可控，切状态绝不自动篡改）
+                    h('div', { className: 'grid grid-cols-2 gap-2' },
+                      h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
+                        h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, '验收日'),
+                        v.record
+                          ? h(window.KorinDateInput, {
+                              value: v.acceptanceDate || '',
+                              onChange: function (val) { onUpdateVersionDates(v.record, { acceptanceDate: val }); },
+                              showIcon: 'hover',
+                              className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11.5px] hover:border-[#CBD5E7] hover:bg-white',
+                              valueClassName: 'font-semibold text-[#334155]'
+                            })
+                          : h('div', { className: 'mt-0.5 text-[12px] font-semibold text-[#334155] tabular-nums' }, v.acceptanceDate || '待定')
+                      ),
+                      h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
+                        h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, '上线日'),
+                        v.record
+                          ? h(window.KorinDateInput, {
+                              value: v.launchDate || '',
+                              onChange: function (val) { onUpdateVersionDates(v.record, { launchDate: val }); },
+                              showIcon: 'hover',
+                              className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11.5px] hover:border-[#CBD5E7] hover:bg-white',
+                              valueClassName: 'font-bold text-[#0022AB]'
+                            })
+                          : h('div', { className: 'mt-0.5 text-[12px] font-bold text-[#0022AB] tabular-nums' }, v.launchDate || '待定')
+                      )
+                    ),
+
+                    // 需通知业务方汇总（有才显示，发版前一眼确认拉谁通知）
+                    v.notifyParties && v.notifyParties.length > 0 && h('div', { className: 'rounded-[10px] border border-[#DCE6FF] bg-[#F8FAFF] px-3 py-2 space-y-1.5' },
+                      h('div', { className: 'text-[10.5px] font-semibold text-[#475569]' }, '需通知关联业务方'),
+                      h('div', { className: 'flex flex-wrap gap-1.5' },
+                        v.notifyParties.map(function (party) {
+                          return h('span', {
+                            key: party,
+                            className: 'inline-flex items-center rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]'
+                          }, party);
+                        })
+                      )
+                    ),
+
+                    // 堵点提醒（有才显示）
+                    v.blockers.length > 0 && h('div', { className: 'rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-2 space-y-1' },
+                      h('div', { className: 'text-[11px] font-bold text-[#C2410C]' }, '⚠ 含 ' + v.blockers.length + ' 项堵点风险'),
+                      v.blockers.map(function (b) {
+                        return h('div', { key: b.id, className: 'text-[11px] leading-snug text-[#9A3412]' },
+                          h('span', { className: 'font-semibold' }, b.title + '：'),
+                          b.remark
+                        );
+                      })
+                    )
+                  ),
+
+                  // 关联需求清单
+                  h('div', { className: 'px-4 py-3' },
+                    h('div', { className: 'mb-2 flex items-center justify-between' },
+                      h('span', { className: 'text-[11.5px] font-semibold text-[#475569]' }, '包含需求 (' + v.linkedDemands.length + ')')
+                    ),
+                    v.linkedDemands.length === 0
+                      ? h('div', { className: 'rounded-[10px] border border-dashed border-[#DCE4F2] py-6 text-center text-[11.5px] text-[#94A3B8]' }, '暂未关联需求')
+                      : h('div', { className: 'max-h-[34vh] overflow-y-auto divide-y divide-[#F1F5FB] pr-1' },
+                          v.linkedDemands.map(function (d) {
+                            var dSt = getStatusStyle(d.status);
+                            return h('button', {
+                              key: d.id,
+                              type: 'button',
+                              onClick: function () { onOpenDemandDetail(d.item); },
+                              className: 'group flex w-full flex-col gap-1 py-2 text-left transition-colors hover:bg-[#F8FAFD] rounded-[8px] px-1.5 -mx-1.5'
+                            },
+                              h('div', { className: 'flex items-start justify-between gap-2' },
+                                h('span', { className: 'text-[12px] font-semibold text-[#0F172A] group-hover:text-[#0022AB] leading-snug' }, d.title),
+                                h('span', {
+                                  className: 'shrink-0 rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold',
+                                  style: { backgroundColor: dSt.bg, color: dSt.color, borderColor: dSt.border }
+                                }, d.status)
+                              ),
+                              h('div', { className: 'flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#94A3B8]' },
+                                h('span', { className: 'font-semibold text-[#64748B]' }, d.priority),
+                                d.businessSides && d.businessSides.length > 0 && d.businessSides.map(function (side) {
+                                  return h('span', {
+                                    key: 'ds-' + side,
+                                    className: 'rounded-full bg-[#EEF3FE] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#0022AB]'
+                                  }, side);
+                                }),
+                                d.moduleText && h('span', { className: 'truncate' }, '· ' + d.moduleText.replace(/^中台\s*[-—–]\s*/, '')),
+                                d.hasBlocker && h('span', { className: 'shrink-0 font-semibold text-[#EA580C]' }, '· 堵点')
+                              )
+                            );
+                          })
+                        )
+                  ),
+
+                  // 底部操作按钮
+                  h('div', { className: 'border-t border-[#EEF2F8] bg-[#F8FAFD] px-4 py-3' },
+                    h('button', {
+                      type: 'button',
+                      disabled: exporting,
+                      onClick: function () { setReleasePackOpen(true); },
+                      className: 'w-full rounded-full bg-[#0022AB] hover:bg-[#00187A] py-2 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(0,34,171,0.2)] disabled:opacity-50 transition-all'
+                    }, '发版资料 · 文案与三件套')
+                  )
+                );
+              })()
+        )
+      ),
+
+      // 当前页双栏「新增 / 编辑版本」弹窗
+      window.VersionEditorModal && h(window.VersionEditorModal, {
+        open: editorOpen,
+        editingVersion: editingTarget,
+        defaultSystem: activeSystem || '智链平台',
+        items: items,
+        versionRecords: versionRecords,
+        onClose: function () { setEditorOpen(false); },
+        onSave: function (payload) {
+          onSaveVersion(payload);
+          var nextKey = (payload.system || '智链平台') + '::' + extractPureVersion(payload.versionNo);
+          setSelectedKey(nextKey);
+          if (payload.launchDate) {
+            var dp = payload.launchDate.split('-');
+            if (dp.length === 3) setAnchorDate(new Date(Number(dp[0]), Number(dp[1]) - 1, Number(dp[2])));
+          }
+          showToast('已保存版本 ' + payload.versionNo + '（关联 ' + (payload.linkedDemandIds || []).length + ' 条需求）');
+        },
+        onDelete: function (rec) {
+          onDeleteVersion(rec);
+          setSelectedKey('');
+          showToast('已删除版本，原关联需求已退回需求池');
+        }
+      }),
+
+      // 发版资料弹窗（OA 影响范围/发版内容复制 + 三件套单下/打包下载）
+      window.ReleasePackModal && h(window.ReleasePackModal, {
+        open: releasePackOpen,
+        version: selectedVersion,
+        onClose: function () { setReleasePackOpen(false); },
+        onToast: showToast
+      })
+    );
+  }
+
+  window.ReleasesCalendarView = ReleasesCalendarView;
+})();

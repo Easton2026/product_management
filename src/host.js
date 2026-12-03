@@ -1,0 +1,497 @@
+// dsh-korin-desk host 半片：挂载 /korin-desk/* 路由，完整承载 Korin Desk 后端与静态页面。
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const { openCoreStudioDatabase } = require('../core/database.js')
+const { createAiService } = require('../core/ai-service.js')
+const { createReleaseService } = require('../core/release-service.js')
+const { parseWecomSheet } = require('../core/wecom-sheet-parser.js')
+const { createMetaDictStore } = require('../core/meta-dict.js')
+const { extractJson, buildMatchPrompts, sanitizeAiResult, localFallbackMatch } = require('../core/meta-matcher.js')
+const { buildCommandPrompts, parseAiCommandResponse, sanitizeCommandPlan } = require('../core/ai-command.js')
+const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbackSummary, sanitizeSummaryText } = require('../core/release-summary.js')
+
+const PLUGIN_SESSION_ID = `dsh-korin-desk-${randomUUID()}`
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+const PLUGIN_ROOT = path.resolve(__dirname, '..')
+const WEB_ROOT = path.join(PLUGIN_ROOT, 'web')
+const WEEKLY_SCRIPT = path.join(PLUGIN_ROOT, 'scripts', 'generate-product-weekly-meeting.js')
+const ROUTE_PREFIX = '/korin-desk'
+const MAX_BODY_BYTES = 20 * 1024 * 1024
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.jsx': 'text/babel; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+}
+
+export function resolveDataDir() {
+  if (process.env.KORIN_DESK_DATA_DIR) {
+    return path.resolve(process.env.KORIN_DESK_DATA_DIR)
+  }
+  const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  return path.join(dshHome, 'korin-desk')
+}
+
+function sendJson(res, status, data) {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.end(JSON.stringify(data))
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > MAX_BODY_BYTES) {
+        reject(Object.assign(new Error('Request body too large'), { status: 413 }))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      if (!chunks.length) return resolve({})
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+      } catch {
+        reject(Object.assign(new Error('Invalid JSON payload'), { status: 400 }))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function runWeeklyMeetingScript(dataDir, options = {}) {
+  return new Promise((resolve, reject) => {
+    const args = [WEEKLY_SCRIPT, '--data-dir', dataDir]
+    if (options.date) args.push('--date', String(options.date))
+    if (options.dryRun) args.push('--dry-run')
+    execFile(process.execPath, args, { timeout: 30_000 }, (error, stdout, stderr) => {
+      if (error) {
+        reject(new Error((stderr || error.message || '周会生成失败').trim()))
+        return
+      }
+      resolve({ ok: true, stdout: stdout.trim(), stderr: stderr.trim() })
+    })
+  })
+}
+
+function serveStaticFile(res, subPath) {
+  let relativePath = decodeURIComponent(subPath || '/')
+  if (relativePath === '/' || relativePath === '') relativePath = '/index.html'
+  const filePath = path.normalize(path.join(WEB_ROOT, relativePath))
+  if (!filePath.startsWith(WEB_ROOT)) {
+    res.statusCode = 403
+    res.end('Forbidden')
+    return
+  }
+  fs.readFile(filePath, (error, data) => {
+    if (error) {
+      res.statusCode = 404
+      res.end('Not found')
+      return
+    }
+    const ext = path.extname(filePath).toLowerCase()
+    res.statusCode = 200
+    res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream')
+    res.setHeader('Cache-Control', ext === '.html' ? 'no-cache' : 'private, max-age=300')
+    res.end(data)
+  })
+}
+
+async function callDshHostModel(ctx, { system, user, maxTokens = 800, timeoutMs = 25_000 }) {
+  if (!ctx || typeof ctx.get !== 'function') throw new Error('DSH 上下文不可用')
+  const llm = ctx.get('llm')
+  const selection = ctx.get('agentDefaultModel')?.currentSelection?.()
+  if (!llm || !selection?.provider || !selection?.model) {
+    throw new Error('DSH 默认模型未就绪')
+  }
+  const signal = AbortSignal.timeout(timeoutMs)
+  const call = await llm.prepareCall(
+    { provider: selection.provider, model: selection.model, maxTokens },
+    signal,
+    (controls, model) => {
+      const effort = model?.reasoning?.efforts?.[0]?.id
+      return { ...controls, ...(effort === undefined ? {} : { reasoningEffort: effort }) }
+    },
+  )
+  let text = ''
+  for await (const chunk of call.stream({
+    ...call.config,
+    system,
+    messages: [{ role: 'user', content: [{ type: 'text', text: user }], source: { kind: 'dsh-korin-desk' } }],
+    sessionId: PLUGIN_SESSION_ID,
+    signal,
+  })) {
+    if (chunk.type === 'text-delta') text += chunk.text
+    else if (chunk.type === 'finish' && ['error', 'aborted'].includes(chunk.reason?.kind)) {
+      throw new Error(chunk.reason?.failure?.message || 'DSH 模型调用失败')
+    }
+  }
+  return { text, model: selection.model }
+}
+
+export function createKorinDeskHandler(options = {}) {
+  const dataDir = options.dataDir ? path.resolve(options.dataDir) : resolveDataDir()
+  const hostCtx = options.ctx || null
+  const store = openCoreStudioDatabase(dataDir)
+  const aiService = createAiService(dataDir)
+  const releaseService = createReleaseService(PLUGIN_ROOT)
+  const metaDictStore = createMetaDictStore(dataDir)
+  const releaseSummaryStore = createReleaseSummaryStore(dataDir)
+
+  async function matchMetaWithFallback(body = {}) {
+    const dict = metaDictStore.load()
+    const sysScope = String(body.system || '').trim()
+    const sysModules = sysScope && dict.modulesBySystem && Array.isArray(dict.modulesBySystem[sysScope]) && dict.modulesBySystem[sysScope].length
+      ? dict.modulesBySystem[sysScope]
+      : dict.modules
+    const modules = Array.isArray(body.modules) && body.modules.length ? body.modules : sysModules
+    const moduleDescriptions = (body.moduleDescriptions && typeof body.moduleDescriptions === 'object')
+      ? { ...dict.moduleDescriptions, ...body.moduleDescriptions }
+      : dict.moduleDescriptions
+    const milestones = Array.isArray(body.milestones) && body.milestones.length ? body.milestones : dict.milestones
+    const input = {
+      system: sysScope,
+      title: String(body.title || '').trim(),
+      detail: String(body.detail || '').trim(),
+      remark: String(body.remark || '').trim(),
+      modules,
+      moduleDescriptions,
+      milestones,
+      examples: Array.isArray(body.examples) ? body.examples : [],
+    }
+    if (!input.title && !input.detail) {
+      throw Object.assign(new Error('请先填写需求名称或详情'), { status: 400 })
+    }
+
+    const prompts = buildMatchPrompts(input)
+
+    // Tier 1: DSH host default LLM (zero config!)
+    if (hostCtx) {
+      try {
+        const { text, model } = await callDshHostModel(hostCtx, prompts)
+        const parsed = extractJson(text)
+        const clean = sanitizeAiResult(parsed, modules, milestones)
+        if (clean.modules.length || clean.milestone) {
+          return { ok: true, engine: `dsh:${model}`, ...clean }
+        }
+      } catch (_err) {
+        // Fall through to Tier 2 / Tier 3
+      }
+    }
+
+    // Tier 2: Korin Desk standalone AI config (if enabled)
+    try {
+      const cfg = aiService.loadConfig()
+      if (cfg && cfg.enabled && cfg.baseUrl && cfg.model && cfg.hasApiKey) {
+        const draftRes = await aiService.createDraft(`${prompts.system}\n\n${prompts.user}`)
+        const raw = draftRes?.draft?.raw || JSON.stringify(draftRes?.draft || {})
+        const parsed = typeof draftRes?.draft === 'object' && draftRes.draft.modules ? draftRes.draft : extractJson(raw)
+        const clean = sanitizeAiResult(parsed, modules, milestones)
+        if (clean.modules.length || clean.milestone) {
+          return { ok: true, engine: `custom:${cfg.model}`, ...clean }
+        }
+      }
+    } catch (_err) {
+      // Fall through to Tier 3
+    }
+
+    // Tier 3: Local keyword + historical similarity fallback
+    return localFallbackMatch(input)
+  }
+
+  async function parseAiCommandWithDsh(body = {}) {
+    const instruction = String(body.instruction || '').trim()
+    if (!instruction) {
+      throw Object.assign(new Error('请先输入自然语言指令'), { status: 400 })
+    }
+    const dict = metaDictStore.load()
+    const metaDict = {
+      modulesBySystem: body.metaDict?.modulesBySystem || dict.modulesBySystem,
+      moduleDescriptions: body.metaDict?.moduleDescriptions || dict.moduleDescriptions,
+      modules: Array.isArray(body.metaDict?.modules) && body.metaDict.modules.length ? body.metaDict.modules : dict.modules,
+      milestones: Array.isArray(body.metaDict?.milestones) && body.metaDict.milestones.length ? body.metaDict.milestones : dict.milestones,
+    }
+    const demands = Array.isArray(body.demands) ? body.demands : []
+    const activeSystem = String(body.activeSystem || '').trim()
+    const prompts = buildCommandPrompts({
+      instruction,
+      currentPlan: body.currentPlan || null,
+      history: Array.isArray(body.history) ? body.history : [],
+      demands,
+      metaDict,
+      activeSystem,
+    })
+
+    let lastError = null
+
+    // Tier 1: DSH native default model (zero config!)
+    if (hostCtx) {
+      try {
+        const { text, model } = await callDshHostModel(hostCtx, {
+          ...prompts,
+          maxTokens: 3600,
+          timeoutMs: 60_000,
+        })
+        const parsed = parseAiCommandResponse(text)
+        if (!parsed) throw new Error('模型未返回有效内容，请重试')
+        const clean = sanitizeCommandPlan(parsed, { demands, metaDict, activeSystem })
+        return { ok: true, engine: `dsh:${model}`, ...clean }
+      } catch (err) {
+        lastError = err
+      }
+    }
+
+    // Tier 2: Custom standalone AI config (optional fallback)
+    try {
+      const cfg = aiService.loadConfig()
+      if (cfg && cfg.enabled && cfg.baseUrl && cfg.model && cfg.hasApiKey) {
+        const draftRes = await aiService.createDraft(`${prompts.system}\n\n${prompts.user}`)
+        const raw = draftRes?.draft?.raw || JSON.stringify(draftRes?.draft || {})
+        const parsed = typeof draftRes?.draft === 'object' && Array.isArray(draftRes.draft.actions)
+          ? draftRes.draft
+          : extractJson(raw)
+        if (parsed) {
+          const clean = sanitizeCommandPlan(parsed, { demands, metaDict, activeSystem })
+          return { ok: true, engine: `custom:${cfg.model}`, ...clean }
+        }
+      }
+    } catch (err) {
+      lastError = err
+    }
+
+    throw Object.assign(
+      new Error(lastError?.message || 'DSH 原生默认模型未就绪，请确认 DSH 桌面端已配置默认模型后重试'),
+      { status: 503 }
+    )
+  }
+
+  async function generateReleaseSummaryWithFallback(body = {}) {
+    const versionKey = String(body.versionKey || body.versionNo || '').trim()
+    const versionNo = String(body.versionNo || '').trim()
+    const system = String(body.system || '').trim()
+    const signature = String(body.signature || '').trim()
+    const demands = Array.isArray(body.demands) ? body.demands : []
+    const force = Boolean(body.force)
+
+    if (!versionKey) {
+      throw Object.assign(new Error('缺少版本标识'), { status: 400 })
+    }
+
+    if (!demands.length) {
+      const saved = releaseSummaryStore.saveEntry(versionKey, {
+        summary: '暂未关联需求',
+        signature,
+        engine: 'local-empty',
+      })
+      return { ok: true, versionKey, cached: false, ...saved }
+    }
+
+    const allCached = releaseSummaryStore.loadAll()
+    const existing = allCached[versionKey]
+    if (!force && existing && existing.summary && existing.signature === signature) {
+      return { ok: true, versionKey, cached: true, ...existing }
+    }
+
+    const prompts = buildReleaseSummaryPrompts({ versionNo, system, demands })
+
+    // Tier 1: DSH host default LLM
+    if (hostCtx) {
+      try {
+        const { text, model } = await callDshHostModel(hostCtx, {
+          ...prompts,
+          maxTokens: 200,
+          timeoutMs: 25_000,
+        })
+        const clean = sanitizeSummaryText(text)
+        if (clean) {
+          const saved = releaseSummaryStore.saveEntry(versionKey, {
+            summary: clean,
+            signature,
+            engine: `dsh:${model}`,
+          })
+          return { ok: true, versionKey, cached: false, ...saved }
+        }
+      } catch (_err) {
+        // Fall through to local fallback
+      }
+    }
+
+    // Tier 2: Local smart fallback
+    const fallbackText = buildLocalFallbackSummary(demands)
+    const saved = releaseSummaryStore.saveEntry(versionKey, {
+      summary: fallbackText,
+      signature,
+      engine: 'local-rules',
+    })
+    return { ok: true, versionKey, cached: false, ...saved }
+  }
+
+  async function handleRequest(req, res) {
+    const url = new URL(req.url || '/', 'http://127.0.0.1')
+    const rawPathname = url.pathname || '/'
+
+    if (rawPathname === ROUTE_PREFIX) {
+      res.statusCode = 302
+      res.setHeader('Location', `${ROUTE_PREFIX}/index.html`)
+      res.end()
+      return
+    }
+
+    const subPath = rawPathname.startsWith(ROUTE_PREFIX)
+      ? rawPathname.slice(ROUTE_PREFIX.length) || '/'
+      : rawPathname
+
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204
+      res.end()
+      return
+    }
+
+    if (subPath.startsWith('/api/')) {
+      try {
+        if (req.method === 'GET' && subPath === '/api/health') {
+          return sendJson(res, 200, { ok: true, plugin: 'dsh-korin-desk', dataDir })
+        }
+        if (req.method === 'GET' && subPath === '/api/load-all') {
+          return sendJson(res, 200, store.loadAll())
+        }
+        if (req.method === 'GET' && subPath === '/api/storage-info') {
+          return sendJson(res, 200, {
+            dbPath: store.dbPath,
+            attachmentsDir: store.attachmentsDir,
+            portableDataDir: dataDir,
+          })
+        }
+        if (req.method === 'POST' && subPath === '/api/save-all') {
+          return sendJson(res, 200, store.saveAll(await readJsonBody(req)))
+        }
+        if (req.method === 'GET' && subPath === '/api/ai/config') {
+          return sendJson(res, 200, aiService.loadConfig())
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/config') {
+          return sendJson(res, 200, aiService.saveConfig(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/test') {
+          return sendJson(res, 200, await aiService.testConnection())
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/draft') {
+          const body = await readJsonBody(req)
+          return sendJson(res, 200, await aiService.createDraft(body.text || ''))
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/work-summary') {
+          return sendJson(res, 200, await aiService.createWorkSummary(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/demand-value') {
+          return sendJson(res, 200, await aiService.createDemandValueDraft(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/release-documents') {
+          return sendJson(res, 200, releaseService.createDocuments(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/wecom-import/parse') {
+          return sendJson(res, 200, parseWecomSheet(await readJsonBody(req)))
+        }
+        if (req.method === 'GET' && subPath === '/api/meta-dict') {
+          return sendJson(res, 200, metaDictStore.load())
+        }
+        if (req.method === 'POST' && subPath === '/api/meta-dict') {
+          return sendJson(res, 200, metaDictStore.save(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/match-meta') {
+          return sendJson(res, 200, await matchMetaWithFallback(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/command') {
+          return sendJson(res, 200, await parseAiCommandWithDsh(await readJsonBody(req)))
+        }
+        if (req.method === 'GET' && subPath === '/api/release-summaries') {
+          return sendJson(res, 200, { summaries: releaseSummaryStore.loadAll() })
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/release-summary') {
+          return sendJson(res, 200, await generateReleaseSummaryWithFallback(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/weekly-meeting') {
+          const body = await readJsonBody(req)
+          return sendJson(res, 200, await runWeeklyMeetingScript(dataDir, body))
+        }
+        return sendJson(res, 404, { error: 'API not found' })
+      } catch (error) {
+        const status = error && error.status ? error.status : 500
+        return sendJson(res, status, { error: error && error.message ? error.message : String(error) })
+      }
+    }
+
+    return serveStaticFile(res, subPath)
+  }
+
+  return {
+    dataDir,
+    store,
+    handleRequest,
+    close() {
+      store.close()
+    },
+  }
+}
+
+export function requestRejection(ctx, req) {
+  const connection = ctx.get('connection')
+  if (typeof connection?.requestRejection !== 'function') return 403
+  return connection.requestRejection({ headers: req.headers })
+}
+
+export const name = 'dsh-korin-desk'
+
+export default {
+  inject: ['webServer', 'connection'],
+  apply(ctx) {
+    const runtime = createKorinDeskHandler({ ctx })
+
+    ctx.effect(() => {
+      const disposeRoute = ctx.webServer.register({
+        kind: 'prefix',
+        path: ROUTE_PREFIX,
+        handler: async (req, res) => {
+          try {
+            const rejection = requestRejection(ctx, req)
+            if (rejection) {
+              sendJson(res, rejection, { error: '未授权访问' })
+              return
+            }
+            await runtime.handleRequest(req, res)
+          } catch (error) {
+            if (res.headersSent) {
+              res.end()
+              return
+            }
+            sendJson(res, error?.status || 500, { error: error?.message || String(error) })
+          }
+        },
+      })
+      return () => {
+        if (typeof disposeRoute === 'function') disposeRoute()
+        runtime.close()
+      }
+    }, 'dsh-korin-desk: /korin-desk routes')
+  },
+}

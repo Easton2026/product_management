@@ -1,0 +1,1030 @@
+﻿body {
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #FFFFFF;
+            color: #1D1D1F;
+        }
+        /* 鈹€鈹€鈹€ 绾師鐢熷喎鍚姩灞?鈹€鈹€鈹€ */
+        #splash-screen {
+            position: fixed;
+            inset: 0;
+            background-color: #FFFFFF;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            opacity: 1;
+            transition: opacity 0.5s cubic-bezier(0.25, 1, 0.5, 1);
+            user-select: none;
+            overflow: hidden;
+        }
+        #splash-screen.fade-out {
+            opacity: 0;
+            pointer-events: none;
+        }
+        /* 鏁翠綋鍛煎惛鍔ㄦ晥 */
+        @keyframes appleBreath {
+            0%, 100% { transform: scale(1); opacity: 0.9; }
+            50% { transform: scale(1.02); opacity: 1; }
+        }
+        .apple-glow-container {
+            position: relative;
+            width: 300px;
+            height: 300px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: appleBreath 4s ease-in-out infinite;
+        }
+        .welcome-text {
+            position: absolute;
+            font-size: 1.35rem;
+            font-weight: 500;
+            letter-spacing: -0.01em;
+            color: #1D1D1F;
+            z-index: 10;
+        }
+        .loading-text {
+            font-size: 0.8rem;
+            color: #86868B;
+            letter-spacing: 0.02em;
+            opacity: 0.6;
+        }
+        .pixel-start-button {
+            height: 52px;
+            min-width: 178px;
+            padding: 0 20px 0 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            border: 2px solid #1D1D1F;
+            border-radius: 16px;
+            background: linear-gradient(180deg, #FFD84D 0%, #FFB000 55%, #F28B00 100%);
+            color: #1D1D1F;
+            cursor: pointer;
+            box-shadow: 0 5px 0 #8B3F00, 0 12px 22px rgba(242, 139, 0, 0.22);
+            font-family: "SF Mono", "Cascadia Mono", "Consolas", "Courier New", monospace;
+            font-size: 15px;
+            font-weight: 900;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            transition: transform 0.12s steps(2, end), box-shadow 0.12s steps(2, end), filter 0.12s ease;
+        }
+        .pixel-start-button:hover {
+            transform: translateY(-2px);
+            filter: saturate(1.08);
+            box-shadow: 0 7px 0 #8B3F00, 0 16px 28px rgba(242, 139, 0, 0.28);
+        }
+        .pixel-start-button:active {
+            transform: translateY(3px);
+            box-shadow: 0 2px 0 #8B3F00, 0 8px 16px rgba(242, 139, 0, 0.18);
+        }
+        .pixel-start-icon {
+            width: 34px;
+            height: 34px;
+            object-fit: contain;
+            image-rendering: pixelated;
+            border-radius: 8px;
+            flex: 0 0 auto;
+        }
+        /* 姗欒壊楂樹寒 */
+        .search-highlight {
+            color: #FF9500;
+            font-weight: 600;
+            background-color: rgba(255, 149, 0, 0.06);
+            padding: 0 2px;
+            border-radius: 2px;
+        }
+        @keyframes scaleUp {
+            from { transform: scale(0.98); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        .animate-scaleUp {
+            animation: scaleUp 0.2s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+        }
+        @keyframes dropdownOpen {
+            from { transform: scale(0.96) translateY(-4px); opacity: 0; }
+            to { transform: scale(1) translateY(0); opacity: 1; }
+        }
+        .animate-dropdownOpen {
+            animation: dropdownOpen 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        .backdrop-blur-apple {
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+        /* 鈹€鈹€鈹€ Apple椋庢牸瀵艰埅鏍忎笌杈撳叆妗?鈹€鈹€鈹€ */
+        .apple-navbar {
+            width: 100%;
+            background-color: rgba(245, 245, 247, 0.4);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-bottom: none;
+            position: sticky;
+            top: 0;
+            z-index: 30;
+            height: 48px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .apple-nav-item {
+            color: #000000 !important;
+            font-weight: 400;
+            font-size: 12px;
+            transition: all 0.2s ease-in-out;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            outline: none;
+            border: none;
+            background: none;
+            padding: 4px 8px 6px 8px;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", sans-serif;
+            text-decoration: none;
+            border-bottom: 2px solid transparent;
+        }
+        .apple-nav-item:hover {
+            border-bottom: 2px solid rgba(0, 0, 0, 0.3);
+        }
+        .apple-nav-item.active {
+            font-weight: 600 !important;
+            border-bottom: 2px solid #000000 !important;
+        }
+        .apple-search-input {
+            width: 100%;
+            padding-left: 2.75rem;
+            padding-right: 2.5rem;
+            padding-top: 0.875rem;
+            padding-bottom: 0.875rem;
+            background-color: #FFFFFF;
+            border: 1px solid #E8E8ED;
+            border-radius: 12px;
+            outline: none;
+            font-size: 14px;
+            transition: all 0.25s ease;
+            color: #1D1D1F;
+        }
+        .apple-search-input::placeholder {
+            color: #86868B;
+        }
+        .apple-search-input:focus {
+            border-color: #0071E3;
+            box-shadow: 0 0 0 1px #0071E3;
+        }
+        /* 鈹€鈹€鈹€ 鑻规灉婊戝姩妯＄硦鎼滅储闈㈡澘 鈹€鈹€鈹€ */
+        @keyframes slideDown {
+            from { transform: translateY(-16px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        .animate-slideDown {
+            animation: slideDown 0.28s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+        }
+        .animate-fadeIn {
+            animation: fadeIn 0.28s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+        }
+        .search-backdrop {
+            position: fixed;
+            top: 48px;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            z-index: 25;
+        }
+        .search-panel {
+            width: 100%;
+            background-color: #FFFFFF;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.03);
+            border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+            display: flex;
+            justify-content: center;
+            padding-top: 24px;
+            padding-bottom: 24px;
+            z-index: 26;
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+        }
+        .search-input-large {
+            font-size: 22px;
+            font-weight: 500;
+            color: #1D1D1F;
+            border: none;
+            outline: none;
+            background: transparent;
+            width: 100%;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+        }
+        .search-input-large::placeholder {
+            color: #86868B;
+            opacity: 0.8;
+        }
+        .search-suggest-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 12px;
+            margin-left: -12px;
+            margin-right: -12px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.15s ease;
+            text-decoration: none;
+            color: #1D1D1F;
+            font-size: 13px;
+        }
+        .search-suggest-row:hover {
+            background-color: #F5F5F7;
+        }
+        /* 鈹€鈹€鈹€ Apple椋庢牸琛ㄥ崟杈撳叆妗?鈹€鈹€鈹€ */
+        .apple-form-input {
+            width: 100%;
+            padding: 14px 16px;
+            background-color: #FFFFFF;
+            border: 1px solid #D2D2D7;
+            border-radius: 12px;
+            outline: none;
+            font-size: 15px;
+            color: #1D1D1F;
+            transition: all 0.2s ease;
+            box-shadow: none;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", sans-serif;
+        }
+        .apple-form-input::placeholder {
+            color: #86868B;
+        }
+        .apple-form-input:focus {
+            border-color: #0071E3;
+            box-shadow: 0 0 0 1px #0071E3;
+        }
+        .apple-form-textarea {
+            width: 100%;
+            padding: 14px 16px;
+            background-color: #FFFFFF;
+            border: 1px solid #D2D2D7;
+            border-radius: 12px;
+            outline: none;
+            font-size: 15px;
+            color: #1D1D1F;
+            transition: all 0.2s ease;
+            resize: none;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", sans-serif;
+        }
+        .apple-form-textarea::placeholder {
+            color: #86868B;
+        }
+        .apple-form-textarea:focus {
+            border-color: #0071E3;
+            box-shadow: 0 0 0 1px #0071E3;
+        }
+        .apple-form-submit {
+            width: 100%;
+            padding: 14px 0;
+            background-color: #0071E3;
+            color: #FFFFFF;
+            border-radius: 12px;
+            font-size: 15px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border: none;
+            text-align: center;
+        }
+        .apple-form-submit:hover {
+            background-color: #005CB8;
+        }
+        .apple-form-submit:active {
+            transform: scale(0.98);
+        }
+        /* 鈹€鈹€鈹€ 娴姩鏍囩杈撳叆妗嗕笌鏂囨湰鍩熸牱寮?鈹€鈹€鈹€ */
+        .floating-container {
+            position: relative;
+            border: 1px solid #D2D2D7;
+            border-radius: 12px;
+            background-color: #FFFFFF;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+            padding-left: 16px;
+            padding-right: 16px;
+            height: 56px;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            padding-bottom: 8px;
+            box-sizing: border-box;
+        }
+        .floating-container.focused {
+            border-color: #0071E3;
+            box-shadow: 0 0 0 1px #0071E3;
+        }
+        .floating-label {
+            position: absolute;
+            left: 16px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #86868B;
+            font-size: 13px;
+            transition: all 0.2s cubic-bezier(0.25, 1, 0.5, 1);
+            pointer-events: none;
+            transform-origin: left top;
+            user-select: none;
+        }
+        .floating-container.focused .floating-label,
+        .floating-container.has-value .floating-label {
+            top: 6px;
+            transform: translateY(0) scale(0.72);
+            color: #86868B;
+        }
+        .floating-input {
+            width: 100%;
+            border: none;
+            outline: none;
+            background: transparent;
+            font-size: 13px;
+            color: #1D1D1F;
+            padding: 0;
+            margin: 0;
+            height: 22px;
+            line-height: 22px;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", sans-serif;
+            box-shadow: none !important;
+        }
+        /* 闅愯棌 Date 鍘熺敓 placeholder锛岀洿鍒版縺娲绘垨鏈夊€?*/
+        .floating-input[type="date"],
+        .floating-input[type="month"] {
+            color: transparent;
+        }
+        .floating-container.focused .floating-input[type="date"],
+        .floating-container.has-value .floating-input[type="date"],
+        .floating-container.focused .floating-input[type="month"],
+        .floating-container.has-value .floating-input[type="month"] {
+            color: #1D1D1F;
+        }
+
+        .floating-textarea-container {
+            position: relative;
+            border: 1px solid #D2D2D7;
+            border-radius: 12px;
+            background-color: #FFFFFF;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease;
+            padding-left: 16px;
+            padding-right: 0px;
+            padding-top: 24px;
+            padding-bottom: 0px;
+            min-height: 120px;
+            box-sizing: border-box;
+        }
+        .floating-textarea-container.focused {
+            border-color: #0071E3;
+            box-shadow: 0 0 0 1px #0071E3;
+        }
+        .floating-textarea-label {
+            position: absolute;
+            left: 16px;
+            top: 14px;
+            color: #86868B;
+            font-size: 13px;
+            transition: all 0.2s cubic-bezier(0.25, 1, 0.5, 1);
+            pointer-events: none;
+            transform-origin: left top;
+            user-select: none;
+        }
+        .floating-textarea-container.focused .floating-textarea-label,
+        .floating-textarea-container.has-value .floating-textarea-label {
+            top: 6px;
+            transform: scale(0.72);
+            color: #86868B;
+        }
+        .floating-textarea {
+            display: block;
+            width: 100%;
+            height: 96px;
+            border: none;
+            outline: none;
+            background: transparent;
+            font-size: 13px;
+            color: #1D1D1F;
+            padding-right: 16px;
+            padding-bottom: 8px;
+            margin: 0;
+            resize: vertical;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", sans-serif;
+            box-shadow: none !important;
+        }
+
+/* Admin special create enhancements */
+.admin-special-search-wrap {
+  position: relative;
+  margin: 14px 0 14px;
+}
+.admin-special-search-input {
+  width: 100%;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid #D2D2D7;
+  background: rgba(255, 255, 255, 0.92);
+  padding: 0 36px 0 38px;
+  font-size: 13px;
+  color: #1D1D1F;
+  outline: none;
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.admin-special-search-input::placeholder {
+  color: #86868B;
+}
+.admin-special-search-input:focus {
+  border-color: #0071E3;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.08);
+}
+.admin-special-search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #86868B;
+  display: flex;
+  pointer-events: none;
+}
+.admin-special-search-clear {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: none;
+  background: #F5F5F7;
+  color: #86868B;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  cursor: pointer;
+  transition: color .18s ease, background .18s ease;
+}
+.admin-special-search-clear:hover {
+  color: #1D1D1F;
+  background: #E8E8ED;
+}
+.admin-special-date-row {
+  align-items: end !important;
+  gap: 20px !important;
+}
+.admin-special-date-row > label,
+.admin-special-date-row > div {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+.admin-special-date-row input,
+.admin-special-date-row select,
+.admin-special-date-control {
+  height: 56px !important;
+  min-height: 56px !important;
+  border-radius: 16px !important;
+  background: #FFFFFF !important;
+}
+.admin-special-date-row .floating-label,
+.admin-special-date-row label > span:first-child {
+  position: static !important;
+  transform: none !important;
+  margin: 0 !important;
+  font-size: 11px !important;
+  color: #86868B !important;
+  letter-spacing: .04em !important;
+  font-weight: 600 !important;
+  text-transform: uppercase !important;
+}
+
+/* Admin list semantic labels */
+.admin-list-title-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  margin-right: 8px;
+  border-radius: 999px;
+  border: 1px solid #E8E8ED;
+  background: #F5F5F7;
+  color: #515154;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 600;
+  vertical-align: 2px;
+}
+.admin-list-title-text {
+  vertical-align: baseline;
+}
+.admin-list-sub-pill {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #6E6E73;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+
+/* Admin affair form select: keep it visually aligned with floating inputs */
+.admin-affair-status-field {
+  overflow: visible;
+}
+.admin-affair-status-select {
+  -webkit-appearance: none;
+  appearance: none;
+  box-shadow: none !important;
+  border: 0 !important;
+  background-color: transparent !important;
+  line-height: 1.2;
+}
+.admin-affair-status-select:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.admin-affair-status-select::-ms-expand {
+  display: none;
+}
+
+.demand-brief-field .floating-textarea-container {
+  min-height: 112px;
+}
+.demand-brief-field .floating-textarea {
+  height: 88px;
+  resize: vertical;
+}
+
+
+/* Mavise button theme
+   Keep the Apple-clean layout, but let primary actions inherit the Korin/Mavise burger palette. */
+:root {
+  --mavise-ink: #1D1D1F;
+  --mavise-brown: #7A3D00;
+  --mavise-brown-dark: #3A2108;
+  --mavise-cheese: #FFD84D;
+  --mavise-cheese-deep: #FFB000;
+  --mavise-orange: #F28B00;
+  --mavise-cream: #FFF8E7;
+  --mavise-cream-2: #FFF1BF;
+  --mavise-danger: #D94B3D;
+}
+
+.mavise-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  font-weight: 650;
+  transition:
+    transform .14s steps(2, end),
+    box-shadow .14s steps(2, end),
+    background .16s ease,
+    border-color .16s ease,
+    color .16s ease,
+    opacity .16s ease;
+}
+
+.mavise-btn-primary,
+button[class*="bg-[#0071E3]"],
+button[class*="bg-[#1D1D1F]"],
+button[class*="bg-black"]:not([class*="bg-black/"]) {
+  background: linear-gradient(180deg, var(--mavise-cheese) 0%, var(--mavise-cheese-deep) 58%, var(--mavise-orange) 100%) !important;
+  color: var(--mavise-ink) !important;
+  border: 1.5px solid var(--mavise-brown-dark) !important;
+  box-shadow: 0 3px 0 var(--mavise-brown), 0 10px 20px rgba(242, 139, 0, .18) !important;
+}
+
+.mavise-btn-primary:hover,
+button[class*="bg-[#0071E3]"]:hover,
+button[class*="bg-[#1D1D1F]"]:hover,
+button[class*="bg-black"]:not([class*="bg-black/"]):hover {
+  transform: translateY(-1px);
+  filter: saturate(1.06);
+  box-shadow: 0 4px 0 var(--mavise-brown), 0 14px 24px rgba(242, 139, 0, .22) !important;
+}
+
+.mavise-btn-primary:active,
+button[class*="bg-[#0071E3]"]:active,
+button[class*="bg-[#1D1D1F]"]:active,
+button[class*="bg-black"]:not([class*="bg-black/"]):active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--mavise-brown), 0 8px 14px rgba(242, 139, 0, .16) !important;
+}
+
+.mavise-btn-secondary,
+button[class*="bg-white"][class*="border-[#D2D2D7]"],
+button[class*="bg-white"][class*="border-[#E8E8ED]"] {
+  background: rgba(255, 250, 235, .88) !important;
+  color: #3A2A12 !important;
+  border-color: rgba(122, 61, 0, .22) !important;
+}
+
+.mavise-btn-secondary:hover,
+button[class*="bg-white"][class*="border-[#D2D2D7]"]:hover,
+button[class*="bg-white"][class*="border-[#E8E8ED]"]:hover {
+  background: var(--mavise-cream-2) !important;
+  border-color: rgba(122, 61, 0, .38) !important;
+}
+
+.mavise-btn-danger,
+button[class*="text-[#D70015]"],
+button[class*="text-red"],
+button[class*="bg-red"] {
+  background: #FFF3F0 !important;
+  color: var(--mavise-danger) !important;
+  border-color: rgba(217, 75, 61, .20) !important;
+  box-shadow: none !important;
+}
+
+.mavise-btn-danger:hover,
+button[class*="text-[#D70015]"]:hover,
+button[class*="text-red"]:hover,
+button[class*="bg-red"]:hover {
+  background: #FFE7E1 !important;
+  border-color: rgba(217, 75, 61, .34) !important;
+}
+
+/* Unified floating labels for information-entry forms */
+.floating-container,
+.floating-textarea-container,
+.floating-select-field,
+.floating-combo-field,
+.floating-upload-field {
+  position: relative;
+}
+.floating-container.focused .floating-label,
+.floating-container.has-value .floating-label,
+.floating-textarea-container.focused .floating-textarea-label,
+.floating-textarea-container.has-value .floating-textarea-label,
+.floating-select-field .floating-select-label,
+.floating-combo-field:focus-within .floating-combo-label,
+.floating-combo-field.has-value .floating-combo-label,
+.floating-upload-field:focus-within .floating-upload-label,
+.floating-upload-field.has-value .floating-upload-label,
+.admin-affair-status-field label {
+  top: -7px !important;
+  left: 12px !important;
+  transform: none !important;
+  padding: 0 6px !important;
+  background: #FFFFFF !important;
+  color: #86868B !important;
+  font-size: 11px !important;
+  line-height: 16px !important;
+  font-weight: 600 !important;
+  letter-spacing: .02em !important;
+  text-transform: none !important;
+  z-index: 2 !important;
+}
+.floating-container.focused .floating-label,
+.floating-textarea-container.focused .floating-textarea-label,
+.floating-combo-field:focus-within .floating-combo-label,
+.floating-upload-field:focus-within .floating-upload-label {
+  color: #0071E3 !important;
+}
+.floating-textarea-container {
+  padding-top: 18px !important;
+}
+.floating-textarea-container.focused,
+.floating-textarea-container.has-value {
+  padding-top: 22px !important;
+}
+.floating-textarea-label {
+  top: 18px !important;
+}
+.floating-container.focused,
+.floating-container.has-value,
+.floating-textarea-container.focused,
+.floating-textarea-container.has-value {
+  overflow: visible !important;
+}
+.floating-select-field {
+  height: 52px;
+  border: 1px solid #D2D2D7;
+  border-radius: 12px;
+  background: #FFFFFF;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.floating-select-field:focus-within {
+  border-color: #0071E3;
+  box-shadow: 0 0 0 1px #0071E3;
+}
+.special-schedule-row {
+  align-items: stretch;
+}
+.special-schedule-row > .floating-select-field,
+.special-schedule-row > .floating-container {
+  height: 56px !important;
+  min-height: 56px !important;
+  margin: 0 !important;
+}
+.special-schedule-row .floating-select-control,
+.special-schedule-row .floating-input {
+  height: 22px !important;
+  min-height: 22px !important;
+}
+.floating-select-label,
+.floating-combo-label,
+.floating-upload-label {
+  position: absolute;
+  pointer-events: none;
+  user-select: none;
+}
+.floating-select-control {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  padding: 0 40px 0 16px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #1D1D1F;
+  outline: none;
+  appearance: auto;
+}
+.floating-combo-field {
+  border: 1px solid #D2D2D7;
+  border-radius: 16px;
+  background: #FFFFFF;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.floating-combo-field:focus-within {
+  border-color: #0071E3;
+  box-shadow: 0 0 0 1px #0071E3;
+}
+.floating-combo-label,
+.floating-upload-label {
+  display: none;
+}
+.floating-combo-field:focus-within .floating-combo-label,
+.floating-combo-field.has-value .floating-combo-label,
+.floating-upload-field:focus-within .floating-upload-label,
+.floating-upload-field.has-value .floating-upload-label {
+  display: block;
+}
+.floating-upload-field {
+  border: 1px dashed #D2D2D7;
+  border-radius: 16px;
+  background: #FFFFFF;
+  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+.floating-upload-field:hover,
+.floating-upload-field:focus-within {
+  border-color: #0071E3;
+  background: #F5FAFF;
+}
+.floating-upload-field > .upload-dropzone-inner {
+  border: 0 !important;
+  background: transparent !important;
+}
+
+/* Keep select floating labels from being clipped at the top edge */
+.floating-select-field .floating-select-label {
+  top: -3px !important;
+}
+
+/* Rich text images can be clicked to preview larger */
+.rich-preview-content img, .quick-note-content img {
+  cursor: zoom-in;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.rich-preview-content img:hover, .quick-note-content img:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 32px rgba(0,0,0,0.14);
+}
+
+
+
+/* ============================================================
+   Korin Desk — Luckin Flagship Blue-White Luxury Theme
+   ============================================================ */
+:root {
+  --lk-blue: #0022AB;
+  --lk-blue-deep: #00187A;
+  --lk-blue-bright: #1644D6;
+  --lk-blue-soft: #E9EFFD;
+  --lk-canvas: #F3F6FB;
+  --lk-slot: #E9EEF7;
+  --lk-surface: #FFFFFF;
+  --lk-border: #DFE6F3;
+  --lk-border-strong: #CBD6EA;
+  --lk-ink: #0F172A;
+  --lk-muted: #64748B;
+  --lk-gold: #B88655;
+  --lk-gold-soft: #F7EFE6;
+}
+
+html {
+  font-size: 13.5px;
+}
+
+body.luckin-theme {
+  background-color: var(--lk-canvas) !important;
+  color: var(--lk-ink) !important;
+  font-size: 13px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body.luckin-theme #splash-screen {
+  display: none !important;
+}
+
+/* 顶部导航栏：极简通透悬浮风格（告别厚重深蓝黑影药丸） */
+body.luckin-theme .apple-navbar {
+  height: 50px !important;
+  background: rgba(243, 246, 251, 0.85) !important;
+  backdrop-filter: blur(20px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
+  border-bottom: 1px solid rgba(223, 230, 243, 0.8) !important;
+  box-shadow: none !important;
+}
+
+body.luckin-theme .apple-nav-item {
+  color: #64748B !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  padding: 6px 14px !important;
+  border-radius: 999px !important;
+  letter-spacing: 0.01em;
+  background: transparent !important;
+  box-shadow: none !important;
+  transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+body.luckin-theme .apple-nav-item:hover {
+  color: #0F172A !important;
+  background-color: rgba(255, 255, 255, 0.7) !important;
+}
+
+body.luckin-theme .apple-nav-item.active {
+  color: #0022AB !important;
+  background: #FFFFFF !important;
+  font-weight: 600 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(223, 230, 243, 0.9) !important;
+}
+
+body.luckin-theme .apple-nav-item.active::after,
+body.luckin-theme .apple-nav-item::after {
+  display: none !important;
+}
+
+/* 底部悬浮毛玻璃 Dock（截图 2 同款） */
+.lk-floating-dock {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(223, 230, 243, 0.95);
+  box-shadow: 0 16px 42px rgba(15, 23, 42, 0.11), 0 2px 10px rgba(0, 34, 171, 0.05);
+}
+
+/* 瑞幸蓝品牌 Hero 顶栏（紧凑精致版） */
+.lk-hero-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  padding: 14px 20px;
+  background:
+    radial-gradient(circle at 86% -18%, rgba(92, 138, 255, 0.36) 0%, transparent 46%),
+    radial-gradient(circle at 12% 130%, rgba(184, 134, 85, 0.14) 0%, transparent 42%),
+    linear-gradient(125deg, #001566 0%, #0022AB 58%, #0E38C8 100%);
+  box-shadow: 0 8px 24px rgba(0, 34, 171, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.lk-hero-banner::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  bottom: -24px;
+  width: 140px;
+  height: 140px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  pointer-events: none;
+}
+
+/* KPI 指标卡：紧凑浮层 + 精准数字排版 */
+.lk-metric-card {
+  position: relative;
+  background: var(--lk-surface);
+  border: 1px solid var(--lk-border);
+  border-radius: 12px;
+  padding: 11px 14px;
+  min-height: 72px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.lk-metric-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--lk-border-strong);
+  box-shadow: 0 6px 16px rgba(0, 34, 171, 0.06);
+}
+
+.lk-metric-value {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+/* 看板列槽：三层空间感（冰雾画布 -> 雾蓝列槽 -> 纯白卡片） */
+.lk-kanban-col {
+  background: var(--lk-slot);
+  border: 1px solid #DCE4F2;
+  border-radius: 13px;
+  padding: 11px;
+  min-height: 290px;
+  transition: all 0.16s ease;
+}
+
+.lk-kanban-col.is-targeted {
+  background: #E2EBFF;
+  border-color: var(--lk-blue);
+  box-shadow: 0 0 0 2px rgba(0, 34, 171, 0.14), 0 8px 20px rgba(0, 34, 171, 0.08);
+}
+
+.lk-empty-slot {
+  border: 1px dashed #C7D3E8;
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: 10px;
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #64748B;
+}
+
+/* 全局高亮、表单聚焦与按钮质感统一 */
+body.luckin-theme .search-highlight {
+  color: var(--lk-blue) !important;
+  background-color: var(--lk-blue-soft) !important;
+}
+
+body.luckin-theme input:focus,
+body.luckin-theme select:focus,
+body.luckin-theme textarea:focus {
+  border-color: var(--lk-blue) !important;
+  box-shadow: 0 0 0 3px rgba(0, 34, 171, 0.12) !important;
+}
+
+body.luckin-theme textarea.lk-clean-textarea,
+body.luckin-theme textarea.lk-clean-textarea:focus {
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* 统一日期选择器：隐藏原生 年/月/日 占位符，由 KorinDateInput 显示「请选择」 */
+.lk-date-box:focus-within {
+  border-color: var(--lk-blue) !important;
+  box-shadow: 0 0 0 3px rgba(0, 34, 171, 0.12) !important;
+}
+
+.lk-date-native-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  background: transparent !important;
+}
+
+.lk-date-native-overlay:focus {
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.lk-date-native-overlay::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}

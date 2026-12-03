@@ -1,0 +1,4 @@
+# dsh-korin-desk bundle patch：同一个包提供 host 后端半片与浏览器前端半片
+- insert:
+    - id: korin-desk
+      name: 'dsh-korin-desk'

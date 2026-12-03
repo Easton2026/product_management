@@ -1,0 +1,1227 @@
+(function () {
+  var React = window.React;
+  if (!React) return;
+  var h = React.createElement;
+  var useState = React.useState;
+  var useMemo = React.useMemo;
+
+  var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
+  var PRIORITY_OPTIONS = ['P0', 'P1', 'P2', 'P3'];
+  var BUSINESS_SIDE_OPTIONS = ['天眼', '控制塔', 'JusGo', 'Juslink 自营', '4PL'];
+
+  function splitBusinessSides(raw) {
+    if (!raw) return [];
+    var seen = {};
+    var out = [];
+    String(raw).split(/[,，、;；/]+/).forEach(function (part) {
+      var s = part.trim();
+      if (!s) return;
+      var mapped = '';
+      if (s.indexOf('天眼') === 0) mapped = '天眼';
+      else if (s.indexOf('控制塔') === 0) mapped = '控制塔';
+      else if (s.toLowerCase().indexOf('jusgo') === 0) mapped = 'JusGo';
+      else if (s.indexOf('自营') >= 0 || s.toLowerCase().indexOf('juslink') === 0) mapped = 'Juslink 自营';
+      else if (s.toUpperCase().indexOf('4PL') === 0) mapped = '4PL';
+      if (mapped && !seen[mapped]) {
+        seen[mapped] = true;
+        out.push(mapped);
+      }
+    });
+    return out;
+  }
+  var SYSTEM_OPTIONS = [
+    { id: '', label: 'All', fullName: '全部系统' },
+    { id: '智链平台', label: 'IChain', fullName: '智链平台', bg: '#EEF3FE', color: '#0022AB', border: '#D4E1FC' },
+    { id: '业务中台', label: 'Biz', fullName: '业务中台', bg: '#F0FDFA', color: '#0F766E', border: '#CCFBF1' },
+    { id: '技术中台', label: 'Tech', fullName: '技术中台', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' }
+  ];
+  var SYSTEM_CHOICES = SYSTEM_OPTIONS.filter(function (s) { return !!s.id; });
+
+  function getSystemMeta(sys) {
+    var found = SYSTEM_CHOICES.find(function (s) { return s.id === sys; });
+    return found || { id: sys || '业务中台', label: sys || 'Biz', fullName: sys || '业务中台', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' };
+  }
+
+  function formatCnDate(isoDate) {
+    var m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return { dateText: '', weekdayText: '' };
+    var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    var dt = new Date(Date.UTC(y, mo - 1, d, 12, 0, 0));
+    var days = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    return { dateText: y + '年' + mo + '月' + d + '日', weekdayText: days[dt.getUTCDay()] || '' };
+  }
+
+  function downloadBase64File(file) {
+    var binary = atob(file.base64 || '');
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    var blob = new Blob([bytes], { type: file.mime || 'application/octet-stream' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = file.name || 'release-file';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+      if (a.parentNode) a.parentNode.removeChild(a);
+    }, 1500);
+  }
+
+  function callReleaseApi(payload) {
+    if (window.CoreStudioDesktopApi && window.CoreStudioDesktopApi.createReleaseDocuments) {
+      return window.CoreStudioDesktopApi.createReleaseDocuments(payload);
+    }
+    var prefix = window.__KORIN_API_PREFIX__ || (location.pathname.indexOf('/korin-desk') === 0 ? '/korin-desk/api' : '/api');
+    return fetch(prefix + '/release-documents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    }).then(function (r) {
+      return r.json().then(function (d) {
+        if (!r.ok) throw new Error(d.error || ('请求失败: ' + r.status));
+        return d;
+      });
+    });
+  }
+
+  function extractPureVersion(raw) {
+    var text = String(raw || '').trim();
+    if (!text) return '';
+    var m = text.match(/V\d+(?:\.\d+){1,3}/i);
+    if (m) return m[0].toUpperCase();
+    return text.replace(/^(业务中台|智链平台|技术中台)\s*/, '').replace(/\s*版本$/, '').trim();
+  }
+
+  function extractPriorityCode(raw) {
+    var m = String(raw || '').toUpperCase().match(/P[0-3]/);
+    return m ? m[0] : 'P1';
+  }
+
+  function normalizeRowStatus(item) {
+    var fields = item && item.demand_fields || {};
+    var raw = String(fields.status || item.status || '规划中').trim();
+    if (raw.indexOf('取消') >= 0 || raw.indexOf('作废') >= 0) return '已取消';
+    if (raw.indexOf('上线') >= 0 || raw.indexOf('生产') >= 0 || raw.indexOf('完成') >= 0) return '已上线';
+    if (raw.indexOf('验收') >= 0) return '验收中';
+    if (raw.indexOf('UAT') >= 0 || raw.indexOf('SIT') >= 0 || raw.indexOf('测试') >= 0) return '测试中';
+    if (raw.indexOf('研发') >= 0 || raw.indexOf('开发') >= 0 || raw.indexOf('处理') >= 0) return '研发中';
+    return '规划中';
+  }
+
+  function getStatusStyle(status) {
+    if (status === '已上线') return { bg: '#DCFCE7', color: '#147A56', border: '#BBF7D0' };
+    if (status === '验收中') return { bg: '#E9EFFD', color: '#0022AB', border: '#C7D7FE' };
+    if (status === '测试中') return { bg: '#FEF3C7', color: '#B45309', border: '#FDE68A' };
+    if (status === '研发中') return { bg: '#E0F2FE', color: '#0369A1', border: '#BAE6FD' };
+    if (status === '已取消') return { bg: '#F1F5F9', color: '#94A3B8', border: '#E2E8F0' };
+    return { bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' };
+  }
+
+  function getPriorityStyle(code) {
+    if (code === 'P0') return { bg: '#FEE2E2', color: '#B91C1C' };
+    if (code === 'P1') return { bg: '#F7EFE6', color: '#9A632C' };
+    if (code === 'P2') return { bg: '#E9EFFD', color: '#0022AB' };
+    return { bg: '#F1F5F9', color: '#64748B' };
+  }
+
+  function extractDetailSummary(item) {
+    var log = String(item && item.current_log || '').trim();
+    if (!log || log === '暂无进展记录') return '';
+    var firstLine = log.split(/\r?\n/)[0] || '';
+    if (firstLine.indexOf('【卡点/备注】') === 0 || firstLine.indexOf('验收日：') === 0 || firstLine.indexOf('上线日：') === 0) return '';
+    return firstLine;
+  }
+
+  function extractRemark(item) {
+    var fields = item && item.demand_fields || {};
+    if (fields.wecom_remark) return String(fields.wecom_remark).trim();
+    var log = String(item && item.current_log || '');
+    var m = log.match(/【卡点\/备注】([^\n]+)/);
+    return m ? m[1].trim() : '';
+  }
+
+  function splitModules(text) {
+    return String(text || '')
+      .split(/[,，、;；]/)
+      .map(function (s) { return s.trim(); })
+      .filter(Boolean);
+  }
+
+  function shortModuleLabel(mod) {
+    return String(mod || '').replace(/^(业务中台|技术中台|智链平台|中台)\s*[-·]\s*/, '').trim() || mod;
+  }
+
+  function deriveQuarterFromDate(dateStr) {
+    var m = String(dateStr || '').match(/^(\d{4})-(\d{2})/);
+    if (!m) return '';
+    var q = Math.ceil(Number(m[2]) / 3);
+    return m[1] + '-Q' + q;
+  }
+
+  function DemandTableView(props) {
+    var items = props.items || [];
+    var versionRecords = props.versionRecords || [];
+    var specials = props.specials || [];
+    var onOpenWecomImport = props.onOpenWecomImport || function () {};
+    var onOpenMetaDict = props.onOpenMetaDict || function () {};
+    var onBatchAiMatch = props.onBatchAiMatch || null;
+    var onCreateDemand = props.onCreateDemand || function () {};
+    var onOpenDetail = props.onOpenDetail || function () {};
+    var onUpdateItem = props.onUpdateItem || function () {};
+    var onSwitchLegacyKanban = props.onSwitchLegacyKanban || function () {};
+    var onOpenReleases = props.onOpenReleases || function () {};
+    var activeSystem = props.activeSystem || '';
+    var onChangeSystem = props.onChangeSystem || function () {};
+
+    var _subView = useState('all'); // 'all' | 'by_version' | 'by_milestone' | 'pool'
+    var subView = _subView[0], setSubView = _subView[1];
+
+    var displayType = props.displayType || 'table';
+
+    var _query = useState('');
+    var query = _query[0], setQuery = _query[1];
+
+    var _filterVersion = useState('');
+    var filterVersion = _filterVersion[0], setFilterVersion = _filterVersion[1];
+
+    var _filterMilestone = useState('');
+    var filterMilestone = _filterMilestone[0], setFilterMilestone = _filterMilestone[1];
+
+    var _filterQuarter = useState('');
+    var filterQuarter = _filterQuarter[0], setFilterQuarter = _filterQuarter[1];
+
+    var _filterStatus = useState('');
+    var filterStatus = _filterStatus[0], setFilterStatus = _filterStatus[1];
+
+    var _filterBusinessSide = useState('');
+    var filterBusinessSide = _filterBusinessSide[0], setFilterBusinessSide = _filterBusinessSide[1];
+
+    var _onlyBlockers = useState(false);
+    var onlyBlockers = _onlyBlockers[0], setOnlyBlockers = _onlyBlockers[1];
+
+    var _filterOpen = useState(false);
+    var filterOpen = _filterOpen[0], setFilterOpen = _filterOpen[1];
+
+    var _selectedIds = useState([]);
+    var selectedIds = _selectedIds[0], setSelectedIds = _selectedIds[1];
+
+    var _releaseSystem = useState('业务中台');
+    var releaseSystem = _releaseSystem[0], setReleaseSystem = _releaseSystem[1];
+
+    var _releaseVerInput = useState('');
+    var releaseVerInput = _releaseVerInput[0], setReleaseVerInput = _releaseVerInput[1];
+
+    var _releaseDateInput = useState(new Date().toISOString().slice(0, 10));
+    var releaseDateInput = _releaseDateInput[0], setReleaseDateInput = _releaseDateInput[1];
+
+    var _exporting = useState(false);
+    var exporting = _exporting[0], setExporting = _exporting[1];
+
+    var _toast = useState('');
+    var toast = _toast[0], setToast = _toast[1];
+
+    var _hoveredBlocker = useState(null);
+    var hoveredBlocker = _hoveredBlocker[0], setHoveredBlocker = _hoveredBlocker[1];
+
+    // Normalize demand rows from Korin Desk items (scoped by activeSystem)
+    var demandRows = useMemo(function () {
+      var DEMAND_CATS = ['业务中台', '智链平台', '技术中台'];
+      var verByDemandId = {};
+      var verByNo = {};
+      (versionRecords || []).forEach(function (v) {
+        if (!v) return;
+        var vf = v.fields || {};
+        var vNo = extractPureVersion(v.version_no || vf.version_no || '');
+        if (vNo) verByNo[vNo.toUpperCase()] = v;
+        (Array.isArray(v.linked_demand_ids) ? v.linked_demand_ids : []).forEach(function (did) {
+          verByDemandId[String(did)] = v;
+        });
+      });
+
+      return (items || [])
+        .filter(function (it) {
+          if (!it) return false;
+          var tag = String(it.tags || '').trim();
+          if (DEMAND_CATS.indexOf(tag) < 0) return false;
+          if (activeSystem && tag !== activeSystem) return false;
+          return true;
+        })
+        .map(function (it) {
+          var f = it.demand_fields || {};
+          var linkedVer = verByDemandId[String(it.id)] || null;
+          var version = extractPureVersion(
+            (linkedVer && (linkedVer.version_no || (linkedVer.fields && linkedVer.fields.version_no))) ||
+            f.iteration_version || f.version_no || f.version || ''
+          );
+          if (!linkedVer && version) linkedVer = verByNo[version.toUpperCase()] || null;
+          var vf = (linkedVer && linkedVer.fields) || {};
+          var status = normalizeRowStatus(it);
+          var priority = extractPriorityCode(f.priority);
+          var moduleText = String(f.system_module || f.module || '').trim();
+          var modules = splitModules(moduleText);
+          var milestone = String(it.special || '').trim();
+          var acceptanceDate = linkedVer
+            ? String(vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10)
+            : (version ? String(f.acceptance_date || '').slice(0, 10) : '');
+          var releaseDate = linkedVer
+            ? String(vf.planned_launch_time || linkedVer.planned_launch_time || vf.actual_launch_time || linkedVer.actual_launch_time || '').slice(0, 10)
+            : (version ? String(f.planned_launch_date || f.expected_launch_date || '').slice(0, 10) : '');
+          var quarter = String(f.wecom_quarter || '').trim() || deriveQuarterFromDate(releaseDate || acceptanceDate);
+          var remark = extractRemark(it);
+          var detail = extractDetailSummary(it);
+          var rawStatus = String(f.wecom_raw_status || '').trim();
+          var businessSides = splitBusinessSides(f.business_side || '');
+          return {
+            id: String(it.id),
+            item: it,
+            title: String(it.title || '未命名需求').trim(),
+            detail: detail,
+            status: status,
+            rawStatus: rawStatus,
+            priority: priority,
+            version: version,
+            system: String(it.tags || '业务中台'),
+            systemShort: getSystemMeta(String(it.tags || '业务中台')).label,
+            modules: modules,
+            moduleText: moduleText,
+            businessSides: businessSides,
+            businessSideText: businessSides.join('、'),
+            milestone: milestone,
+            quarter: quarter,
+            acceptanceDate: acceptanceDate,
+            releaseDate: releaseDate,
+            remark: remark,
+            hasBlocker: Boolean(remark)
+          };
+        });
+    }, [items, versionRecords, activeSystem]);
+
+    // Filter options
+    var versionOptions = useMemo(function () {
+      return Array.from(new Set(demandRows.map(function (r) { return r.version; }).filter(Boolean))).sort();
+    }, [demandRows]);
+
+    var milestoneOptions = useMemo(function () {
+      var list = Array.from(new Set(demandRows.map(function (r) { return r.milestone; }).filter(Boolean)));
+      return list.sort();
+    }, [demandRows]);
+
+    var quarterOptions = useMemo(function () {
+      return Array.from(new Set(demandRows.map(function (r) { return r.quarter; }).filter(Boolean))).sort();
+    }, [demandRows]);
+
+    var specialMetaMap = useMemo(function () {
+      var m = {};
+      (specials || []).forEach(function (sp) {
+        if (sp && sp.name) m[sp.name] = sp;
+      });
+      return m;
+    }, [specials]);
+
+    // Apply filters
+    var filteredRows = useMemo(function () {
+      var kw = String(query || '').trim().toLowerCase();
+      return demandRows.filter(function (r) {
+        if (subView === 'pool' && r.version) return false;
+        if (filterVersion === '__none__' && r.version) return false;
+        if (filterVersion && filterVersion !== '__none__' && r.version !== filterVersion) return false;
+        if (filterMilestone && r.milestone !== filterMilestone) return false;
+        if (filterQuarter && r.quarter !== filterQuarter) return false;
+        if (filterStatus && r.status !== filterStatus) return false;
+        if (filterBusinessSide && r.businessSides.indexOf(filterBusinessSide) < 0) return false;
+        if (onlyBlockers && !r.hasBlocker) return false;
+        if (kw) {
+          var hay = [r.title, r.detail, r.version, r.system, r.systemShort, r.moduleText, r.businessSideText, r.milestone, r.quarter, r.remark, r.status, r.rawStatus].join(' ').toLowerCase();
+          if (hay.indexOf(kw) < 0) return false;
+        }
+        return true;
+      });
+    }, [demandRows, subView, filterVersion, filterMilestone, filterQuarter, filterStatus, filterBusinessSide, onlyBlockers, query]);
+
+    // KPI counts
+    var stats = useMemo(function () {
+      var total = demandRows.length;
+      var activeCount = demandRows.filter(function (r) { return r.status === '研发中' || r.status === '测试中' || r.status === '验收中'; }).length;
+      var releasedCount = demandRows.filter(function (r) { return r.status === '已上线'; }).length;
+      var blockerCount = demandRows.filter(function (r) { return r.hasBlocker; }).length;
+      var poolCount = demandRows.filter(function (r) { return !r.version; }).length;
+      return { total: total, activeCount: activeCount, releasedCount: releasedCount, blockerCount: blockerCount, poolCount: poolCount };
+    }, [demandRows]);
+
+    function showToast(msg) {
+      setToast(msg);
+      setTimeout(function () {
+        setToast(function (cur) { return cur === msg ? '' : cur; });
+      }, 4500);
+    }
+
+    function toggleSelect(id) {
+      setSelectedIds(function (prev) {
+        var next = prev.indexOf(id) >= 0 ? prev.filter(function (x) { return x !== id; }) : prev.concat([id]);
+        if (next.length > 0 && !releaseVerInput) {
+          var firstRow = demandRows.find(function (r) { return next.indexOf(r.id) >= 0 && r.version; });
+          if (firstRow) {
+            setReleaseVerInput(firstRow.version);
+            setReleaseSystem(firstRow.system || '业务中台');
+            if (firstRow.releaseDate) setReleaseDateInput(firstRow.releaseDate);
+          }
+        }
+        return next;
+      });
+    }
+
+    function toggleSelectAll(rowsToToggle) {
+      var ids = rowsToToggle.map(function (r) { return r.id; });
+      var allSelected = ids.length > 0 && ids.every(function (id) { return selectedIds.indexOf(id) >= 0; });
+      if (allSelected) {
+        setSelectedIds(function (prev) { return prev.filter(function (id) { return ids.indexOf(id) < 0; }); });
+      } else {
+        setSelectedIds(function (prev) { return Array.from(new Set(prev.concat(ids))); });
+      }
+    }
+
+    function exportReleaseForRows(rowsList, overrideVersion, overrideSystem, overrideDate) {
+      if (!rowsList || !rowsList.length) {
+        showToast('请先勾选至少 1 条需求');
+        return;
+      }
+      var sys = overrideSystem || releaseSystem || rowsList[0].system || '业务中台';
+      var ver = overrideVersion || releaseVerInput || (rowsList.find(function (r) { return r.version; }) || {}).version || 'V1.0.0';
+      var dates = rowsList.map(function (r) { return r.releaseDate; }).filter(Boolean).sort();
+      var dateIso = overrideDate || (dates.length ? dates[dates.length - 1] : releaseDateInput) || new Date().toISOString().slice(0, 10);
+      var cn = formatCnDate(dateIso);
+      var updateItems = rowsList.map(function (r) { return r.detail ? (r.title + '：' + r.detail) : r.title; });
+
+      setExporting(true);
+      callReleaseApi({
+        releaseSystemName: sys,
+        releaseVersionNo: ver,
+        releaseDateText: cn.dateText,
+        releaseWeekdayText: cn.weekdayText,
+        updateItems: updateItems
+      })
+        .then(function (res) {
+          if (res && res.zipFile) {
+            downloadBase64File(res.zipFile);
+            showToast('已生成并下载：' + res.zipFile.name);
+          }
+        })
+        .catch(function (err) {
+          showToast('生成失败：' + (err && err.message ? err.message : String(err)));
+        })
+        .finally(function () {
+          setExporting(false);
+        });
+    }
+
+    function copyAnnouncementForRows(rowsList) {
+      if (!rowsList || !rowsList.length) return;
+      var sys = releaseSystem || rowsList[0].system || '业务中台';
+      var ver = releaseVerInput || (rowsList.find(function (r) { return r.version; }) || {}).version || 'V1.0.0';
+      var cn = formatCnDate(releaseDateInput);
+      var listText = rowsList.map(function (r, idx) {
+        return (idx + 1) + '、' + (r.detail ? (r.title + '：' + r.detail) : r.title);
+      }).join('\n');
+      var text = '【发版公告】' + sys + ' ' + ver + '\n日期：' + cn.dateText + '（' + cn.weekdayText + '） 20:00 - 21:00\n\n更新内容：\n' + listText;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { showToast('已复制企微群发版公告文本'); });
+      } else {
+        window.prompt('复制发版公告', text);
+      }
+    }
+
+    function renderTableBlock(rows, emptyHint) {
+      var allChecked = rows.length > 0 && rows.every(function (r) { return selectedIds.indexOf(r.id) >= 0; });
+
+      if (!rows.length) {
+        return h('div', { className: 'rounded-[14px] border border-dashed border-[#C7D3E8] bg-white/80 py-14 text-center' },
+          h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, emptyHint || '暂无符合条件的需求'),
+          h('p', { className: 'mt-1 text-[11.5px] text-[#64748B]' }, '点击右上角「导入企微表」可直接导入企业微信智能表格，或点击「+ 新增需求」录入')
+        );
+      }
+
+      return h('div', { className: 'overflow-x-auto rounded-[14px] border border-[#DFE6F3] bg-white shadow-[0_3px_14px_rgba(0,34,171,0.04)]' },
+        h('table', { className: 'w-full min-w-[1120px] border-collapse text-left' },
+          h('thead', null,
+            h('tr', { className: 'border-b border-[#DFE6F3] bg-[#F6F8FC] text-[11px] font-semibold text-[#475569]' },
+              h('th', { className: 'w-[34px] py-2.5 pl-3 pr-1 text-center' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: allChecked,
+                  onChange: function () { toggleSelectAll(rows); },
+                  className: 'accent-[#0022AB] cursor-pointer'
+                })
+              ),
+              h('th', { className: 'min-w-[230px] py-2.5 px-2.5' }, '需求名称 / 详情'),
+              h('th', { className: 'w-[92px] py-2.5 px-2' }, '状态'),
+              h('th', { className: 'w-[60px] py-2.5 px-2 text-center' }, '优先级'),
+              h('th', { className: 'w-[82px] py-2.5 px-2' }, '产品版本'),
+              h('th', { className: 'w-[86px] py-2.5 px-2 whitespace-nowrap' }, '归属系统'),
+              h('th', { className: 'min-w-[140px] py-2.5 px-2' }, '产品模块'),
+              h('th', { className: 'min-w-[130px] py-2.5 px-2' }, '里程碑'),
+              h('th', { className: 'w-[76px] py-2.5 px-2' }, '季度'),
+              h('th', { className: 'w-[108px] py-2.5 px-2' }, '验收日'),
+              h('th', { className: 'w-[108px] py-2.5 pl-2 pr-3' }, '上线日')
+            )
+          ),
+          h('tbody', { className: 'divide-y divide-[#EEF2F8] text-[12px]' },
+            rows.map(function (r) {
+              var checked = selectedIds.indexOf(r.id) >= 0;
+              var stStyle = getStatusStyle(r.status);
+              var pStyle = getPriorityStyle(r.priority);
+
+              return h('tr', {
+                key: r.id,
+                className: 'group transition-colors ' + (checked ? 'bg-[#F1F5FF]' : 'hover:bg-[#F8FAFE]')
+              },
+                // Checkbox
+                h('td', { className: 'py-2.5 pl-3 pr-1 text-center align-top' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: checked,
+                    onChange: function () { toggleSelect(r.id); },
+                    className: 'mt-1 accent-[#0022AB] cursor-pointer'
+                  })
+                ),
+
+                // Demand Title & Detail & Inline Blocker Pill (堵点 + 数量，悬浮就近展示全文)
+                h('td', { className: 'py-2.5 px-2.5 align-top' },
+                  h('div', { className: 'flex items-center gap-1.5 flex-wrap' },
+                    h('button', {
+                      type: 'button',
+                      onClick: function () { onOpenDetail(r.item); },
+                      className: 'text-left font-semibold text-[#0F172A] hover:text-[#0022AB] transition-colors leading-snug'
+                    }, r.title),
+                    r.businessSides.length > 0 && r.businessSides.map(function (side) {
+                      return h('span', {
+                        key: 'bs-' + side,
+                        title: '关联业务方（需通知）：' + side,
+                        className: 'inline-flex shrink-0 items-center rounded-full border border-[#D4E1FC] bg-[#EEF3FE] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#0022AB]'
+                      }, side);
+                    }),
+                    r.hasBlocker && (function () {
+                      var blockerParts = String(r.remark || '').split(/\n+|[；;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+                      var blockerCount = Math.max(1, blockerParts.length);
+                      return h('span', {
+                        onMouseEnter: function (e) {
+                          var rect = e.currentTarget.getBoundingClientRect();
+                          setHoveredBlocker({
+                            text: r.remark,
+                            count: blockerCount,
+                            left: Math.min(Math.max(rect.left, 16), window.innerWidth - 336),
+                            top: rect.top,
+                            bottom: rect.bottom
+                          });
+                        },
+                        onMouseLeave: function () { setHoveredBlocker(null); },
+                        className: 'inline-flex shrink-0 items-center gap-1 rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-[#C2410C] hover:bg-[#FFEDD5] cursor-pointer transition-colors'
+                      },
+                        h('svg', { className: 'h-3 w-3 shrink-0 text-[#EA580C]', fill: 'none', stroke: 'currentColor', strokeWidth: '2.2', viewBox: '0 0 24 24' },
+                          h('path', { strokeLinecap: 'round', strokeLinejoin: 'round', d: 'M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z' })
+                        ),
+                        h('span', { className: 'tabular-nums' }, '堵点 ' + blockerCount)
+                      );
+                    })()
+                  ),
+                  r.detail && h('div', {
+                    className: 'mt-0.5 text-[11px] text-[#64748B] line-clamp-1',
+                    title: r.detail
+                  }, r.detail)
+                ),
+
+                // Inline Status Select
+                h('td', { className: 'py-2.5 px-2 align-top' },
+                  h('select', {
+                    value: r.status,
+                    onChange: function (e) { onUpdateItem(r.id, { status: e.target.value }); },
+                    className: 'h-[24px] rounded-full border px-2 text-[11px] font-semibold outline-none cursor-pointer',
+                    style: { backgroundColor: stStyle.bg, color: stStyle.color, borderColor: stStyle.border }
+                  },
+                    STATUS_OPTIONS.map(function (opt) { return h('option', { key: opt, value: opt }, opt); })
+                  )
+                ),
+
+                // Inline Priority Select
+                h('td', { className: 'py-2.5 px-2 text-center align-top' },
+                  h('select', {
+                    value: r.priority,
+                    onChange: function (e) { onUpdateItem(r.id, { priority: e.target.value }); },
+                    className: 'h-[22px] rounded-[6px] border-0 px-1.5 text-[11px] font-bold outline-none cursor-pointer',
+                    style: { backgroundColor: pStyle.bg, color: pStyle.color }
+                  },
+                    PRIORITY_OPTIONS.map(function (p) { return h('option', { key: p, value: p }, p); })
+                  )
+                ),
+
+                // Version
+                h('td', { className: 'py-2.5 px-2 align-top' },
+                  r.version
+                    ? h('span', { className: 'inline-flex items-center rounded-full bg-[#E9EFFD] px-2 py-0.5 text-[11px] font-bold text-[#0022AB] tabular-nums' }, r.version)
+                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                ),
+
+                // Inline System Select（归属系统：IChain / Biz / Tech）
+                h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
+                  (function () {
+                    var sysMeta = getSystemMeta(r.system);
+                    return h('select', {
+                      value: r.system,
+                      title: sysMeta.fullName,
+                      onChange: function (e) { onUpdateItem(r.id, { system: e.target.value }); },
+                      className: 'h-[23px] rounded-full border px-2 text-[11px] font-semibold outline-none cursor-pointer',
+                      style: { backgroundColor: sysMeta.bg, color: sysMeta.color, borderColor: sysMeta.border }
+                    },
+                      SYSTEM_CHOICES.map(function (opt) {
+                        return h('option', { key: opt.id, value: opt.id }, opt.label);
+                      })
+                    );
+                  })()
+                ),
+
+                // Product Modules
+                h('td', { className: 'py-2.5 px-2 align-top' },
+                  r.modules.length > 0
+                    ? h('div', { className: 'flex flex-wrap gap-1' },
+                        r.modules.map(function (mod) {
+                          return h('span', {
+                            key: mod,
+                            title: mod,
+                            className: 'inline-block max-w-[155px] truncate rounded-[6px] border border-[#DCE5F5] bg-[#F4F7FC] px-1.5 py-0.5 text-[10.5px] font-medium text-[#334155]'
+                          }, shortModuleLabel(mod));
+                        })
+                      )
+                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                ),
+
+                // Milestone
+                h('td', { className: 'py-2.5 px-2 align-top' },
+                  r.milestone
+                    ? h('span', {
+                        title: r.milestone,
+                        className: 'inline-block max-w-[155px] truncate rounded-[6px] bg-[#F5F0FA] px-2 py-0.5 text-[10.5px] font-medium text-[#6B3FA0]'
+                      }, r.milestone.replace(/^中台\s*-\s*/, ''))
+                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                ),
+
+                // Quarter（强制不换行，避免 2027-Q2 折行）
+                h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
+                  r.quarter
+                    ? h('span', { className: 'inline-block whitespace-nowrap rounded-[6px] bg-[#F1F5F9] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#475569] tabular-nums' }, r.quarter)
+                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                ),
+
+                // Acceptance Date (Derived from Version, Read-Only)
+                h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
+                  r.acceptanceDate
+                    ? h('span', { className: 'text-[11px] text-[#334155] tabular-nums' }, r.acceptanceDate)
+                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                ),
+
+                // Release Date (Derived from Version, Read-Only)
+                h('td', { className: 'py-2.5 pl-2 pr-3 align-top whitespace-nowrap' },
+                  r.releaseDate
+                    ? h('span', { className: 'text-[11px] font-medium text-[#0022AB] tabular-nums' }, r.releaseDate)
+                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                )
+              );
+            })
+          )
+        )
+      );
+    }
+
+    // Grouped by Version
+    function renderVersionGroupedView() {
+      var groups = {};
+      filteredRows.forEach(function (r) {
+        var key = r.version || '未排版本（需求池）';
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(r);
+      });
+      var keys = Object.keys(groups).sort(function (a, b) {
+        if (a.indexOf('未排') === 0) return 1;
+        if (b.indexOf('未排') === 0) return -1;
+        return b.localeCompare(a);
+      });
+
+      if (!keys.length) return renderTableBlock([], '暂无版本分组数据');
+
+      return h('div', { className: 'space-y-4' },
+        keys.map(function (verKey) {
+          var list = groups[verKey];
+          var isNamedVersion = verKey.indexOf('未排') !== 0;
+          var doneCount = list.filter(function (r) { return r.status === '已上线'; }).length;
+          var pct = list.length ? Math.round((doneCount / list.length) * 100) : 0;
+          var accDates = list.map(function (r) { return r.acceptanceDate; }).filter(Boolean).sort();
+          var relDates = list.map(function (r) { return r.releaseDate; }).filter(Boolean).sort();
+          var latestAcc = accDates.length ? accDates[accDates.length - 1] : '';
+          var latestRel = relDates.length ? relDates[relDates.length - 1] : '';
+
+          return h('section', { key: verKey, className: 'space-y-2' },
+            h('div', { className: 'flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#D4DFEE] bg-[#E9EEF7] px-3.5 py-2' },
+              h('div', { className: 'flex flex-wrap items-center gap-2.5' },
+                h('span', { className: 'h-3.5 w-1 rounded-full ' + (isNamedVersion ? 'bg-[#0022AB]' : 'bg-[#64748B]') }),
+                h('h3', { className: 'text-[13px] font-bold text-[#0F172A]' }, verKey),
+                h('span', { className: 'rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0022AB] tabular-nums' }, doneCount + ' / ' + list.length + ' 已上线 (' + pct + '%)'),
+                latestAcc && h('span', { className: 'text-[11px] text-[#475569]' }, '验收 ' + latestAcc),
+                latestRel && h('span', { className: 'text-[11px] font-semibold text-[#0022AB]' }, '上线 ' + latestRel)
+              ),
+              isNamedVersion && h('button', {
+                type: 'button',
+                disabled: exporting,
+                onClick: function () {
+                  var releasedOnly = list.filter(function (r) { return r.status === '已上线'; });
+                  exportReleaseForRows(releasedOnly.length ? releasedOnly : list, verKey, list[0].system, latestRel);
+                },
+                className: 'rounded-full bg-[#0022AB] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 shadow-[0_2px_8px_rgba(0,34,171,0.2)]'
+              }, '一键生成 ' + verKey + ' 发版三件套')
+            ),
+            renderTableBlock(list)
+          );
+        })
+      );
+    }
+
+    // Grouped by Milestone
+    function renderMilestoneGroupedView() {
+      var groups = {};
+      filteredRows.forEach(function (r) {
+        var key = r.milestone || '未归属里程碑';
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(r);
+      });
+      var keys = Object.keys(groups).sort(function (a, b) {
+        if (a === '未归属里程碑') return 1;
+        if (b === '未归属里程碑') return -1;
+        return a.localeCompare(b);
+      });
+
+      if (!keys.length) return renderTableBlock([], '暂无里程碑数据');
+
+      return h('div', { className: 'space-y-4' },
+        keys.map(function (msKey) {
+          var list = groups[msKey];
+          var doneCount = list.filter(function (r) { return r.status === '已上线'; }).length;
+          var pct = list.length ? Math.round((doneCount / list.length) * 100) : 0;
+          var meta = specialMetaMap[msKey];
+          var targetDate = meta && meta.end_date || '';
+          var quarter = (list.find(function (r) { return r.quarter; }) || {}).quarter || '';
+
+          return h('section', { key: msKey, className: 'space-y-2' },
+            h('div', { className: 'flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#D4DFEE] bg-[#E9EEF7] px-3.5 py-2' },
+              h('div', { className: 'flex flex-wrap items-center gap-2.5' },
+                h('span', { className: 'h-3.5 w-1 rounded-full bg-[#0022AB]' }),
+                h('h3', { className: 'text-[13px] font-bold text-[#0F172A]' }, msKey),
+                quarter && h('span', { className: 'rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#475569]' }, quarter),
+                targetDate && h('span', { className: 'text-[11px] text-[#475569]' }, '目标日 ' + targetDate)
+              ),
+              h('div', { className: 'flex items-center gap-2.5' },
+                h('div', { className: 'h-1.5 w-24 overflow-hidden rounded-full bg-white' },
+                  h('div', { className: 'h-full rounded-full bg-[#0022AB] transition-all', style: { width: pct + '%' } })
+                ),
+                h('span', { className: 'text-[11px] font-semibold text-[#0022AB] tabular-nums' }, doneCount + '/' + list.length + ' (' + pct + '%)')
+              )
+            ),
+            renderTableBlock(list)
+          );
+        })
+      );
+    }
+
+    // 甘特图时间轴视图（基于验收日 & 上线日）
+    function renderGanttView() {
+      var rows = filteredRows;
+      if (!rows.length) return renderTableBlock([], '暂无可展示甘特图的需求');
+
+      var parseIsoMs = function (str) {
+        var m = String(str || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return null;
+        return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      };
+
+      var allMs = [];
+      rows.forEach(function (r) {
+        var a = parseIsoMs(r.acceptanceDate);
+        var b = parseIsoMs(r.releaseDate);
+        if (a) allMs.push(a);
+        if (b) allMs.push(b);
+      });
+
+      var todayIso = new Date().toISOString().slice(0, 10);
+      var todayMs = parseIsoMs(todayIso) || Date.now();
+      var minMs = allMs.length ? Math.min.apply(null, allMs) : todayMs;
+      var maxMs = allMs.length ? Math.max.apply(null, allMs) : todayMs + 60 * 86400000;
+
+      // Expand to clean month boundaries
+      var startDate = new Date(minMs);
+      var rangeStart = Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), 1);
+      var endDate = new Date(maxMs);
+      var rangeEnd = Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth() + 1, 1);
+      if (rangeEnd <= rangeStart) rangeEnd = rangeStart + 31 * 86400000;
+      var totalSpan = rangeEnd - rangeStart;
+
+      // Build month ticks
+      var months = [];
+      var curY = new Date(rangeStart).getUTCFullYear();
+      var curM = new Date(rangeStart).getUTCMonth();
+      while (Date.UTC(curY, curM, 1) < rangeEnd) {
+        var mStart = Date.UTC(curY, curM, 1);
+        var mNext = Date.UTC(curY, curM + 1, 1);
+        months.push({
+          key: curY + '-' + (curM + 1),
+          label: curY + '年' + (curM + 1) + '月',
+          leftPct: ((mStart - rangeStart) / totalSpan) * 100,
+          widthPct: ((mNext - mStart) / totalSpan) * 100
+        });
+        curM += 1;
+        if (curM > 11) { curM = 0; curY += 1; }
+      }
+
+      var todayPct = ((todayMs - rangeStart) / totalSpan) * 100;
+      var showTodayLine = todayPct >= 0 && todayPct <= 100;
+
+      return h('div', { className: 'overflow-x-auto rounded-[16px] border border-[#DFE6F3] bg-white shadow-[0_4px_18px_rgba(0,34,171,0.04)]' },
+        h('div', { className: 'min-w-[920px]' },
+          // Gantt Header
+          h('div', { className: 'grid grid-cols-[280px_minmax(0,1fr)] border-b border-[#DFE6F3] bg-[#F6F8FC] text-[11px] font-semibold text-[#64748B]' },
+            h('div', { className: 'px-4 py-2.5 border-r border-[#E6ECF5]' }, '需求名称 / 版本'),
+            h('div', { className: 'relative h-[34px]' },
+              months.map(function (m) {
+                return h('div', {
+                  key: m.key,
+                  className: 'absolute top-0 bottom-0 flex items-center px-2.5 border-r border-[#E6ECF5]/80 truncate',
+                  style: { left: m.leftPct + '%', width: m.widthPct + '%' }
+                }, m.label);
+              })
+            )
+          ),
+
+          // Gantt Rows
+          h('div', { className: 'divide-y divide-[#EEF2F8]' },
+            rows.map(function (r) {
+              var aMs = parseIsoMs(r.acceptanceDate);
+              var bMs = parseIsoMs(r.releaseDate);
+              var st = getStatusStyle(r.status);
+              var hasDates = Boolean(aMs || bMs);
+              var barStart = aMs && bMs ? Math.min(aMs, bMs) : (aMs || bMs);
+              var barEnd = aMs && bMs ? Math.max(aMs, bMs) : barStart;
+              var leftPct = hasDates ? Math.max(0, Math.min(96, ((barStart - rangeStart) / totalSpan) * 100)) : 0;
+              var rawWidthPct = hasDates ? ((barEnd - barStart) / totalSpan) * 100 : 0;
+              var widthPct = hasDates ? Math.max(2.2, Math.min(100 - leftPct, rawWidthPct)) : 0;
+              var barColor = r.status === '已上线' ? '#147A56' : r.hasBlocker ? '#C2410C' : '#0022AB';
+
+              return h('div', {
+                key: r.id,
+                className: 'grid grid-cols-[280px_minmax(0,1fr)] items-center hover:bg-[#F8FAFE] transition-colors'
+              },
+                h('div', { className: 'px-4 py-2.5 border-r border-[#EEF2F8] min-w-0' },
+                  h('button', {
+                    type: 'button',
+                    onClick: function () { onOpenDetail(r.item); },
+                    className: 'block w-full truncate text-left text-[12px] font-semibold text-[#0F172A] hover:text-[#0022AB]'
+                  }, r.title),
+                  h('div', { className: 'mt-1 flex items-center gap-1.5 text-[10.5px]' },
+                    h('span', { className: 'rounded-full px-1.5 py-0.2 font-semibold', style: { backgroundColor: st.bg, color: st.color } }, r.status),
+                    r.version && h('span', { className: 'font-semibold text-[#0022AB]' }, r.version),
+                    r.quarter && h('span', { className: 'text-[#94A3B8]' }, r.quarter)
+                  )
+                ),
+                h('div', { className: 'relative h-[48px]' },
+                  // Month gridlines
+                  months.map(function (m) {
+                    return h('div', {
+                      key: m.key,
+                      className: 'absolute top-0 bottom-0 border-r border-[#F1F5F9]',
+                      style: { left: m.leftPct + '%', width: m.widthPct + '%' }
+                    });
+                  }),
+                  // Today marker
+                  showTodayLine && h('div', {
+                    className: 'absolute top-0 bottom-0 w-[1.5px] bg-[#0022AB]/35 pointer-events-none',
+                    style: { left: todayPct + '%' }
+                  }),
+                  // Bar or Unscheduled label
+                  hasDates
+                    ? h('button', {
+                        type: 'button',
+                        onClick: function () { onOpenDetail(r.item); },
+                        title: r.title + '\n验收日：' + (r.acceptanceDate || '待定') + '\n上线日：' + (r.releaseDate || '待定') + (r.remark ? '\n卡点：' + r.remark : ''),
+                        className: 'absolute top-1/2 -translate-y-1/2 h-[22px] rounded-full px-2 flex items-center text-[10px] font-semibold text-white shadow-[0_2px_8px_rgba(0,34,171,0.18)] hover:brightness-110 transition-all overflow-hidden whitespace-nowrap',
+                        style: {
+                          left: leftPct + '%',
+                          width: Math.max(widthPct, 6) + '%',
+                          backgroundColor: barColor
+                        }
+                      }, r.releaseDate || r.acceptanceDate)
+                    : h('div', { className: 'flex h-full items-center pl-4 text-[11px] text-[#94A3B8]' }, '未设置验收 / 上线日期')
+                )
+              );
+            })
+          )
+        )
+      );
+    }
+
+    var selectedRows = demandRows.filter(function (r) { return selectedIds.indexOf(r.id) >= 0; });
+    var activeFilterCount = (filterVersion ? 1 : 0) + (filterMilestone ? 1 : 0) + (filterQuarter ? 1 : 0) + (filterStatus ? 1 : 0) + (filterBusinessSide ? 1 : 0) + (onlyBlockers ? 1 : 0);
+    var clearAllFilters = function () {
+      setFilterVersion('');
+      setFilterMilestone('');
+      setFilterQuarter('');
+      setFilterStatus('');
+      setFilterBusinessSide('');
+      setOnlyBlockers(false);
+    };
+
+    return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pb-4 space-y-5' },
+      // 1. 冻结吸顶页头（左上角一体化胶囊：All/IChain/Biz/Tech 作用域切换 + Backlog/Releases 视图切换）
+      h('header', {
+        className: 'sticky top-0 z-30 -mx-5 flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F4]/70 bg-[#F3F6FB]/92 px-5 py-3.5 backdrop-blur-md'
+      },
+        h('div', {
+          className: 'inline-flex flex-wrap items-center gap-2 rounded-full border border-[#DCE4F2] bg-white p-1 shadow-[0_2px_10px_rgba(15,23,42,0.045)]'
+        },
+          h('div', {
+            className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5'
+          },
+            SYSTEM_OPTIONS.map(function (sys) {
+              var active = activeSystem === sys.id;
+              return h('button', {
+                key: sys.id || 'all',
+                type: 'button',
+                title: sys.fullName,
+                onClick: function () { onChangeSystem(sys.id); },
+                className: 'rounded-full px-3 py-1.5 text-[12.5px] tracking-[-0.01em] transition-all ' +
+                  (active
+                    ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]'
+                    : 'font-medium text-[#64748B] hover:text-[#0F172A]')
+              }, sys.label);
+            })
+          ),
+          h('span', { className: 'h-4 w-px bg-[#E2E8F4]' }),
+          h('div', { className: 'inline-flex items-center gap-0.5' },
+            h('button', {
+              type: 'button',
+              className: 'rounded-full bg-[#0F172A] px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-white shadow-[0_2px_8px_rgba(15,23,42,0.18)] transition-all'
+            }, 'Backlog'),
+            h('button', {
+              type: 'button',
+              onClick: onOpenReleases,
+              className: 'rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-[#64748B] hover:text-[#0F172A] transition-all'
+            }, 'Releases')
+          )
+        ),
+        h('div', { className: 'flex items-center gap-2.5 shrink-0' },
+          h('button', {
+            type: 'button',
+            onClick: onOpenMetaDict,
+            className: 'h-[34px] px-3.5 rounded-full border border-[#D4DFEE] bg-white hover:border-[#0022AB]/40 hover:text-[#0022AB] text-[12px] font-semibold text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition-all'
+          }, '模块与里程碑'),
+          h('button', {
+            type: 'button',
+            onClick: onOpenWecomImport,
+            className: 'h-[34px] px-4 rounded-full border border-[#D4DFEE] bg-white hover:border-[#0022AB]/40 hover:text-[#0022AB] text-[12px] font-semibold text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition-all'
+          }, '导入企微表'),
+          h('button', {
+            type: 'button',
+            onClick: onCreateDemand,
+            className: 'h-[34px] px-4 rounded-full bg-[#0022AB] hover:bg-[#00187A] text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(0,34,171,0.22)] transition-all'
+          }, '+ 新增需求')
+        )
+      ),
+
+      // 2. 4 张舒展呼吸感 KPI 卡（固定单行 4 列平铺）
+      h('section', { className: 'grid grid-cols-2 gap-3.5 sm:grid-cols-4' },
+        [
+          { label: '全部需求', val: stats.total, note: '未排期 ' + stats.poolCount + ' 条', accent: '#0F172A', active: !filterStatus && !onlyBlockers && subView === 'all', onClick: function () { setFilterStatus(''); setOnlyBlockers(false); setSubView('all'); } },
+          { label: '在研 / 待验收', val: stats.activeCount, note: '关注验收节点', accent: '#0022AB', active: filterStatus === '测试中', onClick: function () { setFilterStatus(filterStatus === '测试中' ? '' : '测试中'); setOnlyBlockers(false); } },
+          { label: '已发生产上线', val: stats.releasedCount, note: '已完成交付', accent: '#147A56', active: filterStatus === '已上线', onClick: function () { setFilterStatus(filterStatus === '已上线' ? '' : '已上线'); setOnlyBlockers(false); } },
+          { label: '风险 / 卡点', val: stats.blockerCount, note: '含阻塞备注', accent: '#C2410C', active: onlyBlockers, onClick: function () { setOnlyBlockers(!onlyBlockers); setFilterStatus(''); } }
+        ].map(function (kpi) {
+          return h('button', {
+            key: kpi.label,
+            type: 'button',
+            onClick: kpi.onClick,
+            className: 'group rounded-[16px] border bg-white px-5 py-4 text-left transition-all cursor-pointer ' +
+              (kpi.active
+                ? 'border-[#0022AB]/35 shadow-[0_6px_20px_rgba(0,34,171,0.08)]'
+                : 'border-[#E4EAF5] shadow-[0_2px_10px_rgba(15,23,42,0.025)] hover:border-[#CBD6EA] hover:-translate-y-0.5')
+          },
+            h('div', { className: 'text-[11.5px] font-medium text-[#64748B]' }, kpi.label),
+            h('div', { className: 'mt-3 flex items-baseline justify-between gap-2' },
+              h('span', { className: 'text-[27px] font-bold leading-none tracking-[-0.03em] tabular-nums', style: { color: kpi.accent } }, kpi.val),
+              h('span', { className: 'text-[11px] text-[#94A3B8]' }, kpi.note)
+            )
+          );
+        })
+      ),
+
+      // 3. 页面视角切换 + 搜索 + 筛选浮层（方案 1 原样保留）
+      h('section', { className: 'space-y-2.5 pt-1' },
+        h('div', { className: 'flex flex-wrap items-center justify-between gap-3' },
+          h('div', { className: 'inline-flex flex-wrap items-center gap-1 rounded-full bg-[#E9EEF7] p-1' },
+            [
+              { id: 'all', label: '全部需求' },
+              { id: 'by_milestone', label: '按里程碑' },
+              { id: 'pool', label: '需求池' }
+            ].map(function (tab) {
+              var active = subView === tab.id;
+              return h('button', {
+                key: tab.id,
+                type: 'button',
+                onClick: function () { setSubView(tab.id); },
+                className: 'rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-all ' +
+                  (active
+                    ? 'bg-white text-[#0022AB] shadow-[0_2px_6px_rgba(0,34,171,0.08)]'
+                    : 'text-[#64748B] hover:text-[#0F172A]')
+              }, tab.label);
+            })
+          ),
+
+          h('div', { className: 'relative flex items-center gap-2.5' },
+            h('input', {
+              type: 'text',
+              value: query,
+              onChange: function (e) { setQuery(e.target.value); },
+              placeholder: '搜索需求、模块、卡点...',
+              className: 'h-[34px] w-[210px] rounded-full border border-[#DFE6F3] bg-white px-4 text-[12px] text-[#0F172A] placeholder:text-[#94A3B8] shadow-[0_1px_4px_rgba(15,23,42,0.02)] outline-none'
+            }),
+            h('div', { className: 'relative' },
+              h('button', {
+                type: 'button',
+                onClick: function () { setFilterOpen(!filterOpen); },
+                className: 'inline-flex h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold transition-all ' +
+                  (activeFilterCount > 0 || filterOpen
+                    ? 'border-[#0022AB]/40 bg-[#EEF3FE] text-[#0022AB]'
+                    : 'border-[#DFE6F3] bg-white text-[#475569] hover:border-[#CBD6EA] hover:text-[#0F172A]')
+              },
+                h('svg', { className: 'h-3.5 w-3.5', fill: 'none', stroke: 'currentColor', strokeWidth: '2', viewBox: '0 0 24 24' },
+                  h('path', { strokeLinecap: 'round', strokeLinejoin: 'round', d: 'M3 5h18M6 12h12M10 19h4' })
+                ),
+                h('span', null, '筛选'),
+                activeFilterCount > 0 && h('span', { className: 'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0022AB] px-1 text-[10px] font-bold text-white tabular-nums' }, activeFilterCount)
+              ),
+
+              filterOpen && h('div', {
+                className: 'absolute right-0 top-full mt-2 z-50 w-[300px] rounded-[16px] border border-[#DFE6F3] bg-white p-4 shadow-[0_18px_42px_rgba(0,34,171,0.14)] space-y-3.5'
+              },
+                h('div', { className: 'flex items-center justify-between' },
+                  h('span', { className: 'text-[12.5px] font-bold text-[#0F172A]' }, '筛选条件'),
+                  activeFilterCount > 0 && h('button', {
+                    type: 'button',
+                    onClick: clearAllFilters,
+                    className: 'text-[11px] font-medium text-[#0022AB] hover:underline'
+                  }, '重置全部')
+                ),
+                h('div', { className: 'space-y-2.5' },
+                  h('div', null,
+                    h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '产品版本'),
+                    h('select', {
+                      value: filterVersion,
+                      onChange: function (e) { setFilterVersion(e.target.value); },
+                      className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
+                    },
+                      h('option', { value: '' }, '全部版本'),
+                      h('option', { value: '__none__' }, '未排版本'),
+                      versionOptions.map(function (v) { return h('option', { key: v, value: v }, v); })
+                    )
+                  ),
+                  h('div', null,
+                    h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '所属里程碑'),
+                    h('select', {
+                      value: filterMilestone,
+                      onChange: function (e) { setFilterMilestone(e.target.value); },
+                      className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
+                    },
+                      h('option', { value: '' }, '全部里程碑'),
+                      milestoneOptions.map(function (m) { return h('option', { key: m, value: m }, m); })
+                    )
+                  ),
+                  h('div', { className: 'grid grid-cols-2 gap-2' },
+                    h('div', null,
+                      h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '季度'),
+                      h('select', {
+                        value: filterQuarter,
+                        onChange: function (e) { setFilterQuarter(e.target.value); },
+                        className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] text-[#0F172A] outline-none'
+                      },
+                        h('option', { value: '' }, '全部季度'),
+                        quarterOptions.map(function (q) { return h('option', { key: q, value: q }, q); })
+                      )
+                    ),
+                    h('div', null,
+                      h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '迭代状态'),
+                      h('select', {
+                        value: filterStatus,
+                        onChange: function (e) { setFilterStatus(e.target.value); },
+                        className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] text-[#0F172A] outline-none'
+                      },
+                        h('option', { value: '' }, '全部状态'),
+                        STATUS_OPTIONS.map(function (s) { return h('option', { key: s, value: s }, s); })
+                      )
+                    )
+                  ),
+                  h('div', null,
+                    h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '关联业务方'),
+                    h('select', {
+                      value: filterBusinessSide,
+                      onChange: function (e) { setFilterBusinessSide(e.target.value); },
+                      className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
+                    },
+                      h('option', { value: '' }, '全部业务方'),
+                      BUSINESS_SIDE_OPTIONS.map(function (b) { return h('option', { key: b, value: b }, b); })
+                    )
+                  ),
+                  h('label', { className: 'flex items-center justify-between rounded-[9px] border border-[#E5ECF6] bg-[#F8FAFD] px-3 py-2 cursor-pointer' },
+                    h('span', { className: 'text-[12px] font-medium text-[#334155]' }, '仅看含卡点备注的需求'),
+                    h('input', {
+                      type: 'checkbox',
+                      checked: onlyBlockers,
+                      onChange: function (e) { setOnlyBlockers(e.target.checked); },
+                      className: 'accent-[#0022AB]'
+                    })
+                  )
+                ),
+                h('div', { className: 'flex justify-end pt-1' },
+                  h('button', {
+                    type: 'button',
+                    onClick: function () { setFilterOpen(false); },
+                    className: 'rounded-full bg-[#0022AB] px-4 py-1 text-[11.5px] font-semibold text-white hover:bg-[#00187A]'
+                  }, '完成')
+                )
+              )
+            )
+          )
+        ),
+
+        activeFilterCount > 0 && h('div', { className: 'flex flex-wrap items-center gap-2 text-[11.5px]' },
+          filterVersion && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
+            '版本: ' + (filterVersion === '__none__' ? '未排版本' : filterVersion),
+            h('button', { type: 'button', onClick: function () { setFilterVersion(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
+          ),
+          filterMilestone && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
+            '里程碑: ' + filterMilestone,
+            h('button', { type: 'button', onClick: function () { setFilterMilestone(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
+          ),
+          filterQuarter && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
+            '季度: ' + filterQuarter,
+            h('button', { type: 'button', onClick: function () { setFilterQuarter(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
+          ),
+          filterStatus && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
+            '状态: ' + filterStatus,
+            h('button', { type: 'button', onClick: function () { setFilterStatus(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
+          ),
+          filterBusinessSide && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
+            '业务方: ' + filterBusinessSide,
+            h('button', { type: 'button', onClick: function () { setFilterBusinessSide(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
+          ),
+          onlyBlockers && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#FFF7ED] px-2.5 py-0.5 font-medium text-[#C2410C]' },
+            '仅看卡点',
+            h('button', { type: 'button', onClick: function () { setOnlyBlockers(false); }, className: 'font-bold' }, '×')
+          ),
+          h('button', {
+            type: 'button',
+            onClick: clearAllFilters,
+            className: 'text-[11px] text-[#64748B] hover:text-[#0022AB] hover:underline'
+          }, '清除全部')
+        )
+      ),
+
+      // Toast
+      toast && h('div', { className: 'rounded-[10px] border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2 text-[12px] font-medium text-[#15803D]' }, toast),
+
+      // Selection Action Bar (for one-click release docs from ANY checked demands!)
+      selectedRows.length > 0 && h('div', {
+        className: 'flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] border border-[#0022AB]/30 bg-[#0022AB] px-4 py-2.5 text-white shadow-[0_8px_24px_rgba(0,34,171,0.22)]'
+      },
+        h('div', { className: 'flex flex-wrap items-center gap-2 text-[12px]' },
+          h('span', { className: 'font-bold' }, '已勾选 ' + selectedRows.length + ' 条需求'),
+          h('select', {
+            value: releaseSystem,
+            onChange: function (e) { setReleaseSystem(e.target.value); },
+            className: 'h-[26px] rounded-[7px] border border-white/25 bg-white/15 px-2 text-[11.5px] font-semibold text-white outline-none'
+          },
+            ['业务中台', '智链平台', '技术中台'].map(function (s) { return h('option', { key: s, value: s, className: 'text-[#0F172A]' }, s); })
+          ),
+          h('input', {
+            type: 'text',
+            value: releaseVerInput,
+            onChange: function (e) { setReleaseVerInput(e.target.value); },
+            placeholder: '版本号如 V1.16.0',
+            className: 'h-[26px] w-[108px] rounded-[7px] border border-white/25 bg-white/15 px-2 text-[11.5px] font-semibold text-white placeholder:text-white/60 outline-none'
+          }),
+          h(window.KorinDateInput, {
+            value: releaseDateInput,
+            onChange: setReleaseDateInput,
+            dark: true,
+            className: 'h-[26px] w-[124px] rounded-[7px] border border-white/25 bg-white/15 px-2 text-[11.5px]',
+            valueClassName: 'font-medium text-white'
+          })
+        ),
+        h('div', { className: 'flex flex-wrap items-center gap-2' },
+          onBatchAiMatch && h('button', {
+            type: 'button',
+            disabled: exporting,
+            onClick: function () {
+              setExporting(true);
+              Promise.resolve(onBatchAiMatch(selectedRows.map(function (r) { return r.item; })))
+                .then(function (msg) { if (msg) showToast(msg); })
+                .catch(function (err) { showToast('AI 匹配失败：' + (err && err.message ? err.message : String(err))); })
+                .finally(function () { setExporting(false); });
+            },
+            className: 'rounded-full border border-white/35 bg-white/15 px-3 py-1 text-[11.5px] font-semibold text-white hover:bg-white/25 disabled:opacity-50'
+          }, exporting ? 'AI 匹配中...' : '✨ AI 匹配模块/里程碑'),
+          h('button', {
+            type: 'button',
+            disabled: exporting,
+            onClick: function () { exportReleaseForRows(selectedRows); },
+            className: 'rounded-full bg-white px-3.5 py-1 text-[11.5px] font-bold text-[#0022AB] hover:bg-[#EEF3FF] disabled:opacity-50'
+          }, exporting ? '处理中...' : '生成发版三件套 (.zip)'),
+          h('button', {
+            type: 'button',
+            onClick: function () { copyAnnouncementForRows(selectedRows); },
+            className: 'rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[11.5px] font-medium text-white hover:bg-white/25'
+          }, '复制群公告'),
+          h('button', {
+            type: 'button',
+            onClick: function () { setSelectedIds([]); },
+            className: 'text-[11px] text-white/75 hover:text-white px-1'
+          }, '取消选择')
+        )
+      ),
+
+      // Main Content Area
+      subView === 'by_milestone'
+        ? renderMilestoneGroupedView()
+        : renderTableBlock(filteredRows, subView === 'pool' ? '暂无未排版本的待规划需求' : '暂无需求记录'),
+
+      // 堵点悬浮提示气泡（通过 Portal 挂到 document.body，避免外层 transform 导致定位跑偏）
+      hoveredBlocker && (function () {
+        var placeAbove = hoveredBlocker.top > 130;
+        var tooltipEl = h('div', {
+          style: {
+            position: 'fixed',
+            left: hoveredBlocker.left + 'px',
+            top: (placeAbove ? (hoveredBlocker.top - 8) : (hoveredBlocker.bottom + 8)) + 'px',
+            transform: placeAbove ? 'translateY(-100%)' : 'none',
+            zIndex: 200,
+            maxWidth: '320px'
+          },
+          className: 'pointer-events-none rounded-[12px] border border-[#FED7AA] bg-white/98 px-3.5 py-2.5 shadow-[0_12px_32px_rgba(15,23,42,0.14)] backdrop-blur-md'
+        },
+          h('div', { className: 'mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[#C2410C]' },
+            h('span', { className: 'h-1.5 w-1.5 rounded-full bg-[#EA580C]' }),
+            '堵点说明' + (hoveredBlocker.count > 1 ? (' (' + hoveredBlocker.count + ')') : '')
+          ),
+          h('div', { className: 'text-[12px] leading-relaxed text-[#334155] whitespace-pre-wrap break-words' }, hoveredBlocker.text)
+        );
+        return (window.ReactDOM && window.ReactDOM.createPortal && document.body)
+          ? window.ReactDOM.createPortal(tooltipEl, document.body)
+          : tooltipEl;
+      })()
+    );
+  }
+
+  window.DemandTableView = DemandTableView;
+})();

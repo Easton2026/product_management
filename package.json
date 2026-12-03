@@ -1,0 +1,50 @@
+{
+  "name": "dsh-korin-desk",
+  "version": "1.0.0",
+  "description": "DeepSeek Harness 插件：Korin Desk 产品需求、版本规划、周会与发版资料全栈工作台。",
+  "type": "module",
+  "main": "src/host.js",
+  "exports": {
+    ".": "./src/host.js",
+    "./client": "./src/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ],
+      "external": [
+        "react"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.1-rc.5 <0.3.0"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "korin-desk"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev-preview.mjs"
+  },
+  "files": [
+    "src",
+    "core",
+    "web",
+    "templates",
+    "scripts",
+    "cordis.patch.yml",
+    "README.md"
+  ]
+}
