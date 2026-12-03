@@ -617,6 +617,16 @@ function AppleWorkstation() {
       currentPlan: payload && payload.currentPlan || null,
       history: payload && payload.history || [],
       demands: buildAiCommandDemandSnapshot(),
+      versions: (versionRecords || []).map(function (v) {
+        var vf = v && v.fields || {};
+        return {
+          versionNo: v && (v.version_no || vf.version_no || v.name) || '',
+          system: v && (v.system || vf.system) || '',
+          status: v && (v.status || vf.status) || '',
+          acceptanceDate: String((vf.acceptance_date || vf.dev_test_time || '')).slice(0, 10),
+          launchDate: String((v && (v.actual_launch_time || v.planned_launch_time) || vf.actual_launch_time || vf.planned_launch_time || '')).slice(0, 10)
+        };
+      }),
       metaDict: metaDict,
       activeSystem: versionPlatformFilter || ''
     });
@@ -627,12 +637,15 @@ function AppleWorkstation() {
     var today = new Date().toISOString().split('T')[0];
     var updateMap = {};
     var toCreate = [];
+    var taskActions = [];
     list.forEach(function (act) {
       if (!act) return;
       if (act.type === 'update_demand' && act.demandId && act.changes) {
         updateMap[String(act.demandId)] = act.changes;
       } else if (act.type === 'create_demand' && act.demand && act.demand.title) {
         toCreate.push(act.demand);
+      } else if (act.type === 'create_task' || act.type === 'complete_task' || act.type === 'move_task') {
+        taskActions.push(act);
       }
     });
     var updatedCount = 0;
@@ -712,17 +725,41 @@ function AppleWorkstation() {
         }
       };
     });
-    var finalItems = createdItems.concat(nextItems);
-    setItems(finalItems);
-    if (activeItemPage && updateMap[String(activeItemPage.id)]) {
-      var refreshed = finalItems.find(function (x) { return String(x.id) === String(activeItemPage.id); });
-      if (refreshed) setActiveItemPage(refreshed);
+    if (updatedCount || createdItems.length) {
+      var finalItems = createdItems.concat(nextItems);
+      setItems(finalItems);
+      if (activeItemPage && updateMap[String(activeItemPage.id)]) {
+        var refreshed = finalItems.find(function (x) { return String(x.id) === String(activeItemPage.id); });
+        if (refreshed) setActiveItemPage(refreshed);
+      }
+      saveAllImmediate(finalItems, adminSpecialShells, versionRecords);
     }
-    saveAllImmediate(finalItems, adminSpecialShells, versionRecords);
     var parts = [];
     if (updatedCount) parts.push('更新 ' + updatedCount + ' 条需求');
     if (createdItems.length) parts.push('新建 ' + createdItems.length + ' 条需求');
-    return Promise.resolve('已' + parts.join('、'));
+
+    if (!taskActions.length) {
+      return Promise.resolve(parts.length ? ('已' + parts.join('、')) : '未执行任何变更');
+    }
+
+    var api = window.CoreStudioDesktopApi;
+    var taskPromises = taskActions.map(function (act) {
+      if (act.type === 'create_task' && api && api.pzAddTask) {
+        return api.pzAddTask(act.text || act.title);
+      }
+      if (act.type === 'complete_task' && api && api.pzToggleTask) {
+        return api.pzToggleTask(act.taskId, act.done !== false);
+      }
+      if (act.type === 'move_task' && api && api.pzMoveTask) {
+        return api.pzMoveTask(act.taskId, act.quadrant);
+      }
+      return Promise.resolve();
+    });
+
+    return Promise.all(taskPromises).then(function () {
+      parts.push('执行 ' + taskActions.length + ' 项 Task 操作');
+      return '已' + parts.join('、');
+    });
   };
   var handleSyncWecomSheet = function handleSyncWecomSheet(parsed, options) {
     var opts = options || {};

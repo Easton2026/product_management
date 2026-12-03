@@ -244,12 +244,22 @@ export function createKorinDeskHandler(options = {}) {
       milestones: Array.isArray(body.metaDict?.milestones) && body.metaDict.milestones.length ? body.metaDict.milestones : dict.milestones,
     }
     const demands = Array.isArray(body.demands) ? body.demands : []
+    const versions = Array.isArray(body.versions) ? body.versions : []
     const activeSystem = String(body.activeSystem || '').trim()
+    const [pzTasksRes, pzAssignedRes] = await Promise.all([
+      pzService.listTasks({ status: 'all' }).catch(() => ({ data: [] })),
+      pzService.listAssigned().catch(() => ({ data: [] })),
+    ])
+    const tasks = Array.isArray(pzTasksRes?.data) ? pzTasksRes.data : []
+    const assignedTasks = Array.isArray(pzAssignedRes?.data) ? pzAssignedRes.data : []
     const prompts = buildCommandPrompts({
       instruction,
       currentPlan: body.currentPlan || null,
       history: Array.isArray(body.history) ? body.history : [],
       demands,
+      versions,
+      tasks,
+      assignedTasks,
       metaDict,
       activeSystem,
     })
@@ -266,7 +276,7 @@ export function createKorinDeskHandler(options = {}) {
         })
         const parsed = parseAiCommandResponse(text)
         if (!parsed) throw new Error('模型未返回有效内容，请重试')
-        const clean = sanitizeCommandPlan(parsed, { demands, metaDict, activeSystem })
+        const clean = sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
         return { ok: true, engine: `dsh:${model}`, ...clean }
       } catch (err) {
         lastError = err
@@ -283,7 +293,7 @@ export function createKorinDeskHandler(options = {}) {
           ? draftRes.draft
           : extractJson(raw)
         if (parsed) {
-          const clean = sanitizeCommandPlan(parsed, { demands, metaDict, activeSystem })
+          const clean = sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
           return { ok: true, engine: `custom:${cfg.model}`, ...clean }
         }
       }

@@ -498,7 +498,12 @@
           var selectedActs = acts.filter(function (a) { return !msg.checkedKeys || msg.checkedKeys[a.actionKey] !== false; });
           var updCount = selectedActs.filter(function (a) { return a.type === 'update_demand'; }).length;
           var newCount = selectedActs.filter(function (a) { return a.type === 'create_demand'; }).length;
-          var summaryLabel = (updCount ? ('修改 ' + updCount + ' 条') : '') + (updCount && newCount ? ' · ' : '') + (newCount ? ('新建 ' + newCount + ' 条') : '');
+          var taskCount = selectedActs.filter(function (a) { return a.type === 'create_task' || a.type === 'complete_task' || a.type === 'move_task'; }).length;
+          var summaryParts = [];
+          if (updCount) summaryParts.push('修改 ' + updCount + ' 条需求');
+          if (newCount) summaryParts.push('新建 ' + newCount + ' 条需求');
+          if (taskCount) summaryParts.push(taskCount + ' 项 Task 操作');
+          var summaryLabel = summaryParts.join(' · ');
 
           return h('div', { key: msg.id, className: 'space-y-2.5' },
             renderMarkdown(msg.text),
@@ -537,11 +542,17 @@
                 acts.map(function (act) {
                   var checked = !msg.checkedKeys || msg.checkedKeys[act.actionKey] !== false;
                   var isCreate = act.type === 'create_demand';
+                  var isTaskAct = act.type === 'create_task' || act.type === 'complete_task' || act.type === 'move_task';
+                  var badgeText = isCreate ? '新建' : (act.type === 'create_task' ? '新建Task' : act.type === 'complete_task' ? '完成Task' : act.type === 'move_task' ? '调象限' : '修改');
+                  var badgeCls = (isCreate || act.type === 'create_task' || act.type === 'complete_task') ? 'bg-[#ECFDF5] text-[#059669]' : 'bg-[#EEF3FE] text-[#0022AB]';
+                  var itemTitle = isCreate ? act.demand.title : (act.type === 'create_task' ? act.text : act.title);
                   var diffSummary = isCreate
                     ? (formatFieldVal('system', act.demand.system) + ' · ' + act.demand.priority + (act.demand.milestone ? ' · ' + formatFieldVal('milestone', act.demand.milestone) : ''))
-                    : Object.keys(act.changes || {}).map(function (k) {
-                        return (FIELD_LABELS[k] || k) + ' ' + formatFieldVal(k, act.before && act.before[k]) + '→' + formatFieldVal(k, act.changes[k]);
-                      }).join('，');
+                    : isTaskAct
+                      ? (act.reason || (act.quadrant ? ('→ ' + String(act.quadrant).toUpperCase()) : ''))
+                      : Object.keys(act.changes || {}).map(function (k) {
+                          return (FIELD_LABELS[k] || k) + ' ' + formatFieldVal(k, act.before && act.before[k]) + '→' + formatFieldVal(k, act.changes[k]);
+                        }).join('，');
                   return h('label', {
                     key: act.actionKey,
                     className: 'flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[11px] hover:bg-white cursor-pointer ' + (checked ? 'opacity-100' : 'opacity-45')
@@ -553,10 +564,9 @@
                       className: 'accent-[#0022AB] shrink-0'
                     }),
                     h('span', {
-                      className: 'shrink-0 rounded px-1 py-0.5 text-[9.5px] font-semibold ' +
-                        (isCreate ? 'bg-[#ECFDF5] text-[#059669]' : 'bg-[#EEF3FE] text-[#0022AB]')
-                    }, isCreate ? '新建' : '修改'),
-                    h('span', { className: 'font-medium text-[#0F172A] truncate max-w-[190px]' }, isCreate ? act.demand.title : act.title),
+                      className: 'shrink-0 rounded px-1 py-0.5 text-[9.5px] font-semibold ' + badgeCls
+                    }, badgeText),
+                    h('span', { className: 'font-medium text-[#0F172A] truncate max-w-[190px]' }, itemTitle),
                     h('span', { className: 'text-[#64748B] truncate flex-1' }, diffSummary)
                   );
                 })
@@ -602,7 +612,7 @@
             },
             placeholder: activePending
               ? '继续对话微调上方方案，或点击上方「接受并执行」...'
-              : '输入你的问题或修改需求指令...',
+              : '问我任何需求、版本或 Task 问题，或直接下指令...',
             className: 'lk-clean-textarea w-full min-h-[28px] max-h-[96px] flex-1 resize-none bg-transparent py-1 text-[12.5px] leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8]'
           }),
           h('button', {

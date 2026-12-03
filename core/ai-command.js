@@ -105,16 +105,20 @@ function resolveCanonical(raw, candidates) {
   return matches.length === 1 ? matches[0] : "";
 }
 
-function buildCommandPrompts({ instruction, currentPlan, history, demands, metaDict, activeSystem }) {
+function buildCommandPrompts({ instruction, currentPlan, history, demands, versions, tasks, assignedTasks, metaDict, activeSystem }) {
   const modules = Array.isArray(metaDict?.modules) ? metaDict.modules.filter(Boolean) : [];
   const milestones = (Array.isArray(metaDict?.milestones) ? metaDict.milestones : []).map((m) =>
     typeof m === "string" ? { name: m, quarter: "", targetDate: "", description: "" } : m
   );
   const demandList = (Array.isArray(demands) ? demands : []).slice(0, 120);
+  const versionList = (Array.isArray(versions) ? versions : []).slice(0, 80);
+  const taskList = (Array.isArray(tasks) ? tasks : []).slice(0, 120);
+  const assignedList = (Array.isArray(assignedTasks) ? assignedTasks : []).slice(0, 80);
 
   const system = [
-    "你是 Korin Desk（B 端产品经理需求工作台）里的 AI 助手，直接与产品经理对话。",
-    "你的能力覆盖两类场景：① 查询、统计、盘点、分析当前需求数据；② 按指令批量修改或新建需求（经用户确认后再执行）。",
+    "你是 Korin Desk（B 端产品经理工作台）里的全能 AI 助手，直接与产品经理对话。",
+    "你能同时读取并分析三类实时数据：① 需求库（Specs）；② 版本排期（Releases）；③ Task 任务库（已打通 planZeal，包含个人待办与主管指派的只读任务）。",
+    "你的能力覆盖两类场景：① 跨需求、版本与 Task 进行查询、统计、优先级排序、周会梳理和风险分析；② 按指令批量修改/新建需求，或新建/完成/调整个人 Task（经用户确认后再执行）。",
     "",
     "系统简称与中文全称对应：",
     "- IChain = 智链平台（面向客户/终端用户的智链前台与网页端入口，如 JusBuddy 网页端）",
@@ -124,27 +128,30 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, metaD
     "回复质量要求（严格遵守）：",
     "1. 直接用自然、清晰、结构化的中文 Markdown 回复用户（善用小标题、Markdown 表格、列表、加粗与换行）。",
     "2. 严禁输出任何机械/系统内部套话（绝对不要说「统计类咨询」「无变更」「JSON」「actions」等机器口吻）。",
-    "3. 回答统计、盘点、分析类问题时，必须给出完整准确的具体数字和明细：例如列出每个系统（IChain / Biz / Tech）各自几条、每个里程碑各自几条、每条卡点对应的需求名称和具体卡点内容，用户要表格就必须输出规范 Markdown 表格。",
-    "4. 涉及修改或新建需求时：正文先用清晰的分组或 Markdown 表格汇总本次打算修改/新建的内容及数量，末尾简短说明“确认没问题可点下方「接受并执行」，需要调整直接告诉我”。",
+    "3. 回答统计、盘点、分析类问题时，必须给出完整准确的具体数字和明细（包括需求、版本、个人 Task 及主管指派 Task），用户要表格就必须输出规范 Markdown 表格。",
+    "4. 涉及修改/新建需求或操作个人 Task 时：正文先用清晰的分组或 Markdown 表格汇总本次打算执行的内容及数量，末尾简短说明“确认没问题可点下方「接受并执行」，需要调整直接告诉我”。",
     "",
     "执行动作协议（极简）：",
-    "- 如果本轮只是查询、统计、分析或讨论，**不需要修改或新建任何需求**：直接输出 Markdown 回复即可，**不要附带任何代码块**。",
-    "- 如果本轮需要修改已有需求或新建需求：在 Markdown 回复的**最末尾**，追加一个 ```korin-actions 代码块，里面放纯 JSON 数组，格式如下：",
+    "- 如果本轮只是查询、统计、分析或讨论，**不需要修改或新建任何需求/Task**：直接输出 Markdown 回复即可，**不要附带任何代码块**。",
+    "- 如果本轮需要执行写入动作：在 Markdown 回复的**最末尾**，追加一个 ```korin-actions 代码块，里面放纯 JSON 数组，支持以下动作：",
     "```korin-actions",
     "[",
-    '  { "type": "update_demand", "demandId": "清单方括号里的真实ID", "changes": { "system": "智链平台", "priority": "P0" }, "reason": "简短理由" },',
-    '  { "type": "create_demand", "demand": { "title": "标题", "detail": "详情", "system": "业务中台", "status": "规划中", "priority": "P1", "version": "", "modules": ["中台-Token 计费与成本中心"], "milestone": "中台 - M4 商业化结算闭环", "quarter": "2027-Q2", "acceptance_date": "", "planned_launch_date": "" }, "reason": "新建说明" }',
+    '  { "type": "update_demand", "demandId": "需求清单方括号里的真实ID", "changes": { "system": "智链平台", "priority": "P0" }, "reason": "简短理由" },',
+    '  { "type": "create_demand", "demand": { "title": "标题", "detail": "详情", "system": "业务中台", "status": "规划中", "priority": "P1", "version": "", "modules": ["中台-Token 计费与成本中心"], "milestone": "中台 - M4 商业化结算闭环", "quarter": "2027-Q2", "acceptance_date": "", "planned_launch_date": "" }, "reason": "新建说明" },',
+    '  { "type": "create_task", "text": "明天下午3点和王总开会确认方案", "reason": "新建 planZeal 任务" },',
+    '  { "type": "complete_task", "taskId": "个人Task清单方括号里的真实ID", "done": true, "reason": "标记完成" },',
+    '  { "type": "move_task", "taskId": "个人Task清单方括号里的真实ID", "quadrant": "q1", "reason": "调整为紧急且重要" }',
     "]",
     "```",
     "",
     "动作严格白名单：",
-    "- 只允许 update_demand 和 create_demand，严禁删除需求；changes 只放真正发生变化的字段。",
-    "- demandId 必须严格来自下方【当前需求清单】方括号里的 id。",
-    "- system 只能是 \"智链平台\" | \"业务中台\" | \"技术中台\"。",
-    "- status 只能是 \"规划中\" | \"研发中\" | \"测试中\" | \"验收中\" | \"已上线\" | \"已取消\"。",
-    "- priority 只能是 \"P0\" | \"P1\" | \"P2\" | \"P3\"。",
+    "- 只允许 update_demand、create_demand、create_task、complete_task、move_task，严禁删除任何需求或任务。",
+    "- 主管指派任务（planZeal 主管指派清单）为只读数据，**只能查询与分析，绝对不要对主管指派任务生成 complete_task 或 move_task**。",
+    "- demandId 必须严格来自下方【当前需求清单】方括号里的 id；taskId 必须严格来自【planZeal 个人任务清单】方括号里的 id。",
+    "- move_task 的 quadrant 只能是 \"q1\"（紧急且重要）| \"q2\"（重要不紧急）| \"q3\"（紧急不重要）| \"q4\"（常规事项）。",
+    "- system 只能是 \"智链平台\" | \"业务中台\" | \"技术中台\"；status 只能是 \"规划中\" | \"研发中\" | \"测试中\" | \"验收中\" | \"已上线\" | \"已取消\"；priority 只能是 \"P0\" | \"P1\" | \"P2\" | \"P3\"。",
     "- modules 必须是下方【可选产品模块】里的完整名称数组（1~2 个）；milestone 必须是【可选里程碑】里的完整名称。",
-    "- business_side（关联业务方/需通知产品组）：只能是 [\"天眼\", \"控制塔\", \"JusGo\", \"Juslink 自营\", \"4PL\"] 的子数组（清空传 []）。",
+    "- business_side 只能是 [\"天眼\", \"控制塔\", \"JusGo\", \"Juslink 自营\", \"4PL\"] 的子数组（清空传 []）。",
     "- acceptance_date / planned_launch_date 为 YYYY-MM-DD（清空传 \"\"）。",
     "- 如果提供了【当前待确认方案】，用户新指令是在其基础上增量微调，请返回修订后的完整最新动作数组（保留未要求移除的项）。",
   ].join("\n");
@@ -204,6 +211,45 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, metaD
       : "（当前列表暂无需求）"
   );
 
+  if (versionList.length) {
+    userParts.push(
+      "",
+      `【当前版本排期（共 ${versionList.length} 个）】`,
+      versionList.map((v) => `${v.versionNo || v.name || "-"} | 系统:${v.system || "-"} | 状态:${v.status || "-"} | 验收:${v.acceptanceDate || "-"} | 上线:${v.launchDate || "-"}`).join("\n")
+    );
+  }
+
+  const qMap = {
+    urgent_important: "Q1紧急重要",
+    important_not_urgent: "Q2重要不紧急",
+    urgent_not_important: "Q3紧急不重要",
+    not_urgent_not_important: "Q4常规",
+  };
+  userParts.push(
+    "",
+    `【planZeal 个人任务清单（共 ${taskList.length} 条，支持新建/完成/调象限）】`,
+    taskList.length
+      ? taskList.map((t) => {
+          const steps = Array.isArray(t.steps) ? t.steps : [];
+          const doneSteps = steps.filter((s) => s && (s.done || s.completed)).length;
+          const blocks = Array.isArray(t.blockedReasons) && t.blockedReasons.length ? t.blockedReasons.join("/") : "";
+          const desc = String(t.description || "").replace(/\s+/g, " ").slice(0, 60);
+          return `[${t.id}] ${t.title} | 状态:${t.status || "todo"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}` : ""}${blocks ? ` | 阻塞:${blocks}` : ""}${Number(t.meetingStage) === 1 ? " | 待约会" : ""}${Number(t.materialsPending) === 1 ? " | 待收材料" : ""}${t.okrName ? ` | OKR:${t.okrName}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
+        }).join("\n")
+      : "（暂无个人任务）",
+    "",
+    `【planZeal 主管指派任务（共 ${assignedList.length} 条，只读，不可修改或完成）】`,
+    assignedList.length
+      ? assignedList.map((t) => {
+          const steps = Array.isArray(t.steps) ? t.steps : [];
+          const doneSteps = steps.filter((s) => s && (s.done || s.completed)).length;
+          const totalHrs = steps.reduce((sum, s) => sum + (Number(s && s.estimatedHours) || 0), 0);
+          const desc = String(t.description || "").replace(/\s+/g, " ").slice(0, 80);
+          return `[${t.id}] ${t.title} | 指派人:${t.leaderName || "主管"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 评分:${t.priorityScore ?? "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}${totalHrs ? `(${totalHrs}h)` : ""}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
+        }).join("\n")
+      : "（暂无主管指派任务）"
+  );
+
   const validHistory = (Array.isArray(history) ? history : []).slice(-6);
   if (validHistory.length) {
     userParts.push("", "【前序对话记录】");
@@ -233,13 +279,30 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, metaD
   return { system, user: userParts.join("\n") };
 }
 
-function sanitizeCommandPlan(parsed, { demands, metaDict, activeSystem }) {
+function normalizeTaskQuadrant(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "q1" || s === "urgent_important" || (s.includes("紧急") && s.includes("重要") && !s.includes("不"))) return "q1";
+  if (s === "q2" || s === "important_not_urgent" || s.includes("重要不紧急")) return "q2";
+  if (s === "q3" || s === "urgent_not_important" || s.includes("紧急不重要")) return "q3";
+  if (s === "q4" || s === "not_urgent_not_important" || s.includes("常规") || s.includes("不紧急不重要")) return "q4";
+  return "";
+}
+
+function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem }) {
   const demandById = new Map();
   const demandByTitle = new Map();
   (Array.isArray(demands) ? demands : []).forEach((d) => {
     if (!d) return;
     demandById.set(String(d.id), d);
     if (d.title) demandByTitle.set(String(d.title).trim().toLowerCase(), d);
+  });
+
+  const taskById = new Map();
+  const taskByTitle = new Map();
+  (Array.isArray(tasks) ? tasks : []).forEach((t) => {
+    if (!t || !t.id) return;
+    taskById.set(String(t.id), t);
+    if (t.title) taskByTitle.set(String(t.title).trim().toLowerCase(), t);
   });
 
   const validMods = Array.isArray(metaDict?.modules) ? metaDict.modules.filter(Boolean) : [];
@@ -431,19 +494,65 @@ function sanitizeCommandPlan(parsed, { demands, metaDict, activeSystem }) {
         },
         reason: String(act.reason || "").trim() || "根据指令新建需求",
       });
+      return;
+    }
+
+    if (type === "create_task") {
+      const text = String(act.text || act.title || "").trim();
+      if (!text) return;
+      cleanActions.push({
+        actionKey: `task_new:${idx}:${text.slice(0, 24)}`,
+        type: "create_task",
+        text,
+        title: text,
+        reason: String(act.reason || "").trim() || "新建 planZeal 任务",
+      });
+      return;
+    }
+
+    if (type === "complete_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      if (!target) return;
+      const nextDone = act.done !== false;
+      cleanActions.push({
+        actionKey: `task_done:${target.id}`,
+        type: "complete_task",
+        taskId: String(target.id),
+        title: target.title,
+        done: nextDone,
+        reason: String(act.reason || "").trim() || (nextDone ? "标记任务完成" : "重新打开任务"),
+      });
+      return;
+    }
+
+    if (type === "move_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      const q = normalizeTaskQuadrant(act.quadrant);
+      if (!target || !q) return;
+      cleanActions.push({
+        actionKey: `task_move:${target.id}`,
+        type: "move_task",
+        taskId: String(target.id),
+        title: target.title,
+        quadrant: q,
+        reason: String(act.reason || "").trim() || `调整象限至 ${q.toUpperCase()}`,
+      });
     }
   });
 
   const updCount = cleanActions.filter((a) => a.type === "update_demand").length;
   const newCount = cleanActions.filter((a) => a.type === "create_demand").length;
+  const taskCount = cleanActions.filter((a) => a.type === "create_task" || a.type === "complete_task" || a.type === "move_task").length;
   const fallbackReply = cleanActions.length
-    ? `已生成变更方案：修改 ${updCount} 条${newCount ? `、新建 ${newCount} 条` : ""}，确认后即可执行。`
-    : "未识别到需要变更的条目，你可以再补充说明要修改的需求名称或目标字段。";
+    ? `已生成执行方案（共 ${cleanActions.length} 项），确认后即可执行。`
+    : "未识别到需要变更的条目，你可以直接提问或补充说明要操作的需求/任务。";
 
   return {
     reply: String(parsed?.reply || "").trim() || fallbackReply,
     actions: cleanActions,
-    stats: { updateCount: updCount, createCount: newCount },
+    stats: { updateCount: updCount, createCount: newCount, taskCount },
   };
 }
 
