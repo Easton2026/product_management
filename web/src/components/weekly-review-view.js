@@ -1364,6 +1364,14 @@
             value: noticeDraft,
             disabled: polishingNotice,
             onChange: function (e) { setNoticeDraft(e.target.value); },
+            onKeyDown: function (e) {
+              if (e.key === 'Enter' && !(e.nativeEvent && e.nativeEvent.isComposing)) {
+                e.preventDefault();
+                handleAddNotice();
+              } else if (e.key === 'Escape') {
+                setNoticeOpen(false);
+              }
+            },
             placeholder: '输入周会要同步的通知要点（如：老版系统12月15日下线，需控制塔与4PL提前切换）回车 AI 自动润色...',
             style: { border: 'none', boxShadow: 'none', outline: 'none', background: 'transparent' },
             className: 'lk-clean-textarea flex-1 text-[12.5px] text-[#0F172A] placeholder:text-[11.5px] placeholder:text-[#94A3B8]'
