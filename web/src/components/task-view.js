@@ -39,6 +39,15 @@
     return badges;
   }
 
+  function sortTasksByDeadline(list) {
+    return (list || []).slice().sort(function (a, b) {
+      var da = a && a.deadline ? String(a.deadline).slice(0, 10) : '9999-12-31';
+      var db = b && b.deadline ? String(b.deadline).slice(0, 10) : '9999-12-31';
+      if (da !== db) return da.localeCompare(db);
+      return (Number(b && b.priorityScore) || 0) - (Number(a && a.priorityScore) || 0);
+    });
+  }
+
   function formatDeadline(dl) {
     if (!dl) return null;
     var dateStr = String(dl).slice(0, 10);
@@ -835,17 +844,23 @@
 
     var groupedList = useMemo(function () {
       if (tab === 'assigned') {
-        return assigned.length ? [{ key: 'assigned', label: '主管指派（只读）', dot: '#D97706', items: assigned }] : [];
+        return assigned.length ? [{ key: 'assigned', label: '主管指派（只读）', dot: '#D97706', items: sortTasksByDeadline(assigned) }] : [];
+      }
+      if (tab === 'done') {
+        var doneSorted = visibleTasks.slice().sort(function (a, b) {
+          return String(b.completedAt || b.updatedAt || '').localeCompare(String(a.completedAt || a.updatedAt || ''));
+        });
+        return doneSorted.length ? [{ key: 'done', label: '已完成', dot: '#059669', items: doneSorted }] : [];
       }
       if (tab !== 'active') {
-        return visibleTasks.length ? [{ key: tab, label: tab === 'waiting' ? '等待他人 / 阻塞中' : '已完成', dot: tab === 'waiting' ? '#D97706' : '#059669', items: visibleTasks }] : [];
+        return visibleTasks.length ? [{ key: tab, label: '等待他人 / 阻塞中', dot: '#D97706', items: sortTasksByDeadline(visibleTasks) }] : [];
       }
       var groups = QUADRANTS.map(function (q) {
         return {
           key: q.key,
           label: q.label,
           dot: q.dot,
-          items: visibleTasks.filter(function (t) { return (t.quadrant || 'not_urgent_not_important') === q.key; })
+          items: sortTasksByDeadline(visibleTasks.filter(function (t) { return (t.quadrant || 'not_urgent_not_important') === q.key; }))
         };
       }).filter(function (g) { return g.items.length > 0; });
       if (assigned.length > 0) {
@@ -853,7 +868,7 @@
           key: 'assigned_readonly',
           label: '主管指派（只读）',
           dot: '#D97706',
-          items: assigned
+          items: sortTasksByDeadline(assigned)
         });
       }
       return groups;
@@ -968,7 +983,7 @@
                 viewMode === 'matrix'
                   ? h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
                       QUADRANTS.map(function (q) {
-                        var qItems = activeTasks.concat(assigned).filter(function (t) { return (t.quadrant || 'not_urgent_not_important') === q.key; });
+                        var qItems = sortTasksByDeadline(activeTasks.concat(assigned).filter(function (t) { return (t.quadrant || 'not_urgent_not_important') === q.key; }));
                         return h('div', {
                           key: q.key,
                           className: 'rounded-[18px] border border-[#E2E8F0] bg-white overflow-hidden shadow-[0_4px_16px_rgba(15,23,42,0.025)]'
