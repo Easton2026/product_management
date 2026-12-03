@@ -16,6 +16,9 @@ const { createMetaDictStore } = require('../core/meta-dict.js')
 const { extractJson, buildMatchPrompts, sanitizeAiResult, localFallbackMatch } = require('../core/meta-matcher.js')
 const { buildCommandPrompts, parseAiCommandResponse, sanitizeCommandPlan } = require('../core/ai-command.js')
 const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbackSummary, sanitizeSummaryText } = require('../core/release-summary.js')
+const { createRoadmapStore } = require('../core/roadmap-store.js')
+const { createWeeklyReviewStore, buildWeeklyReviewPrompts, buildLocalWeeklyFallback, cleanParagraph } = require('../core/weekly-review-store.js')
+const { createPzService } = require('../core/pz-service.js')
 
 const PLUGIN_SESSION_ID = `dsh-korin-desk-${randomUUID()}`
 
@@ -159,6 +162,9 @@ export function createKorinDeskHandler(options = {}) {
   const releaseService = createReleaseService(PLUGIN_ROOT)
   const metaDictStore = createMetaDictStore(dataDir)
   const releaseSummaryStore = createReleaseSummaryStore(dataDir)
+  const roadmapStore = createRoadmapStore(dataDir)
+  const weeklyReviewStore = createWeeklyReviewStore(dataDir)
+  const pzService = createPzService()
 
   async function matchMetaWithFallback(body = {}) {
     const dict = metaDictStore.load()
@@ -352,6 +358,92 @@ export function createKorinDeskHandler(options = {}) {
     return { ok: true, versionKey, cached: false, ...saved }
   }
 
+  async function generateWeeklyReviewWithFallback(body = {}) {
+    const weekKey = String(body.weekKey || '').trim()
+    const weekStart = String(body.weekStart || '').slice(0, 10)
+    const weekEnd = String(body.weekEnd || '').slice(0, 10)
+    const label = String(body.label || weekKey).trim()
+    const weekRange = String(body.weekRange || (weekStart && weekEnd ? `${weekStart} ~ ${weekEnd}` : '')).trim()
+    const launchedOrReady = Array.isArray(body.launchedOrReady) ? body.launchedOrReady : []
+    const inProgress = Array.isArray(body.inProgress) ? body.inProgress : []
+    const otherAffairs = Array.isArray(body.otherAffairs) ? body.otherAffairs : []
+
+    const prompts = buildWeeklyReviewPrompts({
+      weekLabel: label,
+      weekRange,
+      launchedOrReady,
+      inProgress,
+      otherAffairs,
+    })
+
+    let result = null
+    let engine = 'local-rules'
+
+    // Tier 1: DSH host default LLM
+    if (hostCtx) {
+      try {
+        const { text, model } = await callDshHostModel(hostCtx, {
+          ...prompts,
+          maxTokens: 900,
+          timeoutMs: 35_000,
+        })
+        const parsed = extractJson(text)
+        if (parsed && typeof parsed === 'object') {
+          const fallback = buildLocalWeeklyFallback({ launchedOrReady, inProgress, otherAffairs })
+          result = {
+            launchedSummary: cleanParagraph(parsed.launchedSummary) || fallback.launchedSummary,
+            inProgressSummary: cleanParagraph(parsed.inProgressSummary) || fallback.inProgressSummary,
+            affairsSummary: cleanParagraph(parsed.affairsSummary) || fallback.affairsSummary,
+          }
+          engine = `dsh:${model}`
+        }
+      } catch (_err) {
+        // Fall through to local fallback
+      }
+    }
+
+    if (!result) {
+      result = buildLocalWeeklyFallback({ launchedOrReady, inProgress, otherAffairs })
+    }
+
+    const now = new Date().toISOString()
+    if (weekKey && /^\d{4}-W\d{2}$/.test(weekKey)) {
+      const saved = weeklyReviewStore.save({
+        weekKey,
+        weekStart,
+        weekEnd,
+        label,
+        launchedOrReady,
+        inProgress,
+        otherAffairs,
+        launchedSummary: result.launchedSummary,
+        inProgressSummary: result.inProgressSummary,
+        affairsSummary: result.affairsSummary,
+        generatedAt: now,
+        engine,
+      })
+      return { ok: true, engine, generatedAt: now, ...saved }
+    }
+
+    return {
+      ok: true,
+      engine,
+      generatedAt: now,
+      review: {
+        weekKey,
+        weekStart,
+        weekEnd,
+        label,
+        launchedOrReady,
+        inProgress,
+        otherAffairs,
+        ...result,
+        generatedAt: now,
+        engine,
+      },
+    }
+  }
+
   async function handleRequest(req, res) {
     const url = new URL(req.url || '/', 'http://127.0.0.1')
     const rawPathname = url.pathname || '/'
@@ -437,6 +529,79 @@ export function createKorinDeskHandler(options = {}) {
         if (req.method === 'POST' && subPath === '/api/weekly-meeting') {
           const body = await readJsonBody(req)
           return sendJson(res, 200, await runWeeklyMeetingScript(dataDir, body))
+        }
+        if (req.method === 'GET' && subPath === '/api/roadmaps') {
+          return sendJson(res, 200, { roadmaps: roadmapStore.list() })
+        }
+        if (req.method === 'POST' && subPath === '/api/roadmaps') {
+          return sendJson(res, 200, roadmapStore.create(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/roadmaps/update') {
+          return sendJson(res, 200, roadmapStore.update(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/roadmaps/sync') {
+          return sendJson(res, 200, roadmapStore.syncFromSource(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/roadmaps/delete') {
+          return sendJson(res, 200, roadmapStore.remove(await readJsonBody(req)))
+        }
+        if (req.method === 'GET' && subPath === '/api/weekly-reviews') {
+          return sendJson(res, 200, { reviews: weeklyReviewStore.list() })
+        }
+        if (req.method === 'POST' && subPath === '/api/weekly-reviews/save') {
+          return sendJson(res, 200, weeklyReviewStore.save(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/weekly-reviews/delete') {
+          return sendJson(res, 200, weeklyReviewStore.remove(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/weekly-review') {
+          return sendJson(res, 200, await generateWeeklyReviewWithFallback(await readJsonBody(req)))
+        }
+        if (req.method === 'GET' && subPath === '/api/pz/whoami') {
+          return sendJson(res, 200, await pzService.whoami())
+        }
+        if (req.method === 'GET' && subPath === '/api/pz/tasks') {
+          const status = url.searchParams.get('status') || 'all'
+          return sendJson(res, 200, await pzService.listTasks({ status }))
+        }
+        if (req.method === 'GET' && subPath === '/api/pz/assigned') {
+          return sendJson(res, 200, await pzService.listAssigned())
+        }
+        if (req.method === 'POST' && subPath === '/api/pz/tasks/add') {
+          return sendJson(res, 200, await pzService.addTask(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/pz/tasks/toggle') {
+          return sendJson(res, 200, await pzService.toggleDone(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/pz/tasks/move') {
+          return sendJson(res, 200, await pzService.moveQuadrant(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/pz/tasks/edit') {
+          return sendJson(res, 200, await pzService.editTask(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/pz/tasks/block') {
+          return sendJson(res, 200, await pzService.setBlock(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/pz/tasks/meeting') {
+          return sendJson(res, 200, await pzService.setMeeting(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/pz/tasks/materials') {
+          return sendJson(res, 200, await pzService.setMaterials(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/pz/tasks/step') {
+          return sendJson(res, 200, await pzService.stepAction(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/pz/tasks/rm') {
+          return sendJson(res, 200, await pzService.removeTask(await readJsonBody(req)))
+        }
+        const roadmapViewMatch = req.method === 'GET' && subPath.match(/^\/api\/roadmaps\/([a-zA-Z0-9_-]+)\/view$/)
+        if (roadmapViewMatch) {
+          const { html } = roadmapStore.getHtml(roadmapViewMatch[1])
+          res.statusCode = 200
+          res.setHeader('Content-Type', 'text/html; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store')
+          res.end(html)
+          return
         }
         return sendJson(res, 404, { error: 'API not found' })
       } catch (error) {

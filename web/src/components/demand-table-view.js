@@ -153,10 +153,17 @@
   }
 
   function deriveQuarterFromDate(dateStr) {
-    var m = String(dateStr || '').match(/^(\d{4})-(\d{2})/);
+    var m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})/);
     if (!m) return '';
     var q = Math.ceil(Number(m[2]) / 3);
     return m[1] + '-Q' + q;
+  }
+
+  function normalizeQuarterFormat(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return '';
+    var m = s.match(/^(\d{4})\s*[-_/]?\s*Q\s*([1-4])$/i);
+    return m ? (m[1] + '-Q' + m[2]) : s;
   }
 
   function DemandTableView(props) {
@@ -267,7 +274,8 @@
           var releaseDate = linkedVer
             ? String(vf.planned_launch_time || linkedVer.planned_launch_time || vf.actual_launch_time || linkedVer.actual_launch_time || '').slice(0, 10)
             : (version ? String(f.planned_launch_date || f.expected_launch_date || '').slice(0, 10) : '');
-          var quarter = String(f.wecom_quarter || '').trim() || deriveQuarterFromDate(releaseDate || acceptanceDate);
+          var derivedFromAcc = acceptanceDate ? deriveQuarterFromDate(acceptanceDate) : '';
+          var quarter = derivedFromAcc || normalizeQuarterFormat(f.wecom_quarter) || deriveQuarterFromDate(releaseDate);
           var remark = extractRemark(it);
           var detail = extractDetailSummary(it);
           var rawStatus = String(f.wecom_raw_status || '').trim();

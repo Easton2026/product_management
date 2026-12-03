@@ -56,6 +56,30 @@
     parseAiCommand: function (payload) { return post('/ai/command', payload || {}); },
     loadReleaseSummaries: function () { return request('/release-summaries'); },
     generateReleaseSummary: function (payload) { return post('/ai/release-summary', payload || {}); },
-    generateWeeklyMeeting: function (payload) { return post('/weekly-meeting', payload || {}); }
+    generateWeeklyMeeting: function (payload) { return post('/weekly-meeting', payload || {}); },
+    listRoadmaps: function () { return request('/roadmaps'); },
+    createRoadmap: function (payload) { return post('/roadmaps', payload || {}); },
+    updateRoadmap: function (payload) { return post('/roadmaps/update', payload || {}); },
+    syncRoadmap: function (payload) { return post('/roadmaps/sync', payload || {}); },
+    deleteRoadmap: function (payload) { return post('/roadmaps/delete', payload || {}); },
+    getRoadmapViewUrl: function (id, rev) {
+      return API_PREFIX + '/roadmaps/' + encodeURIComponent(id) + '/view' + (rev ? ('?v=' + encodeURIComponent(rev)) : '');
+    },
+    listWeeklyReviews: function () { return request('/weekly-reviews'); },
+    saveWeeklyReview: function (payload) { return post('/weekly-reviews/save', payload || {}); },
+    deleteWeeklyReview: function (payload) { return post('/weekly-reviews/delete', payload || {}); },
+    generateWeeklyReview: function (payload) { return post('/ai/weekly-review', payload || {}); },
+    pzWhoami: function () { return request('/pz/whoami'); },
+    pzListTasks: function (status) { return request('/pz/tasks?status=' + encodeURIComponent(status || 'all')); },
+    pzListAssigned: function () { return request('/pz/assigned'); },
+    pzAddTask: function (text) { return post('/pz/tasks/add', { text: text }); },
+    pzToggleTask: function (id, done) { return post('/pz/tasks/toggle', { id: id, done: Boolean(done) }); },
+    pzMoveTask: function (id, quadrant) { return post('/pz/tasks/move', { id: id, quadrant: quadrant }); },
+    pzEditTask: function (payload) { return post('/pz/tasks/edit', payload || {}); },
+    pzBlockTask: function (id, reasons) { return post('/pz/tasks/block', { id: id, reasons: reasons }); },
+    pzMeetingTask: function (id, stage) { return post('/pz/tasks/meeting', { id: id, stage: stage }); },
+    pzMaterialsTask: function (id, state) { return post('/pz/tasks/materials', { id: id, state: state }); },
+    pzStepTask: function (payload) { return post('/pz/tasks/step', payload || {}); },
+    pzRemoveTask: function (id) { return post('/pz/tasks/rm', { id: id }); }
   };
 })();

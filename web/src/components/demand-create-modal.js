@@ -41,6 +41,13 @@
     return m ? m[0].toUpperCase() : s;
   }
 
+  function deriveQuarterFromDate(dateStr) {
+    var m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})/);
+    if (!m) return '';
+    var q = Math.ceil(Number(m[2]) / 3);
+    return m[1] + '-Q' + q;
+  }
+
   function getSystemShort(sys) {
     var found = SYSTEM_CHOICES.find(function (s) { return s.id === sys; });
     return found ? found.label : 'IChain';
@@ -206,6 +213,12 @@
 
     function handleSelectVersion(nextVid) {
       setVersionId(nextVid);
+      if (!nextVid) return;
+      var found = versionOptions.find(function (v) { return v.id === nextVid; });
+      if (found && found.acceptanceDate) {
+        var derivedQ = deriveQuarterFromDate(found.acceptanceDate);
+        if (derivedQ) setQuarter(derivedQ);
+      }
     }
 
     function handleSelectMilestone(msName) {

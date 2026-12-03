@@ -65,6 +65,20 @@
     return m ? m[0] : 'P1';
   }
 
+  function deriveQuarterFromDate(dateStr) {
+    var m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})/);
+    if (!m) return '';
+    var q = Math.ceil(Number(m[2]) / 3);
+    return m[1] + '-Q' + q;
+  }
+
+  function normalizeQuarterFormat(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return '';
+    var m = s.match(/^(\d{4})\s*[-_/]?\s*Q\s*([1-4])$/i);
+    return m ? (m[1] + '-Q' + m[2]) : s;
+  }
+
   function normalizeStatus(item) {
     var f = item && item.demand_fields || {};
     var raw = String(f.status || item.status || '规划中').trim();
@@ -259,6 +273,8 @@
     var releaseDate = linkedVersionRec
       ? String(linkedVerFields.planned_launch_time || linkedVersionRec.planned_launch_time || linkedVerFields.actual_launch_time || linkedVersionRec.actual_launch_time || '').slice(0, 10)
       : (versionInput ? String(fields.planned_launch_date || fields.expected_launch_date || '').slice(0, 10) : '');
+    var derivedQuarter = acceptanceDate ? deriveQuarterFromDate(acceptanceDate) : '';
+    var effectiveQuarter = derivedQuarter || normalizeQuarterFormat(quarterInput);
     var modules = splitModules(fields.system_module || fields.module || '');
     var businessSides = splitBusinessSides(fields.business_side || '');
     var links = Array.isArray(item.links) ? item.links : [];
@@ -365,7 +381,22 @@
       var clean = extractPureVersion(versionInput);
       setVersionInput(clean);
       var formatted = clean ? (system + ' ' + clean + ' 版本') : '';
-      saveFieldPatch({ iteration_version: formatted, version_no: formatted }, {}, '产品版本已保存');
+      var matchedVer = clean
+        ? (versionRecords || []).find(function (v) {
+            if (!v) return false;
+            var vNo = extractPureVersion(v.version_no || (v.fields && v.fields.version_no) || '').toUpperCase();
+            return vNo && vNo === clean.toUpperCase();
+          })
+        : null;
+      var matchedVf = (matchedVer && matchedVer.fields) || {};
+      var matchedAcc = String(matchedVf.acceptance_date || matchedVf.dev_test_time || matchedVf.acceptance_time || '').slice(0, 10);
+      var nextQuarter = matchedAcc ? deriveQuarterFromDate(matchedAcc) : '';
+      var patch = { iteration_version: formatted, version_no: formatted };
+      if (nextQuarter) {
+        patch.wecom_quarter = nextQuarter;
+        setQuarterInput(nextQuarter);
+      }
+      saveFieldPatch(patch, {}, '产品版本已保存');
     }
 
     function handleSelectModule(val) {
@@ -517,7 +548,7 @@
     var imageAttachments = attachments.filter(isImageFile);
     var fileAttachments = attachments.filter(function (f) { return !isImageFile(f); });
 
-    return h('div', { className: 'mx-auto mt-5 w-full max-w-[1360px] px-4 pb-14 animate-fadeIn space-y-5' },
+    return h('div', { className: 'mx-auto mt-5 w-full max-w-[1440px] px-5 pb-14 animate-fadeIn space-y-5' },
       // 1. 极简清爽无底色顶部（拉开返回按钮、标题与下方卡片的呼吸间距）
       h('header', { className: 'space-y-4' },
         // 第一行：返回按钮 + 删除
@@ -850,7 +881,7 @@
                     ),
                     h('div', null,
                       h('div', { className: 'text-[11px] text-[#94A3B8]' }, '季度'),
-                      h('div', { className: 'mt-1 text-[13px] font-medium text-[#334155] tabular-nums' }, quarterInput || '—')
+                      h('div', { className: 'mt-1 text-[13px] font-medium text-[#334155] tabular-nums' }, effectiveQuarter || '—')
                     ),
                     h('div', null,
                       h('div', { className: 'text-[11px] text-[#94A3B8]' }, '产品版本'),
@@ -928,14 +959,14 @@
                       }, SYSTEM_OPTIONS.map(function (s) { return h('option', { key: s, value: s }, s); }))
                     ),
                     h('div', null,
-                      h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '季度'),
+                      h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '季度' + (derivedQuarter ? '（按验收日推算）' : '')),
                       h('input', {
                         type: 'text',
-                        value: quarterInput,
+                        value: derivedQuarter || quarterInput,
                         placeholder: '如 2026-Q4',
                         onChange: function (e) { setQuarterInput(e.target.value); },
-                        onBlur: function () { saveFieldPatch({ wecom_quarter: quarterInput.trim() }, {}, '季度已更新'); },
-                        className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
+                        onBlur: function () { saveFieldPatch({ wecom_quarter: normalizeQuarterFormat(quarterInput) }, {}, '季度已更新'); },
+                        className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none tabular-nums'
                       })
                     )
                   ),

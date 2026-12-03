@@ -245,6 +245,20 @@ function pad2(n) {
   return String(n).padStart(2, "0");
 }
 
+function deriveQuarterFromDate(dateStr) {
+  const m = String(dateStr || "").trim().match(/^(\d{4})-(\d{2})/);
+  if (!m) return "";
+  const q = Math.ceil(Number(m[2]) / 3);
+  return `${m[1]}-Q${q}`;
+}
+
+function normalizeQuarterFormat(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const m = s.match(/^(\d{4})\s*[-_/]?\s*Q\s*([1-4])$/i);
+  return m ? `${m[1]}-Q${m[2]}` : s;
+}
+
 function normalizeDate(value) {
   const raw = String(value ?? "").trim();
   if (!raw) return "";
@@ -456,7 +470,7 @@ function parseWecomSheet(input = {}) {
       const productGroup = (row["所属产品组"] || "").trim();
       const milestone = (row["里程碑"] || "").trim();
       const milestoneDate = normalizeDate(row["里程时间"]);
-      const quarter = (row["季度"] || "").trim();
+      const rawQuarter = normalizeQuarterFormat(row["季度"] || "");
       const modules = splitModuleTags(row["产品模块"]);
       const roadmapTrack = (row["建设路线"] || "").trim();
       const designDate = normalizeDate(row["设计下发"]);
@@ -465,6 +479,7 @@ function parseWecomSheet(input = {}) {
       const acceptanceDate = normalizeDate(row["完成验收"]);
       const uatDate = normalizeDate(row["发布UAT"]);
       const releaseDate = normalizeDate(row["发布生产"]);
+      const quarter = (acceptanceDate ? deriveQuarterFromDate(acceptanceDate) : "") || rawQuarter;
       const remark = (row["备注"] || "").trim();
       const system = normalizeSystem(productGroup, modules.join(", "));
       const mappedStatus = mapDemandStatus(rawStatus);
