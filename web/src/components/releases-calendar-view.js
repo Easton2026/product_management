@@ -225,6 +225,9 @@
     var _releasePackOpen = useState(false);
     var releasePackOpen = _releasePackOpen[0], setReleasePackOpen = _releasePackOpen[1];
 
+    var _wecomNotifyOpen = useState(false);
+    var wecomNotifyOpen = _wecomNotifyOpen[0], setWecomNotifyOpen = _wecomNotifyOpen[1];
+
     var _toast = useState('');
     var toast = _toast[0], setToast = _toast[1];
 
@@ -975,13 +978,18 @@
                   ),
 
                   // 底部操作按钮
-                  h('div', { className: 'border-t border-[#EEF2F8] bg-[#F8FAFD] px-4 py-3' },
+                  h('div', { className: 'border-t border-[#EEF2F8] bg-[#F8FAFD] px-4 py-3 space-y-2' },
                     h('button', {
                       type: 'button',
                       disabled: exporting,
                       onClick: function () { setReleasePackOpen(true); },
                       className: 'w-full rounded-full bg-[#0022AB] hover:bg-[#00187A] py-2 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(0,34,171,0.2)] disabled:opacity-50 transition-all'
-                    }, '发版资料 · 文案与三件套')
+                    }, '发版资料 · 文案与三件套'),
+                    h('button', {
+                      type: 'button',
+                      onClick: function () { setWecomNotifyOpen(true); },
+                      className: 'w-full rounded-full border border-[#C7D7FE] bg-white hover:bg-[#EEF3FE] py-1.5 text-[12px] font-semibold text-[#0022AB] transition-all'
+                    }, '推送通知至业务端')
                   )
                 );
               })()
@@ -1018,6 +1026,14 @@
         open: releasePackOpen,
         version: selectedVersion,
         onClose: function () { setReleasePackOpen(false); },
+        onToast: showToast
+      }),
+
+      // 推送通知至业务端弹窗（企微群 Webhook）
+      window.WecomNotifyModal && h(window.WecomNotifyModal, {
+        open: wecomNotifyOpen,
+        version: selectedVersion,
+        onClose: function () { setWecomNotifyOpen(false); },
         onToast: showToast
       })
     );

@@ -980,6 +980,549 @@
       : modalEl;
   }
 
+  // =========================================================================
+  // 3. 推送发版通知至业务端（企业微信群 Webhook + 本地业务方对接人配置）
+  // =========================================================================
+  function normalizeBizKey(raw) {
+    var s = String(raw || '').trim().toLowerCase();
+    if (!s) return '';
+    if (s.indexOf('4pl') >= 0) return '4pl';
+    if (s.indexOf('自营') >= 0 || s.indexOf('juslink') >= 0) return 'juslink自营';
+    if (s.indexOf('控制塔') >= 0) return '控制塔';
+    if (s.indexOf('天眼') >= 0) return '天眼';
+    if (s.indexOf('jusgo') >= 0) return 'jusgo';
+    return s;
+  }
+
+  function matchNotifyContacts(version, contacts) {
+    var parties = version && Array.isArray(version.notifyParties) ? version.notifyParties : [];
+    var matched = [];
+    var seenNames = {};
+    parties.forEach(function (party) {
+      var pKey = normalizeBizKey(party);
+      var found = (contacts || []).find(function (c) {
+        return c && normalizeBizKey(c.businessSide) === pKey && c.name;
+      });
+      if (found && !seenNames[found.name]) {
+        seenNames[found.name] = true;
+        matched.push(found);
+      }
+    });
+    return matched;
+  }
+
+  function buildWecomNotifyText(version, contacts) {
+    if (!version) return '';
+    var displayName = version.displayName || buildFullVersionName(version.system || '智链平台', version.versionNo || '');
+    var demands = Array.isArray(version.linkedDemands) ? version.linkedDemands : [];
+    var parties = Array.isArray(version.notifyParties) ? version.notifyParties : [];
+    var matchedContacts = matchNotifyContacts(version, contacts);
+
+    var lines = [];
+    if (matchedContacts.length > 0) {
+      lines.push(matchedContacts.map(function (c) { return '@' + c.name; }).join(' '));
+    }
+
+    if (parties.length > 0) {
+      lines.push('同步一下，' + displayName + ' 今晚发版，涉及相关业务线的需求如下：');
+    } else {
+      lines.push('同步一下，' + displayName + ' 今晚发版，本次主要更新如下：');
+    }
+
+    if (demands.length > 0) {
+      demands.forEach(function (d, idx) {
+        var title = String(d.title || '未命名需求').trim();
+        var sides = Array.isArray(d.businessSides) && d.businessSides.length > 0
+          ? d.businessSides.join('、')
+          : '';
+        lines.push((idx + 1) + '. ' + title + (sides ? (' - ' + sides) : ''));
+      });
+    } else {
+      lines.push('1. （暂无关联需求，请手动补充）');
+    }
+
+    return lines.join('\n');
+  }
+
+  function WecomNotifyModal(props) {
+    var open = Boolean(props.open);
+    var version = props.version || null;
+    var onClose = props.onClose || function () {};
+    var onToast = props.onToast || function () {};
+
+    var _tab = useState('send'); // 'send' | 'config'
+    var tab = _tab[0], setTab = _tab[1];
+
+    var _loading = useState(false);
+    var loading = _loading[0], setLoading = _loading[1];
+
+    var _webhooks = useState([]);
+    var webhooks = _webhooks[0], setWebhooks = _webhooks[1];
+
+    var _contacts = useState([]);
+    var contacts = _contacts[0], setContacts = _contacts[1];
+
+    var _selectedWebhookIds = useState([]);
+    var selectedWebhookIds = _selectedWebhookIds[0], setSelectedWebhookIds = _selectedWebhookIds[1];
+
+    var _content = useState('');
+    var content = _content[0], setContent = _content[1];
+
+    var _sending = useState(false);
+    var sending = _sending[0], setSending = _sending[1];
+
+    var _savingConfig = useState(false);
+    var savingConfig = _savingConfig[0], setSavingConfig = _savingConfig[1];
+
+    var _error = useState('');
+    var error = _error[0], setError = _error[1];
+
+    var _draftWebhooks = useState([]);
+    var draftWebhooks = _draftWebhooks[0], setDraftWebhooks = _draftWebhooks[1];
+
+    var _draftContacts = useState([]);
+    var draftContacts = _draftContacts[0], setDraftContacts = _draftContacts[1];
+
+    function pickInitialWebhookIds(list) {
+      if (!Array.isArray(list) || !list.length) return [];
+      var defaults = list.filter(function (w) { return w.isDefault && w.url; }).map(function (w) { return w.id; });
+      if (defaults.length) return defaults;
+      if (list.length === 1 && list[0].url) return [list[0].id];
+      return [];
+    }
+
+    useEffect(function () {
+      if (!open || !version) return;
+      setTab('send');
+      setError('');
+      setSending(false);
+      setSavingConfig(false);
+
+      var api = window.CoreStudioDesktopApi;
+      if (!api || !api.loadWecomWebhookConfig) {
+        setContent(buildWecomNotifyText(version, []));
+        return;
+      }
+
+      setLoading(true);
+      api.loadWecomWebhookConfig()
+        .then(function (cfg) {
+          var wh = Array.isArray(cfg && cfg.webhooks) ? cfg.webhooks : [];
+          var ct = Array.isArray(cfg && cfg.contacts) ? cfg.contacts : [];
+          setWebhooks(wh);
+          setContacts(ct);
+          setDraftWebhooks(wh.map(function (x) { return Object.assign({}, x); }));
+          setDraftContacts(ct.map(function (x) { return Object.assign({}, x); }));
+          setSelectedWebhookIds(pickInitialWebhookIds(wh));
+          setContent(buildWecomNotifyText(version, ct));
+        })
+        .catch(function (err) {
+          setError((err && err.message) || '加载企微配置失败');
+          setContent(buildWecomNotifyText(version, []));
+        })
+        .finally(function () { setLoading(false); });
+    }, [open, version && version.versionKey]);
+
+    useEffect(function () {
+      if (!open) return;
+      function onKeyDown(e) { if (e.key === 'Escape') onClose(); }
+      window.addEventListener('keydown', onKeyDown);
+      return function () { window.removeEventListener('keydown', onKeyDown); };
+    }, [open, onClose]);
+
+    if (!open || !version) return null;
+
+    var displayName = version.displayName || buildFullVersionName(version.system || '智链平台', version.versionNo || '');
+    var matchedContacts = matchNotifyContacts(version, contacts);
+    var mentionIds = matchedContacts.map(function (c) { return c.mentionId; }).filter(Boolean);
+
+    function toggleWebhook(id) {
+      setSelectedWebhookIds(function (prev) {
+        return prev.indexOf(id) >= 0 ? prev.filter(function (x) { return x !== id; }) : prev.concat([id]);
+      });
+    }
+
+    function handleCopyContent() {
+      var text = String(content || '').trim();
+      if (!text) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          onToast('已复制通知文案');
+        }).catch(function () {});
+      }
+    }
+
+    function handleSend() {
+      setError('');
+      var text = String(content || '').trim();
+      if (!text) {
+        setError('通知内容不能为空');
+        return;
+      }
+      if (!selectedWebhookIds.length) {
+        setError('请先勾选至少一个企微群 Webhook');
+        return;
+      }
+      var api = window.CoreStudioDesktopApi;
+      if (!api || !api.sendWecomWebhook) {
+        setError('当前环境未启用本地企微推送接口');
+        return;
+      }
+      setSending(true);
+      api.sendWecomWebhook({
+        webhookIds: selectedWebhookIds,
+        content: text,
+        mentionIds: mentionIds
+      }).then(function (res) {
+        if (res && res.ok) {
+          onToast('已成功推送通知至 ' + (res.sentCount || selectedWebhookIds.length) + ' 个企微群');
+          onClose();
+        } else {
+          var failedMsgs = (res && Array.isArray(res.results) ? res.results : [])
+            .filter(function (r) { return !r.ok; })
+            .map(function (r) { return (r.name || r.id) + '：' + (r.error || '发送失败'); });
+          setError(failedMsgs.length ? failedMsgs.join('；') : '推送失败，请检查 Webhook 地址');
+        }
+      }).catch(function (err) {
+        setError((err && err.message) || '推送失败');
+      }).finally(function () {
+        setSending(false);
+      });
+    }
+
+    function handleSaveConfig() {
+      setError('');
+      var api = window.CoreStudioDesktopApi;
+      if (!api || !api.saveWecomWebhookConfig) {
+        setError('当前环境未启用本地配置保存接口');
+        return;
+      }
+      setSavingConfig(true);
+      api.saveWecomWebhookConfig({
+        webhooks: draftWebhooks,
+        contacts: draftContacts
+      }).then(function (res) {
+        var saved = (res && res.config) || { webhooks: draftWebhooks, contacts: draftContacts };
+        setWebhooks(saved.webhooks || []);
+        setContacts(saved.contacts || []);
+        setDraftWebhooks((saved.webhooks || []).map(function (x) { return Object.assign({}, x); }));
+        setDraftContacts((saved.contacts || []).map(function (x) { return Object.assign({}, x); }));
+        setSelectedWebhookIds(pickInitialWebhookIds(saved.webhooks || []));
+        setContent(buildWecomNotifyText(version, saved.contacts || []));
+        onToast('本地企微配置已保存');
+        setTab('send');
+      }).catch(function (err) {
+        setError((err && err.message) || '保存配置失败');
+      }).finally(function () {
+        setSavingConfig(false);
+      });
+    }
+
+    var modalEl = h('div', {
+      style: { position: 'fixed', inset: 0, zIndex: 170 },
+      className: 'flex items-center justify-center bg-black/20 p-6',
+      onClick: function (e) { if (e.target === e.currentTarget) onClose(); }
+    },
+      h('div', {
+        className: 'flex max-h-[86vh] w-full max-w-[740px] flex-col overflow-hidden rounded-[22px] border border-[#CBD6EA] bg-white shadow-[0_28px_80px_rgba(15,23,42,0.18),0_4px_20px_rgba(0,34,171,0.08)]'
+      },
+        // 页头
+        h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-6 py-4' },
+          h('div', null,
+            h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, '推送通知至业务端 · ' + displayName),
+            h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, '通过企业微信群机器人 Webhook 发送，发送前可自由微调文案')
+          ),
+          h('button', {
+            type: 'button',
+            onClick: onClose,
+            className: 'flex h-7 w-7 items-center justify-center rounded-full text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#334155]'
+          }, '✕')
+        ),
+
+        // Tab 切换
+        h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] bg-[#FAFBFD] px-6 py-2' },
+          h('div', { className: 'inline-flex rounded-full border border-[#DCE4F2] bg-white p-0.5' },
+            h('button', {
+              type: 'button',
+              onClick: function () { setError(''); setTab('send'); },
+              className: 'rounded-full px-3.5 py-1 text-[11.5px] font-semibold transition-colors ' +
+                (tab === 'send' ? 'bg-[#0022AB] text-white' : 'text-[#64748B] hover:text-[#0F172A]')
+            }, '发送通知'),
+            h('button', {
+              type: 'button',
+              onClick: function () { setError(''); setTab('config'); },
+              className: 'rounded-full px-3.5 py-1 text-[11.5px] font-semibold transition-colors ' +
+                (tab === 'config' ? 'bg-[#0022AB] text-white' : 'text-[#64748B] hover:text-[#0F172A]')
+            }, 'Webhook 与对接人配置')
+          ),
+          h('span', { className: 'text-[11px] text-[#94A3B8]' }, '配置仅存本机，不上传 GitHub')
+        ),
+
+        // 主体
+        h('div', { className: 'flex-1 overflow-y-auto px-6 py-4 space-y-4' },
+          error && h('div', { className: 'rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-[12px] text-[#B91C1C]' }, error),
+
+          tab === 'send'
+            ? h('div', { className: 'space-y-4' },
+                // 目标企微群选择
+                h('div', { className: 'rounded-[14px] border border-[#E2E8F4] bg-[#FAFBFD] p-3.5 space-y-2' },
+                  h('div', { className: 'flex items-center justify-between' },
+                    h('span', { className: 'text-[12px] font-semibold text-[#334155]' }, '目标企微群'),
+                    h('button', {
+                      type: 'button',
+                      onClick: function () { setTab('config'); },
+                      className: 'text-[11px] font-semibold text-[#0022AB] hover:underline'
+                    }, '+ 管理 Webhook')
+                  ),
+                  loading
+                    ? h('div', { className: 'py-2 text-[11.5px] text-[#94A3B8]' }, '加载配置中...')
+                    : webhooks.length === 0
+                      ? h('div', { className: 'flex items-center justify-between rounded-[10px] border border-dashed border-[#CBD5E1] bg-white px-3.5 py-2.5' },
+                          h('span', { className: 'text-[12px] text-[#64748B]' }, '尚未配置企业微信群 Webhook 地址'),
+                          h('button', {
+                            type: 'button',
+                            onClick: function () { setTab('config'); },
+                            className: 'rounded-full bg-[#EEF3FE] px-3 py-1 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition-colors'
+                          }, '去配置 →')
+                        )
+                      : h('div', { className: 'flex flex-wrap gap-2' },
+                          webhooks.map(function (w) {
+                            var checked = selectedWebhookIds.indexOf(w.id) >= 0;
+                            return h('button', {
+                              key: w.id,
+                              type: 'button',
+                              onClick: function () { toggleWebhook(w.id); },
+                              className: 'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition-all ' +
+                                (checked
+                                  ? 'border-[#0022AB] bg-[#EEF3FE] text-[#0022AB]'
+                                  : 'border-[#DCE4F2] bg-white text-[#475569] hover:border-[#94A3B8]')
+                            },
+                              h('span', { className: 'text-[11px]' }, checked ? '✓' : '○'),
+                              h('span', null, w.name || '未命名企微群')
+                            );
+                          })
+                        )
+                ),
+
+                // 通知文案预览与编辑
+                h('div', { className: 'space-y-2' },
+                  h('div', { className: 'flex items-center justify-between' },
+                    h('label', { className: 'text-[12px] font-semibold text-[#334155]' }, '推送文案预览（可直接修改）'),
+                    h('div', { className: 'flex items-center gap-2' },
+                      h('button', {
+                        type: 'button',
+                        onClick: function () { setContent(buildWecomNotifyText(version, contacts)); },
+                        className: 'text-[11px] font-medium text-[#64748B] hover:text-[#0F172A]'
+                      }, '重置默认文案'),
+                      h('button', {
+                        type: 'button',
+                        onClick: handleCopyContent,
+                        className: 'rounded-full border border-[#DCE4F2] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#475569] hover:border-[#0022AB]/40 hover:text-[#0022AB]'
+                      }, '复制文案')
+                    )
+                  ),
+                  h('textarea', {
+                    value: content,
+                    onChange: function (e) { setContent(e.target.value); },
+                    rows: 8,
+                    className: 'w-full rounded-[12px] border border-[#CBD5E7] bg-white px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#0F172A] outline-none focus:border-[#0022AB] focus:ring-2 focus:ring-[#0022AB]/10'
+                  }),
+                  matchedContacts.length > 0 && h('div', { className: 'flex flex-wrap items-center gap-1.5 text-[11px] text-[#64748B]' },
+                    h('span', null, '已匹配对接人：'),
+                    matchedContacts.map(function (c) {
+                      return h('span', {
+                        key: c.businessSide + '-' + c.name,
+                        className: 'inline-flex items-center gap-1 rounded-full border border-[#DCE6FF] bg-[#F8FAFF] px-2 py-0.5 text-[11px] text-[#334155]'
+                      },
+                        h('span', { className: 'font-semibold text-[#0022AB]' }, '@' + c.name),
+                        h('span', { className: 'text-[#94A3B8]' }, '(' + c.businessSide + ')'),
+                        c.mentionId && h('span', { title: '已配置企微 userid/手机号，将触发真实 @ 提醒', className: 'h-1.5 w-1.5 rounded-full bg-[#10B981]' })
+                      );
+                    }),
+                    mentionIds.length < matchedContacts.length && h('span', { className: 'text-[#94A3B8]' }, '· 如需触发真@提醒，可在配置页补充企微 userid 或手机号')
+                  )
+                )
+              )
+            : h('div', { className: 'space-y-5' },
+                // 配置区 A：企微群 Webhook
+                h('section', { className: 'space-y-2.5' },
+                  h('div', { className: 'flex items-center justify-between' },
+                    h('h3', { className: 'text-[13px] font-bold text-[#0F172A]' }, '1. 企微群 Webhook'),
+                    h('button', {
+                      type: 'button',
+                      onClick: function () {
+                        setDraftWebhooks(function (prev) {
+                          return prev.concat([{
+                            id: 'wh_' + Date.now().toString(36) + '_' + prev.length,
+                            name: '',
+                            url: '',
+                            businessSides: [],
+                            isDefault: prev.length === 0
+                          }]);
+                        });
+                      },
+                      className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3 py-1 text-[11px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition-colors'
+                    }, '+ 添加群 Webhook')
+                  ),
+                  draftWebhooks.length === 0
+                    ? h('div', { className: 'rounded-[10px] border border-dashed border-[#DCE4F2] py-4 text-center text-[11.5px] text-[#94A3B8]' }, '点击右上角「+ 添加群 Webhook」录入企微机器人地址')
+                    : h('div', { className: 'space-y-2' },
+                        draftWebhooks.map(function (w, idx) {
+                          return h('div', {
+                            key: w.id || idx,
+                            className: 'rounded-[12px] border border-[#E2E8F4] bg-[#FAFBFD] p-3 space-y-2'
+                          },
+                            h('div', { className: 'flex items-center gap-2' },
+                              h('input', {
+                                type: 'text',
+                                value: w.name || '',
+                                placeholder: '群名称（如：业务发版同步群）',
+                                onChange: function (e) {
+                                  var val = e.target.value;
+                                  setDraftWebhooks(function (prev) {
+                                    return prev.map(function (item, i) { return i === idx ? Object.assign({}, item, { name: val }) : item; });
+                                  });
+                                },
+                                className: 'h-[32px] flex-1 rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] outline-none focus:border-[#0022AB]'
+                              }),
+                              h('label', { className: 'inline-flex shrink-0 items-center gap-1 text-[11.5px] text-[#475569] cursor-pointer select-none' },
+                                h('input', {
+                                  type: 'checkbox',
+                                  checked: Boolean(w.isDefault),
+                                  onChange: function (e) {
+                                    var chk = e.target.checked;
+                                    setDraftWebhooks(function (prev) {
+                                      return prev.map(function (item, i) { return i === idx ? Object.assign({}, item, { isDefault: chk }) : item; });
+                                    });
+                                  }
+                                }),
+                                '默认勾选'
+                              ),
+                              h('button', {
+                                type: 'button',
+                                onClick: function () {
+                                  setDraftWebhooks(function (prev) { return prev.filter(function (_, i) { return i !== idx; }); });
+                                },
+                                className: 'shrink-0 rounded-full px-2 py-1 text-[11px] text-[#94A3B8] hover:bg-[#FEE2E2] hover:text-[#DC2626]'
+                              }, '删除')
+                            ),
+                            h('input', {
+                              type: 'text',
+                              value: w.url || '',
+                              placeholder: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...',
+                              onChange: function (e) {
+                                var val = e.target.value;
+                                setDraftWebhooks(function (prev) {
+                                  return prev.map(function (item, i) { return i === idx ? Object.assign({}, item, { url: val }) : item; });
+                                });
+                              },
+                              className: 'h-[32px] w-full rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[11.5px] font-mono text-[#334155] outline-none focus:border-[#0022AB]'
+                            })
+                          );
+                        })
+                      )
+                ),
+
+                // 配置区 B：业务方对接人映射
+                h('section', { className: 'space-y-2.5' },
+                  h('div', { className: 'flex items-center justify-between' },
+                    h('h3', { className: 'text-[13px] font-bold text-[#0F172A]' }, '2. 业务方 ↔ 对接人映射'),
+                    h('button', {
+                      type: 'button',
+                      onClick: function () {
+                        setDraftContacts(function (prev) {
+                          return prev.concat([{ businessSide: '', name: '', mentionId: '' }]);
+                        });
+                      },
+                      className: 'rounded-full border border-[#DCE4F2] bg-white px-3 py-1 text-[11px] font-semibold text-[#475569] hover:border-[#0022AB]/40 hover:text-[#0022AB]'
+                    }, '+ 添加映射')
+                  ),
+                  h('div', { className: 'space-y-1.5' },
+                    draftContacts.map(function (c, idx) {
+                      return h('div', { key: idx, className: 'grid grid-cols-12 items-center gap-2' },
+                        h('input', {
+                          type: 'text',
+                          value: c.businessSide || '',
+                          placeholder: '业务方（如 4PL）',
+                          onChange: function (e) {
+                            var val = e.target.value;
+                            setDraftContacts(function (prev) {
+                              return prev.map(function (item, i) { return i === idx ? Object.assign({}, item, { businessSide: val }) : item; });
+                            });
+                          },
+                          className: 'col-span-3 h-[30px] rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] outline-none focus:border-[#0022AB]'
+                        }),
+                        h('input', {
+                          type: 'text',
+                          value: c.name || '',
+                          placeholder: '对接人姓名',
+                          onChange: function (e) {
+                            var val = e.target.value;
+                            setDraftContacts(function (prev) {
+                              return prev.map(function (item, i) { return i === idx ? Object.assign({}, item, { name: val }) : item; });
+                            });
+                          },
+                          className: 'col-span-3 h-[30px] rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] outline-none focus:border-[#0022AB]'
+                        }),
+                        h('input', {
+                          type: 'text',
+                          value: c.mentionId || '',
+                          placeholder: '企微 userid 或手机号（选填，触发真@）',
+                          onChange: function (e) {
+                            var val = e.target.value;
+                            setDraftContacts(function (prev) {
+                              return prev.map(function (item, i) { return i === idx ? Object.assign({}, item, { mentionId: val }) : item; });
+                            });
+                          },
+                          className: 'col-span-5 h-[30px] rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[11.5px] text-[#334155] outline-none focus:border-[#0022AB]'
+                        }),
+                        h('button', {
+                          type: 'button',
+                          onClick: function () {
+                            setDraftContacts(function (prev) { return prev.filter(function (_, i) { return i !== idx; }); });
+                          },
+                          className: 'col-span-1 text-center text-[11px] text-[#94A3B8] hover:text-[#DC2626]'
+                        }, '✕')
+                      );
+                    })
+                  )
+                )
+              )
+        ),
+
+        // 底部栏
+        h('div', { className: 'flex items-center justify-between border-t border-[#EEF2F8] bg-[#F8FAFD] px-6 py-3.5' },
+          h('button', {
+            type: 'button',
+            onClick: function () {
+              if (tab === 'config') { setError(''); setTab('send'); }
+              else onClose();
+            },
+            className: 'rounded-full border border-[#DCE4F2] bg-white px-4 py-1.5 text-[12px] font-medium text-[#64748B] hover:text-[#0F172A]'
+          }, tab === 'config' ? '返回发送' : '取消'),
+          tab === 'send'
+            ? h('button', {
+                type: 'button',
+                disabled: sending || !selectedWebhookIds.length,
+                onClick: handleSend,
+                className: 'rounded-full bg-[#0022AB] hover:bg-[#00187A] px-5 py-1.5 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(0,34,171,0.22)] disabled:opacity-45 transition-all'
+              }, sending ? '推送中...' : '确认推送至企微群')
+            : h('button', {
+                type: 'button',
+                disabled: savingConfig,
+                onClick: handleSaveConfig,
+                className: 'rounded-full bg-[#0022AB] hover:bg-[#00187A] px-5 py-1.5 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(0,34,171,0.22)] disabled:opacity-45 transition-all'
+              }, savingConfig ? '保存中...' : '保存本地配置')
+        )
+      )
+    );
+
+    return (window.ReactDOM && window.ReactDOM.createPortal && document.body)
+      ? window.ReactDOM.createPortal(modalEl, document.body)
+      : modalEl;
+  }
+
   window.VersionEditorModal = VersionEditorModal;
   window.ReleasePackModal = ReleasePackModal;
+  window.WecomNotifyModal = WecomNotifyModal;
 })();

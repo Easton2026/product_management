@@ -94,6 +94,9 @@
     localTaskRemove: function (id) { return post('/local-tasks/rm', { id: id }); },
     taskProgressList: function () { return request('/task-progress'); },
     taskProgressAdd: function (taskId, text) { return post('/task-progress/add', { taskId: taskId, text: text }); },
-    taskProgressRemove: function (taskId, entryId) { return post('/task-progress/rm', { taskId: taskId, entryId: entryId }); }
+    taskProgressRemove: function (taskId, entryId) { return post('/task-progress/rm', { taskId: taskId, entryId: entryId }); },
+    loadWecomWebhookConfig: function () { return request('/wecom-webhooks/config'); },
+    saveWecomWebhookConfig: function (payload) { return post('/wecom-webhooks/config', payload || {}); },
+    sendWecomWebhook: function (payload) { return post('/wecom-webhooks/send', payload || {}); }
   };
 })();
