@@ -51,8 +51,19 @@
   function extractPureVersion(raw) {
     var s = String(raw || '').trim();
     if (!s || s === '—' || s === '-') return '';
-    var m = s.match(/V\d+(?:\.\d+){1,3}/i);
-    return m ? m[0].toUpperCase() : s;
+    var m = s.match(/V\s*\d+(?:\.\d+){1,3}/i);
+    if (m) return m[0].replace(/\s+/g, '').toUpperCase();
+    var numOnly = s.match(/^\d+(?:\.\d+){1,3}$/);
+    if (numOnly) return 'V' + numOnly[0];
+    return s;
+  }
+
+  function formatVersionDisplayName(sys, verNo) {
+    var pure = extractPureVersion(verNo);
+    if (!pure) return '';
+    var sysName = String(sys || '智链平台').trim();
+    if (sysName && pure.indexOf(sysName) === 0) return pure;
+    return sysName ? (sysName + ' ' + pure) : pure;
   }
 
   function cleanDemandTitle(title) {
@@ -281,6 +292,7 @@
         map[key] = {
           versionKey: key,
           versionNo: verNo,
+          displayName: formatVersionDisplayName(sys, verNo),
           system: sys,
           status: normalizeVersionStatus(v.status || f.status),
           launchDate: launchDate,
@@ -322,6 +334,7 @@
         map[key] = {
           versionKey: key,
           versionNo: b.verNo,
+          displayName: formatVersionDisplayName(b.sys, b.verNo),
           system: b.sys,
           status: derivedStatus,
           launchDate: rels.length ? rels[rels.length - 1] : '',
@@ -733,11 +746,10 @@
                         h('div', { className: 'flex items-center justify-between gap-1' },
                           h('div', { className: 'flex min-w-0 items-center gap-1' },
                             h('span', { className: 'h-1.5 w-1.5 shrink-0 rounded-full', style: { backgroundColor: vSt.dot } }),
-                            h('span', { className: 'truncate font-bold text-[#0F172A] tabular-nums ' + (isCompact ? 'text-[11px]' : 'text-[11.5px]') }, v.versionNo),
-                            !activeSystem && h('span', {
-                              title: sysMeta.fullName,
-                              className: 'shrink-0 rounded bg-[#F1F5F9] px-1 py-0 text-[9px] font-medium text-[#64748B]'
-                            }, sysMeta.label)
+                            h('span', {
+                              title: v.displayName,
+                              className: 'truncate font-bold text-[#0F172A] tabular-nums ' + (isCompact ? 'text-[11px]' : 'text-[11.5px]')
+                            }, v.displayName)
                           ),
                           h('div', { className: 'flex shrink-0 items-center gap-1' },
                             v.blockers.length > 0 && h('span', {
@@ -784,7 +796,7 @@
                 className: 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold text-[#0F172A] transition-all'
               },
                 h('span', { className: 'h-1.5 w-1.5 rounded-full', style: { backgroundColor: vSt.dot } }),
-                h('span', null, v.versionNo),
+                h('span', null, v.displayName),
                 h('span', { className: 'max-w-[140px] truncate font-normal text-[#64748B]' }, getVersionDisplaySummary(v))
               );
             })
@@ -812,11 +824,7 @@
                   h('div', { className: 'border-b border-[#EEF2F8] px-4 py-3.5 space-y-2.5' },
                     h('div', { className: 'flex items-start justify-between gap-2' },
                       h('div', { className: 'flex flex-wrap items-center gap-1.5' },
-                        h('h2', { className: 'text-[17px] font-bold tracking-[-0.02em] text-[#0F172A] tabular-nums' }, v.versionNo),
-                        h('span', {
-                          className: 'rounded-full border px-2 py-0.5 text-[10.5px] font-semibold',
-                          style: { backgroundColor: sysMeta.bg, color: sysMeta.color, borderColor: sysMeta.border }
-                        }, sysMeta.label)
+                        h('h2', { className: 'text-[17px] font-bold tracking-[-0.02em] text-[#0F172A] tabular-nums' }, v.displayName)
                       ),
                       h('button', {
                         type: 'button',
@@ -835,7 +843,7 @@
                         onChange: function (e) {
                           var nextSt = e.target.value;
                           onUpdateVersionStatus(v, nextSt);
-                          showToast('已将 ' + v.versionNo + (v.totalCount ? (' 及 ' + v.totalCount + ' 条关联需求') : '') + '状态同步为「' + nextSt + '」');
+                          showToast('已将 ' + v.displayName + (v.totalCount ? (' 及 ' + v.totalCount + ' 条关联需求') : '') + '状态同步为「' + nextSt + '」');
                         },
                         className: 'h-[24px] rounded-full border px-2.5 text-[11px] font-semibold outline-none cursor-pointer',
                         style: { backgroundColor: stStyle.bg, color: stStyle.color, borderColor: stStyle.border }

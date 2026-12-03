@@ -44,8 +44,24 @@
   function extractPureVersion(raw) {
     var s = String(raw || '').trim();
     if (!s || s === '—' || s === '-') return '';
-    var m = s.match(/V\d+(?:\.\d+){1,3}/i);
-    return m ? m[0].toUpperCase() : s;
+    var m = s.match(/V\s*\d+(?:\.\d+){1,3}/i);
+    if (m) return m[0].replace(/\s+/g, '').toUpperCase();
+    var numOnly = s.match(/^\d+(?:\.\d+){1,3}$/);
+    if (numOnly) return 'V' + numOnly[0];
+    return s;
+  }
+
+  function buildFullVersionName(sys, rawVer) {
+    var pure = extractPureVersion(rawVer);
+    if (!pure) return '';
+    var sysName = String(sys || '智链平台').trim();
+    if (sysName && pure.indexOf(sysName) === 0) return pure;
+    return sysName ? (sysName + ' ' + pure) : pure;
+  }
+
+  function extractIdTimestamp(id) {
+    var m = String(id || '').match(/(\d{10,})/);
+    return m ? Number(m[1]) : 0;
   }
 
   function extractIsoDate(raw) {
@@ -199,6 +215,14 @@
         if (!it || DEMAND_CATS.indexOf(String(it.tags || '').trim()) < 0) return;
         var did = String(it.id);
         var f = it.demand_fields || {};
+        var normStatus = normalizeStatus(it.status || f.status);
+        var isInitiallyLinked = initialSelectedIds.indexOf(did) >= 0;
+
+        // 已取消的需求不展示在可选列表中（仅保留编辑态原本已关联的，方便取消勾选）
+        if (normStatus === '已取消' && !isInitiallyLinked) {
+          return;
+        }
+
         var itemVer = extractPureVersion(f.iteration_version || f.version_no || f.version || '').toUpperCase();
 
         var occupiedByRecord = Boolean(occupiedByOtherMap[did]);
@@ -213,18 +237,26 @@
           id: did,
           title: String(it.title || '未命名需求').trim(),
           system: String(it.tags || '业务中台').trim(),
-          status: normalizeStatus(it.status || f.status),
+          status: normStatus,
           priority: String(f.priority || 'P1').trim(),
           moduleText: String(f.system_module || f.module || '').replace(/^中台\s*[-—–]\s*/, '').trim(),
-          milestone: String(it.special || '').replace(/^中台\s*-\s*/, '').trim()
+          milestone: String(it.special || '').replace(/^中台\s*-\s*/, '').trim(),
+          createdAt: String(it.created_at || f.created_at || '').trim(),
+          createdTs: extractIdTimestamp(did)
         });
       });
 
-      // 初始已关联的需求排在最前面；弹窗内勾选时不跳页，避免打断翻页勾选体验
+      // 初始已关联的需求排在最前面；其余按创建时间倒序（created_at 倒序 -> 同日按 id 时间戳倒序）
       available.sort(function (a, b) {
         var aSel = initialSelectedIds.indexOf(a.id) >= 0 ? 0 : 1;
         var bSel = initialSelectedIds.indexOf(b.id) >= 0 ? 0 : 1;
         if (aSel !== bSel) return aSel - bSel;
+        if (a.createdAt !== b.createdAt) {
+          if (!a.createdAt) return 1;
+          if (!b.createdAt) return -1;
+          return b.createdAt.localeCompare(a.createdAt);
+        }
+        if (a.createdTs !== b.createdTs) return b.createdTs - a.createdTs;
         return a.title.localeCompare(b.title);
       });
 
@@ -281,15 +313,17 @@
     }
 
     function handleSubmit() {
-      var cleanNo = String(versionNo || '').trim();
-      if (!cleanNo) {
+      var pureNo = extractPureVersion(versionNo);
+      if (!pureNo) {
         setError('请先填写版本号（如 V1.17.0）');
         return;
       }
+      var fullVersionName = buildFullVersionName(system, pureNo);
       onSave({
         existingRecordId: record && record.id ? String(record.id) : '',
         previousVersionNo: editingVersion ? extractPureVersion(editingVersion.versionNo || (record && record.version_no) || '') : '',
-        versionNo: cleanNo,
+        versionNo: fullVersionName,
+        pureVersionNo: pureNo,
         system: system,
         status: status,
         acceptanceDate: acceptanceDate,
@@ -313,7 +347,7 @@
         h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-6 py-4' },
           h('div', null,
             h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' },
-              isEditing ? ('编辑版本 · ' + (versionNo || '未命名')) : '新增版本'
+              isEditing ? ('编辑版本 · ' + (buildFullVersionName(system, versionNo) || '未命名')) : '新增版本'
             ),
             h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, '左侧维护版本节奏与状态，右侧勾选纳入本版本的需求（状态切换时关联需求将同步更新）')
           ),

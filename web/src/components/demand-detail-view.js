@@ -911,10 +911,10 @@
 
                   // 关联业务方（选填，需通知的外部产品组）
                   h('div', { className: 'border-t border-[#F0F3F9] pt-5' },
-                    h('div', { className: 'mb-2.5 text-[11px] text-[#94A3B8]' }, '关联业务方（选填）'),
+                    h('div', { className: 'mb-2.5 text-[11px] text-[#94A3B8]' }, '关联业务方'),
                     h('div', { className: 'flex flex-wrap gap-2' },
                       businessSides.length === 0
-                        ? h('span', { className: 'text-[12px] text-[#94A3B8]' }, '未设置（选填）')
+                        ? h('span', { className: 'text-[12px] text-[#94A3B8]' }, '未设置')
                         : businessSides.map(function (side) {
                             return h('span', { key: side, className: 'inline-flex items-center rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#0022AB]' }, side);
                           })

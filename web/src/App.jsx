@@ -4835,6 +4835,8 @@ function AppleWorkstation() {
     if (!payload || !payload.versionNo) return;
     var today = new Date().toISOString().slice(0, 10);
     var cleanNo = String(payload.versionNo || '').trim();
+    var pureNoMatch = cleanNo.match(/V\s*\d+(?:\.\d+){1,3}/i);
+    var pureNoUpper = String(payload.pureVersionNo || (pureNoMatch ? pureNoMatch[0].replace(/\s+/g, '') : cleanNo)).trim().toUpperCase();
     var prevNoUpper = String(payload.previousVersionNo || '').trim().toUpperCase();
     var cleanNoUpper = cleanNo.toUpperCase();
     var selectedSet = new Set((payload.linkedDemandIds || []).map(String));
@@ -4880,7 +4882,7 @@ function AppleWorkstation() {
       var itemVerPure = pureMatch ? pureMatch[0].toUpperCase() : itemVerRaw.trim();
       var wasInThisVersion = prevLinkedSet.has(did) ||
         (prevNoUpper && (itemVerPure === prevNoUpper || itemVerRaw.indexOf(prevNoUpper) >= 0)) ||
-        (existingRec && (itemVerPure === cleanNoUpper || itemVerRaw.indexOf(cleanNoUpper) >= 0));
+        (existingRec && (itemVerPure === pureNoUpper || itemVerPure === cleanNoUpper || itemVerRaw.indexOf(cleanNoUpper) >= 0));
 
       if (selectedSet.has(did)) {
         var nextDf = _objectSpread(_objectSpread({}, df), {}, {
