@@ -4716,6 +4716,10 @@ function AppleWorkstation() {
     return renderWizardShell('AI \u8BBE\u7F6E', '\u914D\u7F6E\u516C\u53F8\u7EDF\u4E00 AI \u7F51\u5173\u540E\uFF0C\u4FE1\u606F\u5F55\u5165\u9996\u9875\u53EF\u4F7F\u7528\u667A\u80FD\u5F55\u5165\u3002', /*#__PURE__*/React.createElement('div', { className: 'w-full max-w-3xl mx-auto space-y-5' }, /*#__PURE__*/React.createElement('label', { className: 'flex items-center gap-3 text-[14px] text-[#1D1D1F]' }, /*#__PURE__*/React.createElement('input', { type: 'checkbox', checked: !!(aiConfig && aiConfig.enabled), onChange: function onChange(e) { return updateConfig('enabled', e.target.checked); } }), '\u542F\u7528 AI'), /*#__PURE__*/React.createElement(FloatingInput, { label: 'Base URL', value: aiConfig.baseUrl || '', onChange: function onChange(e) { return updateConfig('baseUrl', e.target.value); } }), /*#__PURE__*/React.createElement(FloatingInput, { label: 'Model', value: aiConfig.model || '', onChange: function onChange(e) { return updateConfig('model', e.target.value); } }), /*#__PURE__*/React.createElement(FloatingInput, { label: aiConfig.hasApiKey && aiConfig.apiKeyMasked ? 'API Key (' + aiConfig.apiKeyMasked + ')' : 'API Key', type: 'password', value: aiConfig.apiKey || '', onChange: function onChange(e) { return updateConfig('apiKey', e.target.value); } }), /*#__PURE__*/React.createElement('div', { className: 'flex items-center gap-3 pt-2' }, /*#__PURE__*/React.createElement('button', { type: 'button', onClick: saveConfig, disabled: aiBusy, className: 'rounded-full bg-[#0071E3] px-5 py-2 text-[13px] font-semibold text-white disabled:bg-[#C7C7CC]' }, '\u4FDD\u5B58\u8BBE\u7F6E'), /*#__PURE__*/React.createElement('button', { type: 'button', onClick: testConfig, disabled: aiBusy, className: 'rounded-full border border-[#D2D2D7] bg-white px-5 py-2 text-[13px] font-semibold text-[#1D1D1F] disabled:text-[#C7C7CC]' }, '\u6D4B\u8BD5\u8FDE\u63A5')), aiMessage && /*#__PURE__*/React.createElement('div', { className: 'rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13px] text-[#6E6E73]' }, aiMessage)));
   };
   var renderDemandBugWizard = function renderDemandBugWizard() { return null; };
+  var renderAffairMeetingWizard = function renderAffairMeetingWizard() { return null; };
+  var renderDailyAffairWizard = function renderDailyAffairWizard() { return null; };
+  var renderMaterialRecordWizard = function renderMaterialRecordWizard() { return null; };
+  var renderVersionSpecialWizard = function renderVersionSpecialWizard() { return null; };
   var renderDemandDetailFields = function renderDemandDetailFields(item) {
     if (!item || !isDemandCategory(item.tags)) return null;
     var fields = item.demand_fields || {};
@@ -5535,6 +5539,29 @@ function AppleWorkstation() {
         onDeleteVersion: handleDeleteVersionRecord,
         onUpdateVersionStatus: handleAdvanceVersionStatus,
         onUpdateVersionDates: handleUpdateVersionDates
+      });
+    }
+
+    if (window.DemandTableView) {
+      return h(window.DemandTableView, {
+        items: items,
+        versionRecords: versionRecords,
+        specials: adminSpecialShells,
+        displayType: demandDisplayType,
+        onChangeDisplayType: setDemandDisplayType,
+        onOpenWecomImport: function onOpenWecomImport() { setWecomImportOpen(true); },
+        onOpenMetaDict: function onOpenMetaDict() { setMetaDictOpen(true); },
+        onBatchAiMatch: handleBatchAiMatch,
+        onCreateDemand: openDemandCreateWizard,
+        onOpenDetail: function onOpenDetail(item) { setActiveItemPage(item); },
+        onUpdateItem: handleInlineUpdateDemand,
+        onSwitchLegacyKanban: function onSwitchLegacyKanban() { setDemandBoardMode('table'); },
+        onOpenReleases: function onOpenReleases() { setVersionTimelineViewMode('released_list'); },
+        activeSystem: currentPlatformFilter,
+        onChangeSystem: function onChangeSystem(sys) {
+          setVersionPlatformFilter(sys);
+          setActiveVersionManageSystem(sys || '__all__');
+        }
       });
     }
 
