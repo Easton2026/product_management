@@ -76,19 +76,36 @@ function createLocalTaskStore(dataDir) {
     const quadrant = QUADRANT_SHORT_TO_KEY[String(payload.quadrant || '').toLowerCase()] || 'important_not_urgent'
     const deadline = payload.deadline ? String(payload.deadline).slice(0, 10) : inferDeadlineFromText(rawText)
 
+    const steps = Array.isArray(payload.steps)
+      ? payload.steps.map((s, idx) => {
+          const stTitle = typeof s === 'string' ? s.trim() : String((s && (s.title || s.text)) || '').trim()
+          if (!stTitle) return null
+          return {
+            id: 'st_' + Date.now().toString(36) + '_' + idx + '_' + crypto.randomBytes(2).toString('hex'),
+            title: stTitle,
+            done: false,
+            completed: false,
+            sortOrder: idx,
+          }
+        }).filter(Boolean).slice(0, 6)
+      : []
+
+    const meetingStage = [0, 1, 2].includes(Number(payload.meetingStage)) ? Number(payload.meetingStage) : 0
+    const materialsPending = [0, 1].includes(Number(payload.materialsPending)) ? Number(payload.materialsPending) : 0
+
     const task = {
       id: 'lt_' + Date.now().toString(36) + '_' + crypto.randomBytes(3).toString('hex'),
       source: 'local',
-      title: rawText,
+      title: String(payload.title || rawText).trim(),
       description: String(payload.description || '').trim(),
       status: 'todo',
-      meetingStage: 0,
-      materialsPending: 0,
+      meetingStage,
+      materialsPending,
       priorityScore: 0,
       urgency: quadrant === 'urgent_important' || quadrant === 'urgent_not_important' ? 4 : 3,
       importance: quadrant === 'urgent_important' || quadrant === 'important_not_urgent' ? 4 : 3,
       quadrant,
-      steps: [],
+      steps,
       deadline,
       stakeholders: splitList(payload.stakeholders),
       tags: splitList(payload.tags),

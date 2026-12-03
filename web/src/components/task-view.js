@@ -821,7 +821,8 @@
           disabled: adding,
           onChange: function (e) { setQuickText(e.target.value); },
           placeholder: '输入一句话快速创建本地任务，如：明天下午3点和王总开会讨论预算（回车即刻保存）',
-          className: 'flex-1 bg-transparent text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none'
+          style: { border: 'none', boxShadow: 'none', outline: 'none', background: 'transparent' },
+          className: 'lk-clean-textarea flex-1 bg-transparent text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:ring-0'
         }),
         h('button', {
           type: 'submit',

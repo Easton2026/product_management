@@ -458,6 +458,58 @@ export function createKorinDeskHandler(options = {}) {
     }
   }
 
+  async function addLocalTaskWithDshAi(body = {}) {
+    const rawText = String(body.text || body.title || '').trim()
+    if (!rawText) throw Object.assign(new Error('请输入任务内容'), { status: 400 })
+
+    let enriched = { text: rawText }
+    if (hostCtx) {
+      const now = new Date()
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()]
+      const system = [
+        '你是个人任务解析助手。请把用户的口语化任务描述重新组织成简洁、专业的结构化任务，仅输出 JSON 对象，不要输出任何额外文字或代码块。',
+        'JSON 字段：',
+        '- title: 精炼的任务标题（去掉“创建一个日程/帮我记一下”等口语，规范英文大小写如 Daniel、JusBuddy，控制在 26 字以内）',
+        '- description: 补充上下文（如具体时间段 09:00-10:00、背景或目的；无额外信息可为空字符串）',
+        '- deadline: 截止日期 YYYY-MM-DD（根据今天日期准确换算明天/后天/本周五等；未提及则为 null）',
+        '- quadrant: "q1"（紧急且重要，如明天给领导汇报/近期截止）| "q2"（重要不紧急）| "q3"（紧急不重要）| "q4"（常规）',
+        '- stakeholders: 相关人姓名数组（如 ["Daniel"]，无则 []）',
+        '- meetingStage: 0（非会议）| 1（需要约会议/建日程）| 2（已约好会议）',
+        '- materialsPending: 0（无）| 1（待收集材料）',
+        '- steps: 拆出 0~3 条简短可执行的子步骤字符串数组（简单单步事项可给 []）',
+      ].join('\n')
+      const user = `今天是 ${today}（${weekday}）。\n用户输入：${rawText}`
+
+      try {
+        const { text } = await callDshHostModel(hostCtx, {
+          system,
+          user,
+          maxTokens: 500,
+          timeoutMs: 20_000,
+        })
+        const parsed = extractJson(text)
+        if (parsed && typeof parsed === 'object' && parsed.title) {
+          enriched = {
+            text: rawText,
+            title: String(parsed.title).trim(),
+            description: typeof parsed.description === 'string' ? parsed.description.trim() : '',
+            deadline: typeof parsed.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.deadline.trim()) ? parsed.deadline.trim() : undefined,
+            quadrant: parsed.quadrant,
+            stakeholders: Array.isArray(parsed.stakeholders) ? parsed.stakeholders : [],
+            meetingStage: Number(parsed.meetingStage) || 0,
+            materialsPending: Number(parsed.materialsPending) || 0,
+            steps: Array.isArray(parsed.steps) ? parsed.steps : [],
+          }
+        }
+      } catch (_err) {
+        // Fallback to raw local store parsing
+      }
+    }
+
+    return localTaskStore.add(enriched)
+  }
+
   async function handleRequest(req, res) {
     const url = new URL(req.url || '/', 'http://127.0.0.1')
     const rawPathname = url.pathname || '/'
@@ -612,7 +664,7 @@ export function createKorinDeskHandler(options = {}) {
           return sendJson(res, 200, { ok: true, data: localTaskStore.list() })
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/add') {
-          return sendJson(res, 200, localTaskStore.add(await readJsonBody(req)))
+          return sendJson(res, 200, await addLocalTaskWithDshAi(await readJsonBody(req)))
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/toggle') {
           return sendJson(res, 200, localTaskStore.toggle(await readJsonBody(req)))
