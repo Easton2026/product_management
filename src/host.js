@@ -467,6 +467,67 @@ export function createKorinDeskHandler(options = {}) {
     }
   }
 
+  async function polishWeeklyNoticeWithDshAi(body = {}) {
+    const rawText = String(body.text || '').trim()
+    if (!rawText) throw Object.assign(new Error('请输入要同步的通知内容'), { status: 400 })
+
+    let result = {
+      tag: '周会通知',
+      title: rawText.slice(0, 32),
+      content: rawText,
+      businessGroups: [],
+    }
+    let aiUsed = false
+
+    if (hostCtx) {
+      const now = new Date()
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const system = [
+        '你是资深产品经理的周会简报润色助手。请把用户随手输入的一段周会同步/通知要点，润色并组织成干练、克制、结论前置（BLUF）的周会公告卡片，仅输出 JSON 对象，不要输出额外文字或代码块。',
+        'JSON 字段：',
+        '- tag: 4字以内标签，如 "下线通知"、"变更同步"、"决策对齐"、"风险提示" 或 "周会通知"',
+        '- title: 精炼公告标题（20字以内，直接点明核心事件与关键时间点，不要出现“明天周会同步一下”等口语）',
+        '- content: 1~2 句简练书面/口播正文（60字以内，说清关键时间、影响范围和需要配合的动作，消灭空洞形容词）',
+        '- businessGroups: 受影响的外部业务组名称数组（如 ["控制塔", "4PL"]；排除“中台”，未提及则 []）',
+      ].join('\n')
+      const user = `今天是 ${today}。\n用户输入：${rawText}`
+
+      try {
+        const { text } = await callDshHostModel(hostCtx, {
+          system,
+          user,
+          maxTokens: 1200,
+          timeoutMs: 30_000,
+        })
+        const parsed = extractJson(text)
+        if (parsed && typeof parsed === 'object' && (parsed.title || parsed.content)) {
+          aiUsed = true
+          const groups = Array.isArray(parsed.businessGroups)
+            ? parsed.businessGroups.map(s => String(s || '').trim()).filter(s => s && !/^中台(业务组|组)?$/.test(s))
+            : []
+          result = {
+            tag: String(parsed.tag || '周会通知').trim().slice(0, 8) || '周会通知',
+            title: String(parsed.title || rawText.slice(0, 28)).trim(),
+            content: String(parsed.content || rawText).trim(),
+            businessGroups: groups,
+          }
+        }
+      } catch (_err) {
+        // Fallback to raw text
+      }
+    }
+
+    return {
+      ok: true,
+      aiUsed,
+      notice: {
+        id: 'nt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+        ...result,
+        createdAt: new Date().toISOString(),
+      },
+    }
+  }
+
   async function addLocalTaskWithDshAi(body = {}) {
     const rawText = String(body.text || body.title || '').trim()
     if (!rawText) throw Object.assign(new Error('请输入任务内容'), { status: 400 })
@@ -641,6 +702,9 @@ export function createKorinDeskHandler(options = {}) {
         }
         if (req.method === 'POST' && subPath === '/api/ai/weekly-review') {
           return sendJson(res, 200, await generateWeeklyReviewWithFallback(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/ai/weekly-notice') {
+          return sendJson(res, 200, await polishWeeklyNoticeWithDshAi(await readJsonBody(req)))
         }
         if (req.method === 'GET' && subPath === '/api/pz/whoami') {
           return sendJson(res, 200, await pzService.whoami())

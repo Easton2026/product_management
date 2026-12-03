@@ -69,6 +69,7 @@
     saveWeeklyReview: function (payload) { return post('/weekly-reviews/save', payload || {}); },
     deleteWeeklyReview: function (payload) { return post('/weekly-reviews/delete', payload || {}); },
     generateWeeklyReview: function (payload) { return post('/ai/weekly-review', payload || {}); },
+    polishWeeklyNotice: function (text) { return post('/ai/weekly-notice', { text: text }); },
     pzWhoami: function () { return request('/pz/whoami'); },
     pzListTasks: function (status) { return request('/pz/tasks?status=' + encodeURIComponent(status || 'all')); },
     pzListAssigned: function () { return request('/pz/assigned'); },

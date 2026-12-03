@@ -901,6 +901,18 @@
     var _blockersNote = useState('');
     var blockersNote = _blockersNote[0], setBlockersNote = _blockersNote[1];
 
+    var _notices = useState([]);
+    var notices = _notices[0], setNotices = _notices[1];
+
+    var _noticeOpen = useState(false);
+    var noticeOpen = _noticeOpen[0], setNoticeOpen = _noticeOpen[1];
+
+    var _noticeDraft = useState('');
+    var noticeDraft = _noticeDraft[0], setNoticeDraft = _noticeDraft[1];
+
+    var _polishingNotice = useState(false);
+    var polishingNotice = _polishingNotice[0], setPolishingNotice = _polishingNotice[1];
+
     var autoTriggeredRef = useRef({});
 
     useEffect(function () {
@@ -1021,24 +1033,26 @@
         });
       });
 
-      if (savedSnapshot && (savedSnapshot.launchedSummary || savedSnapshot.inProgressSummary || savedSnapshot.affairsSummary || savedSnapshot.ragStatus || savedSnapshot.blockersNote)) {
+      if (savedSnapshot && (savedSnapshot.launchedSummary || savedSnapshot.inProgressSummary || savedSnapshot.affairsSummary || savedSnapshot.ragStatus || savedSnapshot.blockersNote || (Array.isArray(savedSnapshot.notices) && savedSnapshot.notices.length))) {
         setLaunchedSummary(savedSnapshot.launchedSummary || '');
         setInProgressSummary(savedSnapshot.inProgressSummary || '');
         setAffairsSummary(savedSnapshot.affairsSummary || '');
         setRagStatus(savedSnapshot.ragStatus || (detectedBlockers.length ? 'at_risk' : 'on_track'));
         setBlockersNote(savedSnapshot.blockersNote !== undefined ? savedSnapshot.blockersNote : detectedBlockers.join('；'));
+        setNotices(Array.isArray(savedSnapshot.notices) ? savedSnapshot.notices : []);
         setGeneratedAt(savedSnapshot.generatedAt || savedSnapshot.updatedAt || '');
         return;
       }
       setRagStatus(detectedBlockers.length ? 'at_risk' : 'on_track');
       setBlockersNote(detectedBlockers.join('；'));
+      setNotices([]);
       if (!autoTriggeredRef.current[selectedWeek.weekKey]) {
         autoTriggeredRef.current[selectedWeek.weekKey] = true;
         runAiGenerate(selectedWeek, liveData);
       }
     }, [reviewsLoaded, selectedWeek.weekKey, savedSnapshot && savedSnapshot.updatedAt]);
 
-    var persistManualEdits = function (nextLaunched, nextInProg, nextAffairs, nextRag, nextBlockers) {
+    var persistManualEdits = function (nextLaunched, nextInProg, nextAffairs, nextRag, nextBlockers, nextNotices) {
       if (!api || !api.saveWeeklyReview) return;
       api.saveWeeklyReview({
         weekKey: selectedWeek.weekKey,
@@ -1053,6 +1067,7 @@
         affairsSummary: nextAffairs !== undefined ? nextAffairs : affairsSummary,
         ragStatus: nextRag !== undefined ? nextRag : ragStatus,
         blockersNote: nextBlockers !== undefined ? nextBlockers : blockersNote,
+        notices: nextNotices !== undefined ? nextNotices : notices,
         generatedAt: generatedAt || new Date().toISOString(),
         engine: 'manual-edit'
       }).then(function (res) {
@@ -1061,6 +1076,58 @@
         }
         setSaveHint('已自动保存 ' + formatTimeHHMM(new Date().toISOString()));
       }).catch(function () {});
+    };
+
+    var handleAddNotice = function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      var text = noticeDraft.trim();
+      if (!text || polishingNotice) return;
+      setPolishingNotice(true);
+      var finishNotice = function (noticeObj) {
+        var nextList = [noticeObj].concat(notices || []);
+        setNotices(nextList);
+        setNoticeDraft('');
+        setNoticeOpen(false);
+        setPolishingNotice(false);
+        persistManualEdits(launchedSummary, inProgressSummary, affairsSummary, ragStatus, blockersNote, nextList);
+      };
+      if (api && api.polishWeeklyNotice) {
+        api.polishWeeklyNotice(text).then(function (res) {
+          var nt = (res && res.notice) || {
+            id: 'nt_' + Date.now().toString(36),
+            tag: '周会通知',
+            title: text.slice(0, 28),
+            content: text,
+            businessGroups: [],
+            createdAt: new Date().toISOString()
+          };
+          finishNotice(nt);
+        }).catch(function () {
+          finishNotice({
+            id: 'nt_' + Date.now().toString(36),
+            tag: '周会通知',
+            title: text.slice(0, 28),
+            content: text,
+            businessGroups: [],
+            createdAt: new Date().toISOString()
+          });
+        });
+      } else {
+        finishNotice({
+          id: 'nt_' + Date.now().toString(36),
+          tag: '周会通知',
+          title: text.slice(0, 28),
+          content: text,
+          businessGroups: [],
+          createdAt: new Date().toISOString()
+        });
+      }
+    };
+
+    var handleRemoveNotice = function (id) {
+      var nextList = (notices || []).filter(function (n) { return n.id !== id; });
+      setNotices(nextList);
+      persistManualEdits(launchedSummary, inProgressSummary, affairsSummary, ragStatus, blockersNote, nextList);
     };
 
     var recentWeeks = useMemo(function () {
@@ -1165,8 +1232,13 @@
             )
           ),
 
-          // Quiet Week & History Switcher
-          h('div', { ref: historyRef, className: 'relative flex items-center gap-1 text-[13px] text-[#64748B]' },
+          // Quiet Week & History Switcher + Add Notice
+          h('div', { ref: historyRef, className: 'relative flex items-center gap-1.5 text-[13px] text-[#64748B]' },
+            h('button', {
+              type: 'button',
+              onClick: function () { setNoticeOpen(function (v) { return !v; }); },
+              className: 'inline-flex h-8 items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3 text-[12px] font-semibold text-[#0022AB] transition hover:border-[#0022AB] hover:bg-[#E0E9FE]'
+            }, '+ 添加通知'),
             h('button', {
               type: 'button',
               title: '上一周',
@@ -1275,6 +1347,79 @@
             },
             placeholder: '无阻断（点击可补充卡点或需协调拍板事项）',
             className: 'w-full rounded-[9px] border border-transparent bg-transparent px-2 py-1 text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] hover:border-[#E2E8F0] focus:border-[#0022AB] focus:bg-[#F8FAFF] focus:outline-none'
+          })
+        )
+      ),
+
+      // Weekly Announcements / Notices (only visible when adding or has notices)
+      (noticeOpen || notices.length > 0) && h('section', { className: 'space-y-3' },
+        noticeOpen && h('form', {
+          onSubmit: handleAddNotice,
+          className: 'flex items-center gap-2.5 rounded-[16px] border border-[#C7D7FE] bg-white px-4 py-2.5 shadow-[0_4px_16px_rgba(0,34,171,0.06)] focus-within:border-[#0022AB]'
+        },
+          h('span', { className: 'shrink-0 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, 'AI 润色'),
+          h('input', {
+            type: 'text',
+            autoFocus: true,
+            value: noticeDraft,
+            disabled: polishingNotice,
+            onChange: function (e) { setNoticeDraft(e.target.value); },
+            placeholder: '输入周会要同步的通知要点（如：老版系统12月15日下线，需控制塔与4PL提前切换）回车 AI 自动润色...',
+            style: { border: 'none', boxShadow: 'none', outline: 'none', background: 'transparent' },
+            className: 'lk-clean-textarea flex-1 text-[12.5px] text-[#0F172A] placeholder:text-[11.5px] placeholder:text-[#94A3B8]'
+          }),
+          h('button', {
+            type: 'submit',
+            disabled: polishingNotice || !noticeDraft.trim(),
+            className: 'h-[30px] rounded-full bg-[#0022AB] px-3.5 text-[11.5px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40'
+          }, polishingNotice ? '润色中...' : '生成通知'),
+          h('button', {
+            type: 'button',
+            onClick: function () { setNoticeOpen(false); },
+            className: 'px-1.5 text-[13px] text-[#94A3B8] hover:text-[#334155]'
+          }, '×')
+        ),
+
+        notices.length > 0 && h('div', { className: 'space-y-2.5' },
+          notices.map(function (nt) {
+            var isWarn = /下线|风险|停服|警告/.test(nt.tag || '');
+            var stripeColor = isWarn ? '#E11D48' : '#0022AB';
+            var tagBg = isWarn ? '#FFF1F2' : '#EEF3FE';
+            var tagColor = isWarn ? '#BE123C' : '#0022AB';
+            var groups = Array.isArray(nt.businessGroups) ? nt.businessGroups.filter(function (g) { return !isExcludedBusinessGroup(g); }) : [];
+            return h('div', {
+              key: nt.id,
+              style: { borderLeftColor: stripeColor },
+              className: 'group relative flex flex-wrap items-start justify-between gap-3 rounded-[16px] border border-[#E5ECF8] border-l-[4px] bg-white px-5 py-3.5 shadow-[0_2px_12px_rgba(15,23,42,0.03)]'
+            },
+              h('div', { className: 'min-w-0 flex-1 space-y-1' },
+                h('div', { className: 'flex flex-wrap items-center gap-2' },
+                  h('span', {
+                    style: { background: tagBg, color: tagColor },
+                    className: 'rounded-full px-2.5 py-0.5 text-[11px] font-bold'
+                  }, nt.tag || '周会通知'),
+                  h('span', { className: 'text-[14.5px] font-semibold text-[#0F172A]' }, nt.title)
+                ),
+                nt.content && h('p', { className: 'text-[13px] leading-relaxed text-[#475569]' }, nt.content)
+              ),
+              h('div', { className: 'flex items-center gap-2 shrink-0' },
+                groups.length > 0 && h('div', { className: 'flex flex-wrap items-center gap-1.5' },
+                  h('span', { className: 'text-[11px] text-[#94A3B8]' }, '影响'),
+                  groups.map(function (g) {
+                    return h('span', {
+                      key: g,
+                      className: 'rounded-full border border-[#DCE4F2] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-medium text-[#334155]'
+                    }, g);
+                  })
+                ),
+                h('button', {
+                  type: 'button',
+                  title: '删除此条通知',
+                  onClick: function () { handleRemoveNotice(nt.id); },
+                  className: 'opacity-0 group-hover:opacity-100 flex h-6 w-6 items-center justify-center rounded-full text-[13px] text-[#94A3B8] hover:bg-[#FEF2F2] hover:text-[#DC2626] transition'
+                }, '×')
+              )
+            );
           })
         )
       ),

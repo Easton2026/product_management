@@ -163,6 +163,7 @@ function createWeeklyReviewStore(dataDir) {
       affairsSummary: typeof payload.affairsSummary === 'string' ? payload.affairsSummary : (prev && typeof prev.affairsSummary === 'string' ? prev.affairsSummary : ''),
       ragStatus: ['on_track', 'at_risk', 'blocked'].includes(payload.ragStatus) ? payload.ragStatus : ((prev && prev.ragStatus) || 'on_track'),
       blockersNote: typeof payload.blockersNote === 'string' ? payload.blockersNote : (prev && typeof prev.blockersNote === 'string' ? prev.blockersNote : ''),
+      notices: Array.isArray(payload.notices) ? payload.notices : (prev && Array.isArray(prev.notices) ? prev.notices : []),
       generatedAt: String(payload.generatedAt || (prev && prev.generatedAt) || now),
       engine: String(payload.engine || (prev && prev.engine) || 'manual'),
       savedAt: (prev && prev.savedAt) || now,
