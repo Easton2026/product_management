@@ -1039,7 +1039,7 @@
         setAffairsSummary(savedSnapshot.affairsSummary || '');
         setRagStatus(savedSnapshot.ragStatus || (detectedBlockers.length ? 'at_risk' : 'on_track'));
         setBlockersNote(savedSnapshot.blockersNote !== undefined ? savedSnapshot.blockersNote : detectedBlockers.join('；'));
-        setNotices(Array.isArray(savedSnapshot.notices) ? savedSnapshot.notices : []);
+        if (Array.isArray(savedSnapshot.notices)) setNotices(savedSnapshot.notices);
         setGeneratedAt(savedSnapshot.generatedAt || savedSnapshot.updatedAt || '');
         return;
       }
