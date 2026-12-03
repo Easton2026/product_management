@@ -154,11 +154,24 @@
     }, [system, moduleList]);
 
     var milestoneList = useMemo(function () {
-      return (metaDict && Array.isArray(metaDict.milestones) ? metaDict.milestones : []).map(function (m) {
+      var bySys = metaDict && metaDict.milestonesBySystem;
+      var rawList = (bySys && Array.isArray(bySys[system]) && bySys[system].length)
+        ? bySys[system]
+        : (metaDict && Array.isArray(metaDict.milestones) ? metaDict.milestones : []);
+      return rawList.map(function (m) {
         if (typeof m === 'string') return { name: m, quarter: '' };
         return { name: String(m && m.name || '').trim(), quarter: String(m && m.quarter || '').trim() };
       }).filter(function (m) { return Boolean(m.name); });
-    }, [metaDict]);
+    }, [metaDict, system]);
+
+    useEffect(function () {
+      if (!milestone) return;
+      var valid = milestoneList.some(function (m) { return m.name === milestone; });
+      if (!valid) {
+        setMilestone('');
+        setQuarter('');
+      }
+    }, [system, milestoneList]);
 
     var versionOptions = useMemo(function () {
       return (versionRecords || []).map(function (v) {

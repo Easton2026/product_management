@@ -23,9 +23,33 @@
     return out;
   }
 
+  function normalizeMsList(list) {
+    return (Array.isArray(list) ? list : []).map(function (m) {
+      return typeof m === 'string'
+        ? { name: m.trim(), targetDate: '', quarter: '', description: '' }
+        : {
+            name: String(m && m.name || '').trim(),
+            targetDate: String(m && (m.targetDate || m.end_date) || '').trim(),
+            quarter: String(m && m.quarter || '').trim(),
+            description: String(m && m.description || '').trim()
+          };
+    }).filter(function (m) { return Boolean(m.name); });
+  }
+
+  function flattenMilestonesBySys(bySys) {
+    var seen = {};
+    var out = [];
+    SYSTEM_TABS.forEach(function (s) {
+      normalizeMsList(bySys && bySys[s.id]).forEach(function (m) {
+        if (!seen[m.name]) { seen[m.name] = true; out.push(m); }
+      });
+    });
+    return out;
+  }
+
   function MetaDictModal(props) {
     var open = Boolean(props && props.open);
-    var dict = props.metaDict || { modules: [], modulesBySystem: {}, moduleDescriptions: {}, milestones: [] };
+    var dict = props.metaDict || { modules: [], modulesBySystem: {}, moduleDescriptions: {}, milestones: [], milestonesBySystem: {} };
     var onClose = props.onClose || function () {};
     var onSave = props.onSave || function () {};
 
@@ -41,8 +65,8 @@
     var _modDescs = useState({});
     var modDescs = _modDescs[0], setModDescs = _modDescs[1];
 
-    var _milestones = useState(dict.milestones || []);
-    var milestones = _milestones[0], setMilestones = _milestones[1];
+    var _milestonesBySys = useState({ '智链平台': [], '业务中台': [], '技术中台': [] });
+    var milestonesBySys = _milestonesBySys[0], setMilestonesBySys = _milestonesBySys[1];
 
     var _newMod = useState('');
     var newMod = _newMod[0], setNewMod = _newMod[1];
@@ -74,11 +98,17 @@
         '技术中台': Array.isArray(src['技术中台']) ? src['技术中台'].slice() : []
       });
       setModDescs(Object.assign({}, dict.moduleDescriptions || {}));
-      setMilestones(Array.isArray(dict.milestones) ? dict.milestones.map(function (m) {
-        return typeof m === 'string' ? { name: m, targetDate: '', quarter: '', description: '' } : Object.assign({}, m);
-      }) : []);
+
+      var msSrc = dict.milestonesBySystem || {};
+      setMilestonesBySys({
+        '智链平台': Array.isArray(msSrc['智链平台']) ? normalizeMsList(msSrc['智链平台']) : normalizeMsList(dict.milestones),
+        '业务中台': Array.isArray(msSrc['业务中台']) ? normalizeMsList(msSrc['业务中台']) : [],
+        '技术中台': Array.isArray(msSrc['技术中台']) ? normalizeMsList(msSrc['技术中台']) : []
+      });
+
       setNewMod('');
       setNewModDesc('');
+      setMsName(''); setMsQuarter(''); setMsDate(''); setMsDesc('');
     }, [open, dict]);
 
     useEffect(function () {
@@ -91,7 +121,11 @@
     if (!open) return null;
 
     var curModules = Array.isArray(modulesBySys[activeSys]) ? modulesBySys[activeSys] : [];
+    var curMilestones = Array.isArray(milestonesBySys[activeSys]) ? milestonesBySys[activeSys] : [];
     var totalModulesCount = flattenBySys(modulesBySys).length;
+    var totalMilestonesCount = SYSTEM_TABS.reduce(function (sum, s) {
+      return sum + (Array.isArray(milestonesBySys[s.id]) ? milestonesBySys[s.id].length : 0);
+    }, 0);
 
     function addModule(e) {
       if (e && e.preventDefault) e.preventDefault();
@@ -129,20 +163,28 @@
       if (e && e.preventDefault) e.preventDefault();
       var name = msName.trim();
       if (!name) return;
-      var exists = milestones.some(function (m) { return m.name === name; });
-      if (!exists) {
-        setMilestones(milestones.concat([{
+      setMilestonesBySys(function (prev) {
+        var list = Array.isArray(prev[activeSys]) ? prev[activeSys] : [];
+        if (list.some(function (m) { return m.name === name; })) return prev;
+        var next = Object.assign({}, prev);
+        next[activeSys] = list.concat([{
           name: name,
           quarter: msQuarter.trim(),
           targetDate: msDate.trim(),
           description: msDesc.trim()
-        }]));
-      }
+        }]);
+        return next;
+      });
       setMsName(''); setMsQuarter(''); setMsDate(''); setMsDesc('');
     }
 
     function removeMilestone(name) {
-      setMilestones(milestones.filter(function (m) { return m.name !== name; }));
+      setMilestonesBySys(function (prev) {
+        var list = Array.isArray(prev[activeSys]) ? prev[activeSys] : [];
+        var next = Object.assign({}, prev);
+        next[activeSys] = list.filter(function (m) { return m.name !== name; });
+        return next;
+      });
     }
 
     function handleSave() {
@@ -151,7 +193,8 @@
         modulesBySystem: modulesBySys,
         moduleDescriptions: modDescs,
         modules: flattenBySys(modulesBySys),
-        milestones: milestones
+        milestonesBySystem: milestonesBySys,
+        milestones: flattenMilestonesBySys(milestonesBySys)
       }))
         .finally(function () {
           setSaving(false);
@@ -171,7 +214,7 @@
         h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-6 py-4' },
           h('div', null,
             h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, '产品模块与里程碑字典'),
-            h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, '按归属系统隔离维护模块与能力说明，新建/编辑与 AI 自动匹配均严格以此为准')
+            h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, '按归属系统隔离维护模块与里程碑，新建/编辑与 AI 自动匹配均严格以此为准')
           ),
           h('button', {
             type: 'button',
@@ -180,8 +223,8 @@
           }, '×')
         ),
 
-        // Tabs
-        h('div', { className: 'flex items-center justify-between gap-2 border-b border-[#EEF2F8] bg-[#F8FAFD] px-6 py-2.5' },
+        // Tabs + System Switcher（产品模块 & 里程碑均按系统隔离切换）
+        h('div', { className: 'flex flex-wrap items-center justify-between gap-2 border-b border-[#EEF2F8] bg-[#F8FAFD] px-6 py-2.5' },
           h('div', { className: 'flex items-center gap-2' },
             h('button', {
               type: 'button',
@@ -194,12 +237,14 @@
               onClick: function () { setTab('milestones'); },
               className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition-all ' +
                 (tab === 'milestones' ? 'bg-[#0022AB] text-white shadow-[0_2px_8px_rgba(0,34,171,0.2)]' : 'text-[#64748B] hover:text-[#0F172A]')
-            }, '里程碑 (' + milestones.length + ')')
+            }, '里程碑 (' + totalMilestonesCount + ')')
           ),
-          tab === 'modules' && h('div', { className: 'inline-flex rounded-full border border-[#DCE4F2] bg-white p-0.5' },
+          h('div', { className: 'inline-flex rounded-full border border-[#DCE4F2] bg-white p-0.5' },
             SYSTEM_TABS.map(function (s) {
               var active = activeSys === s.id;
-              var cnt = Array.isArray(modulesBySys[s.id]) ? modulesBySys[s.id].length : 0;
+              var cnt = tab === 'modules'
+                ? (Array.isArray(modulesBySys[s.id]) ? modulesBySys[s.id].length : 0)
+                : (Array.isArray(milestonesBySys[s.id]) ? milestonesBySys[s.id].length : 0);
               return h('button', {
                 key: s.id,
                 type: 'button',
@@ -261,20 +306,20 @@
                     )
               )
             : h(React.Fragment, null,
-                h('form', { onSubmit: addMilestone, className: 'rounded-[12px] border border-[#E2E8F4] bg-[#F8FAFD] p-3.5 space-y-2.5' },
+                h('form', { onSubmit: addMilestone, className: 'rounded-[12px] border border-[#E2E8F4] bg-[#FAFBFD] p-3.5 space-y-2.5' },
                   h('div', { className: 'grid grid-cols-1 gap-2 sm:grid-cols-3' },
                     h('input', {
                       type: 'text',
                       value: msName,
                       onChange: function (e) { setMsName(e.target.value); },
-                      placeholder: '里程碑名称（如 中台 - M5...）',
+                      placeholder: '为「' + activeSys + '」新增里程碑名...',
                       className: 'h-[32px] sm:col-span-2 rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] outline-none'
                     }),
                     h('input', {
                       type: 'text',
                       value: msQuarter,
                       onChange: function (e) { setMsQuarter(e.target.value); },
-                      placeholder: '季度（如 2027-Q3）',
+                      placeholder: '季度（如 2027-Q1）',
                       className: 'h-[32px] rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] outline-none'
                     })
                   ),
@@ -301,25 +346,27 @@
                     }, '+ 新增里程碑')
                   )
                 ),
-                h('div', { className: 'space-y-2' },
-                  milestones.map(function (ms) {
-                    return h('div', { key: ms.name, className: 'flex items-start justify-between gap-3 rounded-[12px] border border-[#E7EDF6] bg-white px-3.5 py-2.5' },
-                      h('div', { className: 'min-w-0 flex-1' },
-                        h('div', { className: 'flex flex-wrap items-center gap-2' },
-                          h('span', { className: 'text-[12.5px] font-semibold text-[#0F172A]' }, ms.name),
-                          ms.quarter && h('span', { className: 'rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]' }, ms.quarter),
-                          ms.targetDate && h('span', { className: 'text-[11px] text-[#64748B] tabular-nums' }, ms.targetDate)
-                        ),
-                        ms.description && h('div', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, ms.description)
-                      ),
-                      h('button', {
-                        type: 'button',
-                        onClick: function () { removeMilestone(ms.name); },
-                        className: 'text-[11.5px] text-[#94A3B8] hover:text-[#DC2626]'
-                      }, '移除')
-                    );
-                  })
-                )
+                curMilestones.length === 0
+                  ? h('div', { className: 'py-10 text-center text-[12px] text-[#94A3B8]' }, '「' + activeSys + '」暂未配置里程碑')
+                  : h('div', { className: 'space-y-2' },
+                      curMilestones.map(function (ms) {
+                        return h('div', { key: ms.name, className: 'flex items-start justify-between gap-3 rounded-[12px] border border-[#E7EDF6] bg-white px-3.5 py-2.5' },
+                          h('div', { className: 'min-w-0 flex-1' },
+                            h('div', { className: 'flex flex-wrap items-center gap-2' },
+                              h('span', { className: 'text-[12.5px] font-semibold text-[#0F172A]' }, ms.name),
+                              ms.quarter && h('span', { className: 'rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]' }, ms.quarter),
+                              ms.targetDate && h('span', { className: 'text-[11px] text-[#64748B] tabular-nums' }, ms.targetDate)
+                            ),
+                            ms.description && h('div', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, ms.description)
+                          ),
+                          h('button', {
+                            type: 'button',
+                            onClick: function () { removeMilestone(ms.name); },
+                            className: 'text-[11.5px] text-[#94A3B8] hover:text-[#DC2626]'
+                          }, '移除')
+                        );
+                      })
+                    )
               )
         ),
 

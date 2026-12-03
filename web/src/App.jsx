@@ -269,18 +269,28 @@ function AppleWorkstation() {
     '开放集成与文件': 'OpenAPI、系统回调、业务事件、编排中心、数据转换、文件服务、文件生成、日志服务',
     '智能文档转换中心': 'AI 文档解析与数据提取、ZIP 压缩包提取、审核中心、工作空间与文档类型配置'
   };
-  var _useStateMetaDict = useState({
-    modulesBySystem: DEFAULT_MODULES_BY_SYSTEM,
-    moduleDescriptions: DEFAULT_MODULE_DESCRIPTIONS,
-    modules: DEFAULT_MODULES_BY_SYSTEM['智链平台'].concat(DEFAULT_MODULES_BY_SYSTEM['业务中台'], DEFAULT_MODULES_BY_SYSTEM['技术中台']),
-    milestones: [
+  var DEFAULT_MILESTONES_BY_SYSTEM = {
+    '智链平台': [
       { name: '中台 - M0 基建准入', targetDate: '2026-12-31', quarter: '2026-Q4', description: 'API Key、授权、MCP 协议、Higress 通道等基建能力' },
       { name: '中台 - M1 桌面插件 POC 跑通', targetDate: '2026-12-31', quarter: '2026-Q4', description: 'DSH 桌面端插件基础搭建与 POC 验证' },
       { name: '中台 - M2 桌面端正式上线', targetDate: '2027-01-31', quarter: '2027-Q1', description: '桌面端 Skill/专家自建、知识库管理、Tool 管理中心、通知与埋点' },
       { name: '中台 - M3 Web 端正式上线', targetDate: '2027-04-15', quarter: '2027-Q2', description: 'JusBuddy 网页端、沙箱隔离、Token 计量计费与额度校验' },
       { name: '中台 - M4 商业化结算闭环', targetDate: '2027-06-30', quarter: '2027-Q2', description: '客户账单、授信额度、价格配置与用量统计明细' },
       { name: '中台 - 常规迭代', targetDate: '', quarter: '', description: '日常功能优化与常规迭代事项' }
+    ],
+    '业务中台': [
+      { name: '中台 - 常规迭代', targetDate: '', quarter: '', description: '日常功能优化、运营推广与各业务方常规协作需求' }
+    ],
+    '技术中台': [
+      { name: '常规迭代', targetDate: '', quarter: '', description: '日常功能优化与技术中台迭代事项' }
     ]
+  };
+  var _useStateMetaDict = useState({
+    modulesBySystem: DEFAULT_MODULES_BY_SYSTEM,
+    moduleDescriptions: DEFAULT_MODULE_DESCRIPTIONS,
+    modules: DEFAULT_MODULES_BY_SYSTEM['智链平台'].concat(DEFAULT_MODULES_BY_SYSTEM['业务中台'], DEFAULT_MODULES_BY_SYSTEM['技术中台']),
+    milestonesBySystem: DEFAULT_MILESTONES_BY_SYSTEM,
+    milestones: DEFAULT_MILESTONES_BY_SYSTEM['智链平台']
   }),
     _useStateMetaDict2 = _slicedToArray(_useStateMetaDict, 2),
     metaDict = _useStateMetaDict2[0],
@@ -289,6 +299,11 @@ function AppleWorkstation() {
     var bySys = metaDict && metaDict.modulesBySystem;
     if (sys && bySys && Array.isArray(bySys[sys]) && bySys[sys].length) return bySys[sys];
     return metaDict && Array.isArray(metaDict.modules) ? metaDict.modules : [];
+  };
+  var getMilestonesForSystem = function getMilestonesForSystem(sys) {
+    var bySys = metaDict && metaDict.milestonesBySystem;
+    if (sys && bySys && Array.isArray(bySys[sys]) && bySys[sys].length) return bySys[sys];
+    return metaDict && Array.isArray(metaDict.milestones) ? metaDict.milestones : [];
   };
   useEffect(function () {
     var api = window.CoreStudioDesktopApi;
@@ -303,10 +318,14 @@ function AppleWorkstation() {
             var flatMods = (data.modulesBySystem && Array.isArray(data.modules))
               ? data.modules
               : Array.from(new Set([].concat(nextBySys['智链平台'] || [], nextBySys['业务中台'] || [], nextBySys['技术中台'] || [])));
+            var nextMsBySys = (data.milestonesBySystem && typeof data.milestonesBySystem === 'object')
+              ? data.milestonesBySystem
+              : prev.milestonesBySystem;
             return _objectSpread(_objectSpread({}, prev), data, {
               modulesBySystem: nextBySys,
               moduleDescriptions: nextDesc,
-              modules: flatMods
+              modules: flatMods,
+              milestonesBySystem: nextMsBySys
             });
           });
         }
@@ -322,7 +341,8 @@ function AppleWorkstation() {
           setMetaDict(function (prev) {
             return _objectSpread(_objectSpread({}, prev), saved, {
               modulesBySystem: (saved.modulesBySystem && typeof saved.modulesBySystem === 'object') ? saved.modulesBySystem : nextDict.modulesBySystem,
-              moduleDescriptions: _objectSpread(_objectSpread({}, prev.moduleDescriptions || {}), saved.moduleDescriptions || nextDict.moduleDescriptions || {})
+              moduleDescriptions: _objectSpread(_objectSpread({}, prev.moduleDescriptions || {}), saved.moduleDescriptions || nextDict.moduleDescriptions || {}),
+              milestonesBySystem: (saved.milestonesBySystem && typeof saved.milestonesBySystem === 'object') ? saved.milestonesBySystem : nextDict.milestonesBySystem
             });
           });
         }
@@ -355,6 +375,7 @@ function AppleWorkstation() {
     var api = window.CoreStudioDesktopApi;
     var targetSys = String(payload && payload.system || '').trim();
     var scopedModules = getModulesForSystem(targetSys);
+    var scopedMilestones = getMilestonesForSystem(targetSys);
     var reqBody = {
       system: targetSys,
       title: payload && payload.title || '',
@@ -362,7 +383,7 @@ function AppleWorkstation() {
       remark: payload && payload.remark || '',
       modules: scopedModules,
       moduleDescriptions: metaDict.moduleDescriptions || {},
-      milestones: metaDict.milestones || [],
+      milestones: scopedMilestones,
       examples: buildAiMatchExamples(excludeId, targetSys)
     };
     if (api && api.matchDemandMeta) return api.matchDemandMeta(reqBody);
@@ -5137,13 +5158,14 @@ function AppleWorkstation() {
           return m ? m[0].toUpperCase() : '';
         })).filter(Boolean)
       )).sort();
+      var itemSys = String((item && (item.tags || (item.demand_fields && item.demand_fields.system))) || '').trim();
       var milestoneSuggestions = Array.from(new Set(
-        (metaDict.milestones || []).map(function (m) { return typeof m === 'string' ? m : (m && m.name || ''); })
-          .concat((adminSpecialShells || []).map(function (sp) { return sp && sp.name ? String(sp.name).trim() : ''; }))
-          .concat((items || []).map(function (it) { return it && it.special ? String(it.special).trim() : ''; }))
+        getMilestonesForSystem(itemSys).map(function (m) { return typeof m === 'string' ? m : (m && m.name || ''); })
+          .concat((items || []).filter(function (it) {
+            return it && (!itemSys || String(it.tags || '').trim() === itemSys);
+          }).map(function (it) { return it && it.special ? String(it.special).trim() : ''; }))
           .filter(Boolean)
       ));
-      var itemSys = String((item && (item.tags || (item.demand_fields && item.demand_fields.system))) || '').trim();
       var moduleOptions = Array.from(new Set(
         getModulesForSystem(itemSys).filter(Boolean)
       ));

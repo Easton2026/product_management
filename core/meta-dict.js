@@ -50,14 +50,24 @@ const DEFAULT_MODULE_DESCRIPTIONS = {
 
 const DEFAULT_MODULES = flattenModulesBySystem(DEFAULT_MODULES_BY_SYSTEM);
 
-const DEFAULT_MILESTONES = [
-  { name: "中台 - M0 基建准入", targetDate: "2026-12-31", quarter: "2026-Q4", description: "API Key、授权、MCP 协议、Higress 通道等基建能力" },
-  { name: "中台 - M1 桌面插件 POC 跑通", targetDate: "2026-12-31", quarter: "2026-Q4", description: "DSH 桌面端插件基础搭建与 POC 验证" },
-  { name: "中台 - M2 桌面端正式上线", targetDate: "2027-01-31", quarter: "2027-Q1", description: "桌面端 Skill/专家自建、知识库管理、Tool 管理中心、通知与埋点" },
-  { name: "中台 - M3 Web 端正式上线", targetDate: "2027-04-15", quarter: "2027-Q2", description: "JusBuddy 网页端、沙箱隔离、Token 计量计费与额度校验" },
-  { name: "中台 - M4 商业化结算闭环", targetDate: "2027-06-30", quarter: "2027-Q2", description: "客户账单、授信额度、价格配置与用量统计明细" },
-  { name: "中台 - 常规迭代", targetDate: "", quarter: "", description: "日常功能优化与常规迭代事项" },
-];
+const DEFAULT_MILESTONES_BY_SYSTEM = {
+  "智链平台": [
+    { name: "中台 - M0 基建准入", targetDate: "2026-12-31", quarter: "2026-Q4", description: "API Key、授权、MCP 协议、Higress 通道等基建能力" },
+    { name: "中台 - M1 桌面插件 POC 跑通", targetDate: "2026-12-31", quarter: "2026-Q4", description: "DSH 桌面端插件基础搭建与 POC 验证" },
+    { name: "中台 - M2 桌面端正式上线", targetDate: "2027-01-31", quarter: "2027-Q1", description: "桌面端 Skill/专家自建、知识库管理、Tool 管理中心、通知与埋点" },
+    { name: "中台 - M3 Web 端正式上线", targetDate: "2027-04-15", quarter: "2027-Q2", description: "JusBuddy 网页端、沙箱隔离、Token 计量计费与额度校验" },
+    { name: "中台 - M4 商业化结算闭环", targetDate: "2027-06-30", quarter: "2027-Q2", description: "客户账单、授信额度、价格配置与用量统计明细" },
+    { name: "中台 - 常规迭代", targetDate: "", quarter: "", description: "日常功能优化与常规迭代事项" },
+  ],
+  "业务中台": [
+    { name: "中台 - 常规迭代", targetDate: "", quarter: "", description: "日常功能优化、运营推广与各业务方常规协作需求" },
+  ],
+  "技术中台": [
+    { name: "常规迭代", targetDate: "", quarter: "", description: "日常功能优化与技术中台迭代事项" },
+  ],
+};
+
+const DEFAULT_MILESTONES = flattenMilestonesBySystem(DEFAULT_MILESTONES_BY_SYSTEM);
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -150,6 +160,44 @@ function normalizeMilestones(list) {
   return out;
 }
 
+function flattenMilestonesBySystem(bySys) {
+  const seen = new Set();
+  const out = [];
+  SYSTEM_KEYS.forEach((sys) => {
+    normalizeMilestones(bySys?.[sys]).forEach((m) => {
+      if (!seen.has(m.name)) {
+        seen.add(m.name);
+        out.push(m);
+      }
+    });
+  });
+  Object.keys(bySys || {}).forEach((sys) => {
+    if (SYSTEM_KEYS.includes(sys)) return;
+    normalizeMilestones(bySys[sys]).forEach((m) => {
+      if (!seen.has(m.name)) {
+        seen.add(m.name);
+        out.push(m);
+      }
+    });
+  });
+  return out;
+}
+
+function normalizeMilestonesBySystem(rawBySys, legacyFlatMilestones) {
+  const hasExplicit = rawBySys && typeof rawBySys === "object" && !Array.isArray(rawBySys);
+  const out = {};
+  SYSTEM_KEYS.forEach((sys) => {
+    if (hasExplicit && Array.isArray(rawBySys[sys])) {
+      out[sys] = normalizeMilestones(rawBySys[sys]);
+    } else if (!hasExplicit && sys === "智链平台" && Array.isArray(legacyFlatMilestones) && legacyFlatMilestones.length) {
+      out[sys] = normalizeMilestones(legacyFlatMilestones);
+    } else {
+      out[sys] = (DEFAULT_MILESTONES_BY_SYSTEM[sys] || []).map((m) => ({ ...m }));
+    }
+  });
+  return out;
+}
+
 function createMetaDictStore(dataDir) {
   const configDir = path.join(dataDir, "config");
   const filePath = path.join(configDir, "meta-dict.json");
@@ -158,11 +206,13 @@ function createMetaDictStore(dataDir) {
   function load() {
     if (!fs.existsSync(filePath)) {
       const modulesBySystem = normalizeModulesBySystem(null, null);
+      const milestonesBySystem = normalizeMilestonesBySystem(null, null);
       return {
         modulesBySystem,
         moduleDescriptions: normalizeModuleDescriptions(null),
         modules: flattenModulesBySystem(modulesBySystem),
-        milestones: DEFAULT_MILESTONES.map((m) => ({ ...m })),
+        milestonesBySystem,
+        milestones: flattenMilestonesBySystem(milestonesBySystem),
         filePath,
       };
     }
@@ -170,20 +220,24 @@ function createMetaDictStore(dataDir) {
       const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
       const modulesBySystem = normalizeModulesBySystem(parsed.modulesBySystem, parsed.modules);
       const moduleDescriptions = normalizeModuleDescriptions(parsed.moduleDescriptions);
+      const milestonesBySystem = normalizeMilestonesBySystem(parsed.milestonesBySystem, parsed.milestones);
       return {
         modulesBySystem,
         moduleDescriptions,
         modules: flattenModulesBySystem(modulesBySystem),
-        milestones: normalizeMilestones(parsed.milestones && parsed.milestones.length ? parsed.milestones : DEFAULT_MILESTONES),
+        milestonesBySystem,
+        milestones: flattenMilestonesBySystem(milestonesBySystem),
         filePath,
       };
     } catch {
       const modulesBySystem = normalizeModulesBySystem(null, null);
+      const milestonesBySystem = normalizeMilestonesBySystem(null, null);
       return {
         modulesBySystem,
         moduleDescriptions: normalizeModuleDescriptions(null),
         modules: flattenModulesBySystem(modulesBySystem),
-        milestones: DEFAULT_MILESTONES.map((m) => ({ ...m })),
+        milestonesBySystem,
+        milestones: flattenMilestonesBySystem(milestonesBySystem),
         filePath,
       };
     }
@@ -200,6 +254,15 @@ function createMetaDictStore(dataDir) {
         "智链平台": normalizeModules(input.modules),
       };
     }
+    let milestonesBySystem = current.milestonesBySystem;
+    if (input.milestonesBySystem && typeof input.milestonesBySystem === "object") {
+      milestonesBySystem = normalizeMilestonesBySystem(input.milestonesBySystem, null);
+    } else if (input.milestones !== undefined) {
+      milestonesBySystem = {
+        ...current.milestonesBySystem,
+        "智链平台": normalizeMilestones(input.milestones),
+      };
+    }
     const moduleDescriptions = input.moduleDescriptions !== undefined
       ? normalizeModuleDescriptions(input.moduleDescriptions)
       : current.moduleDescriptions;
@@ -207,7 +270,8 @@ function createMetaDictStore(dataDir) {
       modulesBySystem,
       moduleDescriptions,
       modules: flattenModulesBySystem(modulesBySystem),
-      milestones: input.milestones !== undefined ? normalizeMilestones(input.milestones) : current.milestones,
+      milestonesBySystem,
+      milestones: flattenMilestonesBySystem(milestonesBySystem),
       updatedAt: new Date().toISOString(),
     };
     fs.writeFileSync(filePath, JSON.stringify(next, null, 2), "utf8");
@@ -222,6 +286,7 @@ module.exports = {
   DEFAULT_MODULES_BY_SYSTEM,
   DEFAULT_MODULE_DESCRIPTIONS,
   DEFAULT_MODULES,
+  DEFAULT_MILESTONES_BY_SYSTEM,
   DEFAULT_MILESTONES,
   createMetaDictStore,
 };

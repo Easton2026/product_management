@@ -168,14 +168,28 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, metaD
   } else if (modules.length) {
     modules.forEach((m, i) => moduleLines.push(`${i + 1}. ${m}`));
   }
+  const milestonesBySystem = metaDict?.milestonesBySystem && typeof metaDict.milestonesBySystem === "object" ? metaDict.milestonesBySystem : null;
+  const milestoneLines = [];
+  if (milestonesBySystem) {
+    ["智链平台", "业务中台", "技术中台"].forEach((sysName) => {
+      const list = Array.isArray(milestonesBySystem[sysName]) ? milestonesBySystem[sysName] : [];
+      if (!list.length) return;
+      milestoneLines.push(`- ${sysName} (${SYSTEM_SHORT_MAP[sysName] || sysName})：`);
+      list.forEach((m) => {
+        const obj = typeof m === "string" ? { name: m } : m;
+        if (!obj || !obj.name) return;
+        milestoneLines.push(`  · ${obj.name}${obj.quarter ? ` (${obj.quarter})` : ""}${obj.description ? ` — ${obj.description}` : ""}`);
+      });
+    });
+  } else if (milestones.length) {
+    milestones.forEach((m, i) => milestoneLines.push(`${i + 1}. ${m.name}${m.quarter ? ` (${m.quarter})` : ""}${m.description ? ` — ${m.description}` : ""}`));
+  }
   userParts.push(
     "【可选产品模块（按系统严格枚举，请按需求归属系统匹配对应模块）】",
     moduleLines.length ? moduleLines.join("\n") : "（暂无）",
     "",
-    "【可选里程碑（严格枚举）】",
-    milestones.length
-      ? milestones.map((m, i) => `${i + 1}. ${m.name}${m.quarter ? ` (${m.quarter})` : ""}${m.description ? ` — ${m.description}` : ""}`).join("\n")
-      : "（暂无）",
+    "【可选里程碑（按系统严格枚举，请按需求归属系统匹配对应里程碑）】",
+    milestoneLines.length ? milestoneLines.join("\n") : "（暂无）",
     "",
     `【当前需求清单（共 ${demandList.length} 条）】`,
     demandList.length

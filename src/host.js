@@ -166,11 +166,14 @@ export function createKorinDeskHandler(options = {}) {
     const sysModules = sysScope && dict.modulesBySystem && Array.isArray(dict.modulesBySystem[sysScope]) && dict.modulesBySystem[sysScope].length
       ? dict.modulesBySystem[sysScope]
       : dict.modules
+    const sysMilestones = sysScope && dict.milestonesBySystem && Array.isArray(dict.milestonesBySystem[sysScope]) && dict.milestonesBySystem[sysScope].length
+      ? dict.milestonesBySystem[sysScope]
+      : dict.milestones
     const modules = Array.isArray(body.modules) && body.modules.length ? body.modules : sysModules
     const moduleDescriptions = (body.moduleDescriptions && typeof body.moduleDescriptions === 'object')
       ? { ...dict.moduleDescriptions, ...body.moduleDescriptions }
       : dict.moduleDescriptions
-    const milestones = Array.isArray(body.milestones) && body.milestones.length ? body.milestones : dict.milestones
+    const milestones = Array.isArray(body.milestones) && body.milestones.length ? body.milestones : sysMilestones
     const input = {
       system: sysScope,
       title: String(body.title || '').trim(),
@@ -231,6 +234,7 @@ export function createKorinDeskHandler(options = {}) {
       modulesBySystem: body.metaDict?.modulesBySystem || dict.modulesBySystem,
       moduleDescriptions: body.metaDict?.moduleDescriptions || dict.moduleDescriptions,
       modules: Array.isArray(body.metaDict?.modules) && body.metaDict.modules.length ? body.metaDict.modules : dict.modules,
+      milestonesBySystem: body.metaDict?.milestonesBySystem || dict.milestonesBySystem,
       milestones: Array.isArray(body.metaDict?.milestones) && body.metaDict.milestones.length ? body.metaDict.milestones : dict.milestones,
     }
     const demands = Array.isArray(body.demands) ? body.demands : []
