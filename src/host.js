@@ -19,7 +19,7 @@ const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbac
 const { createRoadmapStore } = require('../core/roadmap-store.js')
 const { createWeeklyReviewStore, buildWeeklyReviewPrompts, buildLocalWeeklyFallback, cleanParagraph } = require('../core/weekly-review-store.js')
 const { createPzService } = require('../core/pz-service.js')
-const { createLocalTaskStore } = require('../core/local-task-store.js')
+const { createLocalTaskStore, createTaskProgressStore } = require('../core/local-task-store.js')
 
 const PLUGIN_SESSION_ID = `dsh-korin-desk-${randomUUID()}`
 
@@ -167,6 +167,7 @@ export function createKorinDeskHandler(options = {}) {
   const weeklyReviewStore = createWeeklyReviewStore(dataDir)
   const pzService = createPzService()
   const localTaskStore = createLocalTaskStore(dataDir)
+  const taskProgressStore = createTaskProgressStore(dataDir)
 
   async function matchMetaWithFallback(body = {}) {
     const dict = metaDictStore.load()
@@ -252,10 +253,18 @@ export function createKorinDeskHandler(options = {}) {
       pzService.listTasks({ status: 'all' }).catch(() => ({ data: [] })),
       pzService.listAssigned().catch(() => ({ data: [] })),
     ])
-    const localTasks = localTaskStore.list()
-    const pzTasks = Array.isArray(pzTasksRes?.data) ? pzTasksRes.data : []
+    const progressMap = taskProgressStore.listAll()
+    const attachProgress = (t) => {
+      const entries = Array.isArray(progressMap[String(t && t.id)]) ? progressMap[String(t && t.id)] : []
+      if (!entries.length) return t
+      const latest = entries[0]
+      const dt = latest.createdAt ? String(latest.createdAt).slice(5, 10) : ''
+      return { ...t, latestProgress: (dt ? `[${dt}] ` : '') + latest.text }
+    }
+    const localTasks = localTaskStore.list().map(attachProgress)
+    const pzTasks = (Array.isArray(pzTasksRes?.data) ? pzTasksRes.data : []).map(attachProgress)
     const tasks = [...localTasks, ...pzTasks]
-    const assignedTasks = Array.isArray(pzAssignedRes?.data) ? pzAssignedRes.data : []
+    const assignedTasks = (Array.isArray(pzAssignedRes?.data) ? pzAssignedRes.data : []).map(attachProgress)
     const prompts = buildCommandPrompts({
       instruction,
       currentPlan: body.currentPlan || null,
@@ -699,6 +708,15 @@ export function createKorinDeskHandler(options = {}) {
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/rm') {
           return sendJson(res, 200, localTaskStore.remove(await readJsonBody(req)))
+        }
+        if (req.method === 'GET' && subPath === '/api/task-progress') {
+          return sendJson(res, 200, { ok: true, progressMap: taskProgressStore.listAll() })
+        }
+        if (req.method === 'POST' && subPath === '/api/task-progress/add') {
+          return sendJson(res, 200, taskProgressStore.add(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/task-progress/rm') {
+          return sendJson(res, 200, taskProgressStore.remove(await readJsonBody(req)))
         }
         const roadmapViewMatch = req.method === 'GET' && subPath.match(/^\/api\/roadmaps\/([a-zA-Z0-9_-]+)\/view$/)
         if (roadmapViewMatch) {

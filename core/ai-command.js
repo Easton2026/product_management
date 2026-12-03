@@ -234,7 +234,7 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
           const doneSteps = steps.filter((s) => s && (s.done || s.completed)).length;
           const blocks = Array.isArray(t.blockedReasons) && t.blockedReasons.length ? t.blockedReasons.join("/") : "";
           const desc = String(t.description || "").replace(/\s+/g, " ").slice(0, 60);
-          return `[${t.id}] ${t.title} | 状态:${t.status || "todo"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}` : ""}${blocks ? ` | 阻塞:${blocks}` : ""}${Number(t.meetingStage) === 1 ? " | 待约会" : ""}${Number(t.materialsPending) === 1 ? " | 待收材料" : ""}${t.okrName ? ` | OKR:${t.okrName}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
+          return `[${t.id}] ${t.title} | 状态:${t.status || "todo"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}` : ""}${blocks ? ` | 阻塞:${blocks}` : ""}${Number(t.meetingStage) === 1 ? " | 待约会" : ""}${Number(t.materialsPending) === 1 ? " | 待收材料" : ""}${t.okrName ? ` | OKR:${t.okrName}` : ""}${t.latestProgress ? ` | 最新进度:${t.latestProgress}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
         }).join("\n")
       : "（暂无个人任务）",
     "",
@@ -245,7 +245,7 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
           const doneSteps = steps.filter((s) => s && (s.done || s.completed)).length;
           const totalHrs = steps.reduce((sum, s) => sum + (Number(s && s.estimatedHours) || 0), 0);
           const desc = String(t.description || "").replace(/\s+/g, " ").slice(0, 80);
-          return `[${t.id}] ${t.title} | 指派人:${t.leaderName || "主管"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 评分:${t.priorityScore ?? "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}${totalHrs ? `(${totalHrs}h)` : ""}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
+          return `[${t.id}] ${t.title} | 指派人:${t.leaderName || "主管"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 评分:${t.priorityScore ?? "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}${totalHrs ? `(${totalHrs}h)` : ""}` : ""}${t.latestProgress ? ` | 最新进度:${t.latestProgress}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
         }).join("\n")
       : "（暂无主管指派任务）"
   );

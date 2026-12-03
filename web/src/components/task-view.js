@@ -52,8 +52,80 @@
     };
   }
 
+  function LocalProgressSection(props) {
+    var taskId = props.taskId;
+    var entries = Array.isArray(props.entries) ? props.entries : [];
+    var onAdd = props.onAdd;
+    var onRemove = props.onRemove;
+
+    var _draft = useState('');
+    var draft = _draft[0], setDraft = _draft[1];
+    var _submitting = useState(false);
+    var submitting = _submitting[0], setSubmitting = _submitting[1];
+
+    var submit = function (e) {
+      e.preventDefault();
+      var text = draft.trim();
+      if (!text || submitting || !onAdd) return;
+      setSubmitting(true);
+      Promise.resolve(onAdd(taskId, text)).then(function () {
+        setDraft('');
+        setSubmitting(false);
+      }).catch(function () {
+        setSubmitting(false);
+      });
+    };
+
+    return h('div', { className: 'space-y-2 border-t border-[#F1F5F9] pt-3.5' },
+      h('div', { className: 'flex items-center justify-between' },
+        h('span', { className: 'text-[11.5px] font-semibold text-[#0F172A]' }, '最新进度（本地）' + (entries.length ? (' · ' + entries.length) : '')),
+        h('span', { className: 'text-[10.5px] text-[#94A3B8]' }, '仅存本地，同步至周报')
+      ),
+      h('form', { onSubmit: submit, className: 'flex items-center gap-1.5' },
+        h('input', {
+          type: 'text',
+          value: draft,
+          disabled: submitting,
+          onChange: function (e) { setDraft(e.target.value); },
+          placeholder: '补充最新进度，回车保存...',
+          className: 'h-8 flex-1 rounded-[9px] border border-[#DCE4F2] bg-white px-2.5 text-[12px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:outline-none'
+        }),
+        h('button', {
+          type: 'submit',
+          disabled: submitting || !draft.trim(),
+          className: 'h-8 rounded-[9px] bg-[#0022AB] px-3 text-[11.5px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40'
+        }, '记录')
+      ),
+      entries.length > 0 && h('div', { className: 'space-y-1.5 max-h-[180px] overflow-y-auto pt-0.5' },
+        entries.map(function (entry, idx) {
+          var dt = formatDateTime(entry.createdAt);
+          return h('div', {
+            key: entry.id || idx,
+            className: 'group flex items-start justify-between gap-2 rounded-[10px] border px-3 py-2 ' + (
+              idx === 0 ? 'border-[#C7D7FE] bg-[#EEF3FE]/55' : 'border-[#F1F5F9] bg-[#FAFBFD]'
+            )
+          },
+            h('div', { className: 'min-w-0 flex-1' },
+              h('div', { className: 'text-[12.5px] leading-relaxed text-[#1E293B] whitespace-pre-wrap break-words' }, entry.text),
+              dt && h('div', { className: 'mt-0.5 text-[10.5px] text-[#94A3B8]' }, dt)
+            ),
+            onRemove && h('button', {
+              type: 'button',
+              title: '删除此条进度',
+              onClick: function () { onRemove(taskId, entry.id); },
+              className: 'opacity-0 group-hover:opacity-100 shrink-0 px-1 text-[12px] text-[#94A3B8] hover:text-[#DC2626] transition'
+            }, '×')
+          );
+        })
+      )
+    );
+  }
+
   function TaskInspector(props) {
     var task = props.task;
+    var progressEntries = props.progressEntries || [];
+    var onAddProgress = props.onAddProgress;
+    var onRemoveProgress = props.onRemoveProgress;
     var onClose = props.onClose;
     var onToggleDone = props.onToggleDone;
     var onMoveQuadrant = props.onMoveQuadrant;
@@ -311,6 +383,14 @@
         )
       ),
 
+      // Local progress timeline
+      h(LocalProgressSection, {
+        taskId: task.id,
+        entries: progressEntries,
+        onAdd: onAddProgress,
+        onRemove: onRemoveProgress
+      }),
+
       // OKR tag & Delete footer
       h('div', { className: 'flex items-center justify-between border-t border-[#F1F5F9] pt-3' },
         task.okrName
@@ -348,6 +428,9 @@
 
   function AssignedTaskInspector(props) {
     var task = props.task;
+    var progressEntries = props.progressEntries || [];
+    var onAddProgress = props.onAddProgress;
+    var onRemoveProgress = props.onRemoveProgress;
     var onClose = props.onClose;
     var qInfo = QUADRANT_MAP[task.quadrant] || QUADRANTS[3];
     var steps = (Array.isArray(task.steps) ? task.steps.slice() : []).sort(function (a, b) {
@@ -441,8 +524,16 @@
             )
       ),
 
+      // Local progress timeline (editable even for read-only assigned tasks!)
+      h(LocalProgressSection, {
+        taskId: task.id,
+        entries: progressEntries,
+        onAdd: onAddProgress,
+        onRemove: onRemoveProgress
+      }),
+
       h('div', { className: 'border-t border-[#F1F5F9] pt-2.5 text-[11px] text-[#94A3B8]' },
-        '由主管（' + (task.leaderName || '团队主管') + '）在 planZeal 中维护，当前为只读视图'
+        '任务主体由主管（' + (task.leaderName || '团队主管') + '）在 planZeal 中维护；上方「最新进度」保存在本地'
       )
     );
   }
@@ -455,6 +546,9 @@
 
     var _assigned = useState([]);
     var assigned = _assigned[0], setAssigned = _assigned[1];
+
+    var _progressMap = useState({});
+    var progressMap = _progressMap[0], setProgressMap = _progressMap[1];
 
     var _loading = useState(true);
     var loading = _loading[0], setLoading = _loading[1];
@@ -501,7 +595,8 @@
       Promise.all([
         api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
         api.pzListTasks ? api.pzListTasks('all').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
-        api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] })
+        api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
+        api.taskProgressList ? api.taskProgressList().catch(function () { return { progressMap: {} }; }) : Promise.resolve({ progressMap: {} })
       ]).then(function (results) {
         var localList = (results[0] && Array.isArray(results[0].data)) ? results[0].data.map(function (t) {
           return Object.assign({}, t, { __source: 'local' });
@@ -512,8 +607,10 @@
         var assignedList = (results[2] && Array.isArray(results[2].data)) ? results[2].data.map(function (t) {
           return Object.assign({}, t, { __assigned: true, __source: 'assigned' });
         }) : [];
+        var pMap = (results[3] && results[3].progressMap && typeof results[3].progressMap === 'object') ? results[3].progressMap : {};
         setTasks(localList.concat(pzList));
         setAssigned(assignedList);
+        setProgressMap(pMap);
         setLoading(false);
       }).catch(function (err) {
         setLoading(false);
@@ -641,6 +738,28 @@
       }).catch(function (err) { showToast((err && err.message) || '删除失败'); });
     };
 
+    var handleAddProgress = function (taskId, text) {
+      if (!api || !api.taskProgressAdd) {
+        showToast('请先重启 DSH（Cmd + Q）以启用本地进度接口');
+        return Promise.resolve();
+      }
+      return api.taskProgressAdd(taskId, text).then(function (res) {
+        if (res && res.progressMap) setProgressMap(res.progressMap);
+        showToast('已记录最新进度');
+      }).catch(function (err) {
+        showToast((err && err.message) || '记录进度失败');
+      });
+    };
+
+    var handleRemoveProgress = function (taskId, entryId) {
+      if (!api || !api.taskProgressRemove) return;
+      api.taskProgressRemove(taskId, entryId).then(function (res) {
+        if (res && res.progressMap) setProgressMap(res.progressMap);
+      }).catch(function (err) {
+        showToast((err && err.message) || '删除进度失败');
+      });
+    };
+
     var renderTaskRow = function (t) {
       var isAssigned = Boolean(t.__assigned);
       var isDone = !isAssigned && t.status === 'done';
@@ -651,6 +770,8 @@
       var doneSteps = steps.filter(function (s) { return s.done || s.completed; }).length;
       var totalHours = steps.reduce(function (sum, s) { return sum + (Number(s.estimatedHours) || 0); }, 0);
       var qInfo = QUADRANT_MAP[t.quadrant] || QUADRANTS[3];
+      var progEntries = Array.isArray(progressMap[t.id]) ? progressMap[t.id] : [];
+      var latestProg = progEntries[0] || null;
 
       return h('div', {
         key: t.id,
@@ -683,9 +804,17 @@
             className: 'h-1.5 w-1.5 rounded-full shrink-0 opacity-75',
             title: qInfo.label
           }),
-          h('span', {
-            className: 'truncate text-[14px] font-medium ' + (isDone ? 'line-through text-[#94A3B8]' : 'text-[#0F172A] group-hover:text-[#0022AB]')
-          }, t.title)
+          h('div', { className: 'min-w-0 flex-1' },
+            h('div', {
+              className: 'truncate text-[14px] font-medium ' + (isDone ? 'line-through text-[#94A3B8]' : 'text-[#0F172A] group-hover:text-[#0022AB]')
+            }, t.title),
+            latestProg && h('div', { className: 'mt-0.5 truncate text-[12px] text-[#64748B]' },
+              h('span', { className: 'mr-1.5 text-[11px] font-medium text-[#0022AB]' },
+                '进度 ' + (latestProg.createdAt ? String(latestProg.createdAt).slice(5, 10) : '')
+              ),
+              latestProg.text
+            )
+          )
         ),
         h('div', { className: 'flex items-center gap-2 shrink-0 text-[11.5px]' },
           isAssigned && h('span', {
@@ -903,10 +1032,16 @@
               selectedTask && (selectedTask.__assigned
                 ? h(AssignedTaskInspector, {
                     task: selectedTask,
+                    progressEntries: progressMap[selectedTask.id] || [],
+                    onAddProgress: handleAddProgress,
+                    onRemoveProgress: handleRemoveProgress,
                     onClose: function () { setSelectedId(''); }
                   })
                 : h(TaskInspector, {
                     task: selectedTask,
+                    progressEntries: progressMap[selectedTask.id] || [],
+                    onAddProgress: handleAddProgress,
+                    onRemoveProgress: handleRemoveProgress,
                     onClose: function () { setSelectedId(''); },
                     onToggleDone: handleToggleDone,
                     onMoveQuadrant: handleMoveQuadrant,

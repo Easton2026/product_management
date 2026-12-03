@@ -305,6 +305,7 @@
           doneStepsCount: doneSteps,
           status: st,
           relation: t.__assigned ? ('主管指派·' + (t.leaderName || '')) : (t.okrName || (Array.isArray(t.stakeholders) && t.stakeholders.length ? t.stakeholders.join('、') : '')),
+          latestProgress: String(t.latestProgress || '').trim(),
           summary: cleanHtmlText(t.description || '')
         });
       });
@@ -706,7 +707,8 @@
                             className: 'shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold leading-none'
                           }, dl.text)
                         ),
-                        h('div', { className: 'text-[13.5px] font-semibold leading-snug text-[#0F172A] group-hover:text-[#0022AB] transition' }, parsed.body)
+                        h('div', { className: 'text-[13.5px] font-semibold leading-snug text-[#0F172A] group-hover:text-[#0022AB] transition' }, parsed.body),
+                        item.latestProgress && h('div', { className: 'text-[12px] leading-relaxed text-[#475569] line-clamp-2' }, item.latestProgress)
                       ),
                       h('div', { className: 'flex items-center justify-between gap-2 pt-1 text-[11px] text-[#94A3B8]' },
                         h('span', { className: 'inline-flex items-center gap-1.5' },
@@ -906,12 +908,21 @@
         Promise.all([
           api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
           api.pzListTasks ? api.pzListTasks('todo').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
-          api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] })
+          api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
+          api.taskProgressList ? api.taskProgressList().catch(function () { return { progressMap: {} }; }) : Promise.resolve({ progressMap: {} })
         ]).then(function (results) {
-          var localOwn = (results[0] && Array.isArray(results[0].data)) ? results[0].data.filter(function (t) { return t && t.status !== 'done'; }) : [];
-          var pzOwn = (results[1] && Array.isArray(results[1].data)) ? results[1].data : [];
+          var pMap = (results[3] && results[3].progressMap && typeof results[3].progressMap === 'object') ? results[3].progressMap : {};
+          var withProg = function (t) {
+            var entries = Array.isArray(pMap[t.id]) ? pMap[t.id] : [];
+            if (!entries.length) return t;
+            var latest = entries[0];
+            var dt = latest.createdAt ? String(latest.createdAt).slice(5, 10) : '';
+            return Object.assign({}, t, { latestProgress: (dt ? ('[' + dt + '] ') : '') + latest.text });
+          };
+          var localOwn = (results[0] && Array.isArray(results[0].data)) ? results[0].data.filter(function (t) { return t && t.status !== 'done'; }).map(withProg) : [];
+          var pzOwn = (results[1] && Array.isArray(results[1].data)) ? results[1].data.map(withProg) : [];
           var assigned = (results[2] && Array.isArray(results[2].data)) ? results[2].data.map(function (t) {
-            return Object.assign({}, t, { __assigned: true });
+            return withProg(Object.assign({}, t, { __assigned: true }));
           }) : [];
           setPzTasks(localOwn.concat(pzOwn, assigned));
         }).catch(function () {});

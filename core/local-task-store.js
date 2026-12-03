@@ -226,6 +226,68 @@ function createLocalTaskStore(dataDir) {
   }
 }
 
+function createTaskProgressStore(dataDir) {
+  const filePath = path.join(dataDir, 'task-progress.json')
+
+  function readMap() {
+    ensureDir(dataDir)
+    if (!fs.existsSync(filePath)) return {}
+    try {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+
+  function writeMap(map) {
+    ensureDir(dataDir)
+    fs.writeFileSync(filePath, JSON.stringify(map, null, 2), 'utf8')
+    return map
+  }
+
+  function listAll() {
+    return readMap()
+  }
+
+  function add(payload = {}) {
+    const taskId = String(payload.taskId || '').trim()
+    const text = String(payload.text || '').trim()
+    if (!taskId) throw Object.assign(new Error('缺少任务 ID'), { status: 400 })
+    if (!text) throw Object.assign(new Error('请输入进度内容'), { status: 400 })
+    const map = readMap()
+    const list = Array.isArray(map[taskId]) ? map[taskId] : []
+    const entry = {
+      id: 'pg_' + Date.now().toString(36) + '_' + crypto.randomBytes(2).toString('hex'),
+      text,
+      createdAt: new Date().toISOString(),
+    }
+    map[taskId] = [entry, ...list].slice(0, 50)
+    writeMap(map)
+    return { ok: true, entry, progressMap: map }
+  }
+
+  function remove(payload = {}) {
+    const taskId = String(payload.taskId || '').trim()
+    const entryId = String(payload.entryId || '').trim()
+    if (!taskId || !entryId) throw Object.assign(new Error('缺少任务 ID 或进度 ID'), { status: 400 })
+    const map = readMap()
+    const list = Array.isArray(map[taskId]) ? map[taskId] : []
+    map[taskId] = list.filter(e => String(e.id) !== entryId)
+    if (!map[taskId].length) delete map[taskId]
+    writeMap(map)
+    return { ok: true, progressMap: map }
+  }
+
+  return {
+    filePath,
+    listAll,
+    add,
+    remove,
+  }
+}
+
 module.exports = {
   createLocalTaskStore,
+  createTaskProgressStore,
 }

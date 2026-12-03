@@ -90,6 +90,9 @@
     localTaskMeeting: function (id, stage) { return post('/local-tasks/meeting', { id: id, stage: stage }); },
     localTaskMaterials: function (id, state) { return post('/local-tasks/materials', { id: id, state: state }); },
     localTaskStep: function (payload) { return post('/local-tasks/step', payload || {}); },
-    localTaskRemove: function (id) { return post('/local-tasks/rm', { id: id }); }
+    localTaskRemove: function (id) { return post('/local-tasks/rm', { id: id }); },
+    taskProgressList: function () { return request('/task-progress'); },
+    taskProgressAdd: function (taskId, text) { return post('/task-progress/add', { taskId: taskId, text: text }); },
+    taskProgressRemove: function (taskId, entryId) { return post('/task-progress/rm', { taskId: taskId, entryId: entryId }); }
   };
 })();
