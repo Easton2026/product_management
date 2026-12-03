@@ -985,6 +985,8 @@ body.luckin-theme textarea:focus {
   box-shadow: 0 0 0 3px rgba(0, 34, 171, 0.12) !important;
 }
 
+body.luckin-theme input.lk-clean-textarea,
+body.luckin-theme input.lk-clean-textarea:focus,
 body.luckin-theme textarea.lk-clean-textarea,
 body.luckin-theme textarea.lk-clean-textarea:focus {
   border: 0 !important;
