@@ -465,7 +465,7 @@
         }, task.description)
       ),
 
-      // Full metadata grid
+      // Metadata grid (Quadrant, Deadline, Assigned At)
       h('div', { className: 'grid grid-cols-2 gap-2.5 text-[12px]' },
         h('div', { className: 'rounded-[11px] border border-[#F1F5F9] bg-[#F8FAFC] px-3 py-2' },
           h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, '优先级象限'),
@@ -480,25 +480,16 @@
             task.deadline ? String(task.deadline).slice(0, 10) : '未设置'
           )
         ),
-        h('div', { className: 'rounded-[11px] border border-[#F1F5F9] bg-[#F8FAFC] px-3 py-2' },
-          h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, '评分 / 紧急 / 重要'),
-          h('div', { className: 'mt-1 font-semibold text-[#0F172A]' },
-            (task.priorityScore != null ? task.priorityScore + '分' : '-') +
-            ' · 紧' + (task.urgency != null ? task.urgency : '-') +
-            ' · 重' + (task.importance != null ? task.importance : '-')
-          )
-        ),
-        h('div', { className: 'rounded-[11px] border border-[#F1F5F9] bg-[#F8FAFC] px-3 py-2' },
-          h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, '指派时间'),
-          h('div', { className: 'mt-1 font-medium text-[#334155]' }, formatDateTime(task.assignedAt) || '-')
+        h('div', { className: 'col-span-2 rounded-[11px] border border-[#F1F5F9] bg-[#F8FAFC] px-3 py-2 flex items-center justify-between' },
+          h('span', { className: 'text-[10.5px] text-[#94A3B8]' }, '指派时间'),
+          h('span', { className: 'font-medium text-[#334155]' }, formatDateTime(task.assignedAt) || '-')
         )
       ),
 
-      // Full Steps list with estimated hours
+      // Steps list
       h('div', { className: 'space-y-2' },
         h('div', { className: 'flex items-center justify-between text-[11.5px] font-semibold text-[#64748B]' },
-          h('span', null, '执行步骤 (' + doneSteps + '/' + steps.length + ')'),
-          totalHours > 0 && h('span', { className: 'font-medium text-[#94A3B8]' }, '预计共 ' + totalHours + 'h')
+          h('span', null, '执行步骤 (' + doneSteps + '/' + steps.length + ')')
         ),
         steps.length === 0
           ? h('div', { className: 'text-[12px] text-[#94A3B8]' }, '暂无拆分步骤')
@@ -507,17 +498,14 @@
                 var stepDone = Boolean(st.done || st.completed);
                 return h('div', {
                   key: st.id || idx,
-                  className: 'flex items-start justify-between gap-2 rounded-[10px] border border-[#F1F5F9] bg-[#FAFBFD] px-3 py-2'
+                  className: 'flex items-start gap-2 rounded-[10px] border border-[#F1F5F9] bg-[#FAFBFD] px-3 py-2'
                 },
-                  h('div', { className: 'flex items-start gap-2 min-w-0 flex-1' },
-                    h('span', {
-                      className: 'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ' + (
-                        stepDone ? 'bg-[#059669] text-white' : 'border border-[#CBD5E1] bg-white text-[#94A3B8]'
-                      )
-                    }, stepDone ? '✓' : String(idx + 1)),
-                    h('span', { className: 'text-[12.5px] leading-relaxed ' + (stepDone ? 'line-through text-[#94A3B8]' : 'text-[#334155]') }, st.title || st.text || '')
-                  ),
-                  st.estimatedHours != null && h('span', { className: 'shrink-0 rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]' }, st.estimatedHours + 'h')
+                  h('span', {
+                    className: 'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ' + (
+                      stepDone ? 'bg-[#059669] text-white' : 'border border-[#CBD5E1] bg-white text-[#94A3B8]'
+                    )
+                  }, stepDone ? '✓' : String(idx + 1)),
+                  h('span', { className: 'text-[12.5px] leading-relaxed ' + (stepDone ? 'line-through text-[#94A3B8]' : 'text-[#334155]') }, st.title || st.text || '')
                 );
               })
             )
@@ -828,9 +816,8 @@
             }, b);
           }),
           steps.length > 0 && h('span', { className: 'rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10.5px] font-medium text-[#475569]' },
-            doneSteps + '/' + steps.length + (totalHours > 0 ? (' · ' + totalHours + 'h') : '')
+            doneSteps + '/' + steps.length
           ),
-          t.priorityScore > 0 && isAssigned && h('span', { className: 'hidden sm:inline-block rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]' }, t.priorityScore + '分'),
           t.okrName && h('span', { className: 'hidden sm:inline-block max-w-[140px] truncate rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-medium text-[#0022AB]' }, t.okrName),
           Array.isArray(t.stakeholders) && t.stakeholders.length > 0 && h('span', { className: 'hidden md:inline-block text-[#64748B]' }, t.stakeholders.join('、')),
           dl && h('span', {
