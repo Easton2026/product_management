@@ -56,7 +56,7 @@
     var onPromoteToSpec = props.onPromoteToSpec || function () {};
     var onOpenTasks = props.onOpenTasks || function () {};
 
-    var api = window.dshApi;
+    var api = window.CoreStudioDesktopApi || window.dshApi;
     var todayStr = getTodayStr();
 
     // Quick capture states

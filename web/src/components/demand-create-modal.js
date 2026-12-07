@@ -166,9 +166,9 @@
 
     var milestoneList = useMemo(function () {
       var bySys = metaDict && metaDict.milestonesBySystem;
-      var rawList = (bySys && Array.isArray(bySys[system]) && bySys[system].length)
+      var rawList = (bySys && Object.prototype.hasOwnProperty.call(bySys, system) && Array.isArray(bySys[system]))
         ? bySys[system]
-        : (metaDict && Array.isArray(metaDict.milestones) ? metaDict.milestones : []);
+        : (bySys && Array.isArray(bySys[system]) ? bySys[system] : []);
       return rawList.map(function (m) {
         if (typeof m === 'string') return { name: m, quarter: '' };
         return { name: String(m && m.name || '').trim(), quarter: String(m && m.quarter || '').trim() };
@@ -188,12 +188,18 @@
       return (versionRecords || []).map(function (v) {
         if (!v) return null;
         var f = v.fields || {};
-        var vNo = extractPureVersion(v.version_no || f.version_no || '');
+        var vSys = String(v.system || f.system || '智链平台').trim();
+        if (system && vSys !== system) return null;
+        var rawVer = String(v.version_no || f.version_no || '').trim();
+        var vNo = rawVer.indexOf(vSys) === 0
+          ? rawVer.slice(vSys.length).replace(/^[\s\-—–·:：]+/, '').trim()
+          : rawVer;
+        if (!vNo) vNo = extractPureVersion(rawVer);
         if (!vNo) return null;
         return {
           id: String(v.id || vNo),
           versionNo: vNo,
-          system: String(v.system || '智链平台'),
+          system: vSys,
           status: String(v.status || f.status || '规划中'),
           acceptanceDate: String(f.acceptance_date || f.dev_test_time || '').slice(0, 10),
           launchDate: String(f.planned_launch_time || v.planned_launch_time || f.actual_launch_time || '').slice(0, 10)
@@ -201,7 +207,15 @@
       }).filter(Boolean).sort(function (a, b) {
         return String(b.launchDate || '0000').localeCompare(String(a.launchDate || '0000')) || a.versionNo.localeCompare(b.versionNo);
       });
-    }, [versionRecords]);
+    }, [versionRecords, system]);
+
+    useEffect(function () {
+      if (!versionId) return;
+      var valid = versionOptions.some(function (v) { return v.id === versionId; });
+      if (!valid) {
+        setVersionId('');
+      }
+    }, [system, versionOptions]);
 
     function toggleModule(mod) {
       setSelectedModules(function (prev) {

@@ -167,7 +167,7 @@
     var onDeleteVersion = props.onDeleteVersion || function () {};
     var onOpenTasks = props.onOpenTasks || function () {};
 
-    var api = window.dshApi;
+    var api = window.CoreStudioDesktopApi || window.dshApi;
     var now = useMemo(function () { return new Date(); }, []);
     var todayStr = useMemo(function () { return formatDateKey(now); }, [now]);
     var isFriday = now.getDay() === 5;

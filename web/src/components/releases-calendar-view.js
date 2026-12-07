@@ -58,12 +58,33 @@
     return s;
   }
 
+  function normalizeVersionBody(raw, sys) {
+    var s = String(raw || '').trim();
+    if (!s || s === '—' || s === '-') return '';
+    var sysList = ['智链平台', '业务中台', '技术中台'];
+    var curSys = String(sys || '').trim();
+    if (curSys && sysList.indexOf(curSys) < 0) sysList.unshift(curSys);
+    for (var i = 0; i < sysList.length; i++) {
+      var prefix = sysList[i];
+      if (prefix && s.indexOf(prefix) === 0) {
+        s = s.slice(prefix.length).replace(/^[\s\-—–·:：]+/, '').trim();
+        break;
+      }
+    }
+    if (!s) return '';
+    if (/^\d+(?:\.\d+){1,3}$/.test(s)) return 'V' + s;
+    s = s.replace(/\bv\s*(\d+(?:\.\d+){1,3})\b/gi, function (_, num) {
+      return 'V' + num;
+    });
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
   function formatVersionDisplayName(sys, verNo) {
-    var pure = extractPureVersion(verNo);
-    if (!pure) return '';
+    var body = normalizeVersionBody(verNo, sys);
+    if (!body) return '';
     var sysName = String(sys || '智链平台').trim();
-    if (sysName && pure.indexOf(sysName) === 0) return pure;
-    return sysName ? (sysName + ' ' + pure) : pure;
+    if (sysName && body.indexOf(sysName) === 0) return body;
+    return sysName ? (sysName + ' ' + body) : body;
   }
 
   function cleanDemandTitle(title) {
@@ -268,19 +289,24 @@
       var map = {};
 
       // 先载入手工创建的版本记录
+      var claimedDemandIds = {};
       (versionRecords || []).forEach(function (v) {
         if (!v) return;
         var f = v.fields || {};
-        var verNo = extractPureVersion(v.version_no || f.version_no || '');
-        if (!verNo) return;
         var sys = String(v.system || '智链平台').trim();
+        var rawVer = v.version_no || f.version_no || '';
+        var verNo = normalizeVersionBody(rawVer, sys);
+        if (!verNo) return;
+        var pureCode = extractPureVersion(rawVer);
         var explicitIds = Array.isArray(v.linked_demand_ids) ? v.linked_demand_ids.map(String) : [];
         var linked = demandItems.filter(function (it) {
           if (explicitIds.indexOf(String(it.id)) >= 0) return true;
           var df = it.demand_fields || {};
-          var vText = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ');
-          return vText.toUpperCase().indexOf(verNo.toUpperCase()) >= 0;
+          var vText = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ').toUpperCase();
+          if (vText.indexOf(verNo.toUpperCase()) >= 0) return true;
+          return Boolean(pureCode && verNo === pureCode && vText.indexOf(pureCode.toUpperCase()) >= 0);
         }).map(toDemandSummaryObj);
+        linked.forEach(function (d) { claimedDemandIds[String(d.id)] = true; });
 
         var launchDate = extractIsoDate(f.actual_launch_time || v.actual_launch_time || f.planned_launch_time || v.planned_launch_time || f.target_date || v.target_date);
         if (!launchDate) {
@@ -309,17 +335,22 @@
         };
       });
 
-      // 再聚合仅在需求表里出现版本号的虚拟版本
+      // 再聚合仅在需求表里出现版本号的虚拟版本（跳过已被正式版本认领的需求，避免出现重复 Date TBD 幽灵版本）
       var virtualBuckets = {};
       demandItems.forEach(function (it) {
+        if (claimedDemandIds[String(it.id)]) return;
         var df = it.demand_fields || {};
-        var verNo = extractPureVersion(df.iteration_version || df.version_no || df.version || '');
-        if (!verNo) return;
         var sys = String(it.tags || '业务中台').trim();
-        // 如果已存在同版本号记录（哪怕系统不同先按同版本归并或按系统区分）
+        var rawDVer = df.iteration_version || df.version_no || df.version || '';
+        var verNo = normalizeVersionBody(rawDVer, sys) || extractPureVersion(rawDVer);
+        if (!verNo) return;
+        var pureDVer = extractPureVersion(rawDVer);
         var exactKey = sys + '::' + verNo;
         if (map[exactKey]) return;
-        var anySameVerKey = Object.keys(map).find(function (k) { return map[k].versionNo === verNo; });
+        var anySameVerKey = Object.keys(map).find(function (k) {
+          if (map[k].versionNo === verNo) return true;
+          return map[k].system === sys && pureDVer && extractPureVersion(map[k].versionNo) === pureDVer;
+        });
         if (anySameVerKey) return;
         if (!virtualBuckets[exactKey]) {
           virtualBuckets[exactKey] = { verNo: verNo, sys: sys, demands: [] };

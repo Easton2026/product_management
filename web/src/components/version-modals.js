@@ -51,12 +51,36 @@
     return s;
   }
 
+  function normalizeVersionBody(raw, sys) {
+    var s = String(raw || '').trim();
+    if (!s || s === '—' || s === '-') return '';
+    // 仅剥离最前面重复的所属系统前缀（保留用户输入的自定义英文/中文前缀，如 openai、文档中心等）
+    var sysList = ['智链平台', '业务中台', '技术中台'];
+    var curSys = String(sys || '').trim();
+    if (curSys && sysList.indexOf(curSys) < 0) sysList.unshift(curSys);
+    for (var i = 0; i < sysList.length; i++) {
+      var prefix = sysList[i];
+      if (prefix && s.indexOf(prefix) === 0) {
+        s = s.slice(prefix.length).replace(/^[\s\-—–·:：]+/, '').trim();
+        break;
+      }
+    }
+    if (!s) return '';
+    // 纯数字版本号（如 2.11.0）自动补 V
+    if (/^\d+(?:\.\d+){1,3}$/.test(s)) return 'V' + s;
+    // 将文本中的 v2.11.0 / v 2.11.0 规范为 V2.11.0，保留前后自定义文字
+    s = s.replace(/\bv\s*(\d+(?:\.\d+){1,3})\b/gi, function (_, num) {
+      return 'V' + num;
+    });
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
   function buildFullVersionName(sys, rawVer) {
-    var pure = extractPureVersion(rawVer);
-    if (!pure) return '';
+    var body = normalizeVersionBody(rawVer, sys);
+    if (!body) return '';
     var sysName = String(sys || '智链平台').trim();
-    if (sysName && pure.indexOf(sysName) === 0) return pure;
-    return sysName ? (sysName + ' ' + pure) : pure;
+    if (sysName && body.indexOf(sysName) === 0) return body;
+    return sysName ? (sysName + ' ' + body) : body;
   }
 
   function extractIdTimestamp(id) {
@@ -140,8 +164,9 @@
       if (editingVersion) {
         var r = editingVersion.record || editingVersion;
         var f = r.fields || {};
-        var vNo = extractPureVersion(editingVersion.versionNo || r.version_no || f.version_no || '');
-        setSystem(editingVersion.system || r.system || defaultSystem || '智链平台');
+        var editSys = editingVersion.system || r.system || defaultSystem || '智链平台';
+        var vNo = normalizeVersionBody(editingVersion.versionNo || r.version_no || f.version_no || '', editSys);
+        setSystem(editSys);
         setVersionNo(vNo);
         setStatus(normalizeStatus(editingVersion.status || r.status || f.status || '规划中'));
         setAcceptanceDate(editingVersion.acceptanceDate || extractIsoDate(f.acceptance_date || f.dev_test_time || f.acceptance_time));
@@ -313,17 +338,18 @@
     }
 
     function handleSubmit() {
-      var pureNo = extractPureVersion(versionNo);
-      if (!pureNo) {
+      var cleanBody = normalizeVersionBody(versionNo, system);
+      if (!cleanBody) {
         setError('Please enter a version number (e.g. V1.17.0)');
         return;
       }
-      var fullVersionName = buildFullVersionName(system, pureNo);
+      var fullVersionName = buildFullVersionName(system, cleanBody);
+      var prevRaw = editingVersion ? (editingVersion.versionNo || (record && record.version_no) || '') : '';
       onSave({
         existingRecordId: record && record.id ? String(record.id) : '',
-        previousVersionNo: editingVersion ? extractPureVersion(editingVersion.versionNo || (record && record.version_no) || '') : '',
+        previousVersionNo: prevRaw ? normalizeVersionBody(prevRaw, system) : '',
         versionNo: fullVersionName,
-        pureVersionNo: pureNo,
+        pureVersionNo: cleanBody,
         system: system,
         status: status,
         acceptanceDate: acceptanceDate,
@@ -653,7 +679,7 @@
     var error = _error[0], setError = _error[1];
 
     var sysName = version ? (version.system || '智链平台') : '智链平台';
-    var verNo = version ? (extractPureVersion(version.versionNo) || version.versionNo || '未命名版本') : '';
+    var verNo = version ? (normalizeVersionBody(version.versionNo, sysName) || version.versionNo || '未命名版本') : '';
     var releaseName = (sysName + verNo).replace(/\s+/g, '');
     var cn = formatCnReleaseDate(version && version.launchDate ? version.launchDate : '');
     var linkedDemands = (version && Array.isArray(version.linkedDemands)) ? version.linkedDemands : [];

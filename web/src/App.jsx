@@ -9822,7 +9822,7 @@ function AppleWorkstation() {
     type: "button",
     onClick: function onClick() { return saveAdminAffairDraft(true); },
     className: "text-[13px] font-normal text-[#86868B] hover:text-[#0071E3] transition-colors"
-  }, activeAdminAffairDraftId ? "更新草稿" : "暂存草稿")))), currentTab === 'archive' && renderDashboardHome(), ['weekly', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'meeting', 'library'].includes(currentTab) && /*#__PURE__*/React.createElement("div", {
+  }, activeAdminAffairDraftId ? "更新草稿" : "暂存草稿")))), currentTab === 'archive' && renderDashboardHome(), ['weekly', 'inbox', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'meeting', 'library'].includes(currentTab) && /*#__PURE__*/React.createElement("div", {
     className: "space-y-6"
   }, activeVersionPage ? renderVersionRecordDetail() : activeSpecialPage ? isAffairCatalogTab ? renderAdminSpecialDetail() :
     /*#__PURE__*/
