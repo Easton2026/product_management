@@ -52,12 +52,12 @@ const DEFAULT_MODULES = flattenModulesBySystem(DEFAULT_MODULES_BY_SYSTEM);
 
 const DEFAULT_MILESTONES_BY_SYSTEM = {
   "智链平台": [
-    { name: "中台 - M0 基建准入", targetDate: "2026-12-31", quarter: "2026-Q4", description: "API Key、授权、MCP 协议、Higress 通道等基建能力" },
-    { name: "中台 - M1 桌面插件 POC 跑通", targetDate: "2026-12-31", quarter: "2026-Q4", description: "DSH 桌面端插件基础搭建与 POC 验证" },
-    { name: "中台 - M2 桌面端正式上线", targetDate: "2027-01-31", quarter: "2027-Q1", description: "桌面端 Skill/专家自建、知识库管理、Tool 管理中心、通知与埋点" },
-    { name: "中台 - M3 Web 端正式上线", targetDate: "2027-04-15", quarter: "2027-Q2", description: "JusBuddy 网页端、沙箱隔离、Token 计量计费与额度校验" },
-    { name: "中台 - M4 商业化结算闭环", targetDate: "2027-06-30", quarter: "2027-Q2", description: "客户账单、授信额度、价格配置与用量统计明细" },
-    { name: "中台 - 常规迭代", targetDate: "", quarter: "", description: "日常功能优化与常规迭代事项" },
+    { name: "M0 基建准入", targetDate: "2026-12-31", quarter: "2026-Q4", description: "API Key、授权、MCP 协议、Higress 通道等基建能力" },
+    { name: "M1 桌面插件 POC 跑通", targetDate: "2026-12-31", quarter: "2026-Q4", description: "DSH 桌面端插件基础搭建与 POC 验证" },
+    { name: "M2 桌面端正式上线", targetDate: "2027-01-31", quarter: "2027-Q1", description: "桌面端 Skill/专家自建、知识库管理、Tool 管理中心、通知与埋点" },
+    { name: "M3 Web 端正式上线", targetDate: "2027-04-15", quarter: "2027-Q2", description: "JusBuddy 网页端、沙箱隔离、Token 计量计费与额度校验" },
+    { name: "M4 商业化结算闭环", targetDate: "2027-06-30", quarter: "2027-Q2", description: "客户账单、授信额度、价格配置与用量统计明细" },
+    { name: "常规迭代", targetDate: "", quarter: "", description: "日常功能优化与常规迭代事项" },
   ],
   "业务中台": [
     { name: "中台 - 常规迭代", targetDate: "", quarter: "", description: "日常功能优化、运营推广与各业务方常规协作需求" },

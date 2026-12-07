@@ -2,6 +2,36 @@
   var API_PREFIX = location.pathname.indexOf('/korin-desk') === 0 ? '/korin-desk/api' : '/api';
   window.__KORIN_API_PREFIX__ = API_PREFIX;
 
+  window.KorinLabels = {
+    status: function (s) {
+      var map = {
+        '规划中': 'Planned',
+        '需求中': 'Planned',
+        '研发中': 'In Dev',
+        '测试中': 'Testing',
+        '验收中': 'UAT',
+        '已上线': 'Released',
+        '已发生产': 'Released',
+        '已取消': 'Canceled',
+        '进行中': 'In Progress',
+        '处理中': 'In Progress',
+        '已完成': 'Done'
+      };
+      var key = String(s || '').trim();
+      return map[key] || key;
+    },
+    system: function (s) {
+      var map = {
+        '智链平台': 'IChain',
+        '业务中台': 'Biz',
+        '技术中台': 'Tech',
+        '全部系统': 'All'
+      };
+      var key = String(s || '').trim();
+      return map[key] || key;
+    }
+  };
+
   if (window.CoreStudioDesktopApi) return;
 
   async function request(path, options) {
@@ -50,6 +80,7 @@
     createDemandValueDraft: function (payload) { return post('/ai/demand-value', payload || {}); },
     createReleaseDocuments: function (payload) { return post('/release-documents', payload || {}); },
     parseWecomSheet: function (payload) { return post('/wecom-import/parse', payload || {}); },
+    exportWecomSheet: function (payload) { return post('/wecom-export', payload || {}); },
     loadMetaDict: function () { return request('/meta-dict'); },
     saveMetaDict: function (payload) { return post('/meta-dict', payload || {}); },
     matchDemandMeta: function (payload) { return post('/ai/match-meta', payload || {}); },
@@ -82,6 +113,7 @@
     pzMaterialsTask: function (id, state) { return post('/pz/tasks/materials', { id: id, state: state }); },
     pzStepTask: function (payload) { return post('/pz/tasks/step', payload || {}); },
     pzRemoveTask: function (id) { return post('/pz/tasks/rm', { id: id }); },
+    pzExecuteAction: function (payload) { return post('/pz/execute-action', payload || {}); },
     localTaskList: function () { return request('/local-tasks'); },
     localTaskAdd: function (text) { return post('/local-tasks/add', { text: text }); },
     localTaskToggle: function (id, done) { return post('/local-tasks/toggle', { id: id, done: Boolean(done) }); },
@@ -95,6 +127,12 @@
     taskProgressList: function () { return request('/task-progress'); },
     taskProgressAdd: function (taskId, text) { return post('/task-progress/add', { taskId: taskId, text: text }); },
     taskProgressRemove: function (taskId, entryId) { return post('/task-progress/rm', { taskId: taskId, entryId: entryId }); },
+    taskAttachmentsList: function () { return request('/task-attachments'); },
+    taskAttachmentAdd: function (payload) { return post('/task-attachments/add', payload || {}); },
+    taskAttachmentRemove: function (taskId, attachmentId) { return post('/task-attachments/rm', { taskId: taskId, attachmentId: attachmentId }); },
+    getTaskAttachmentUrl: function (attachmentId, download) {
+      return API_PREFIX + '/task-attachments/' + encodeURIComponent(attachmentId) + '/view' + (download ? '?download=1' : '');
+    },
     loadWecomWebhookConfig: function () { return request('/wecom-webhooks/config'); },
     saveWecomWebhookConfig: function (payload) { return post('/wecom-webhooks/config', payload || {}); },
     sendWecomWebhook: function (payload) { return post('/wecom-webhooks/send', payload || {}); }

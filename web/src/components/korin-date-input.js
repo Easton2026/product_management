@@ -31,7 +31,7 @@
     var rawVal = String(props.value || '').trim().slice(0, 10);
     var hasValue = /^\d{4}-\d{2}-\d{2}$/.test(rawVal);
     var onChange = props.onChange || function () {};
-    var placeholder = props.placeholder || '请选择';
+    var placeholder = props.placeholder || 'Select date';
     var className = props.className || 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px]';
     var valueClassName = props.valueClassName || (props.dark ? 'font-medium text-white' : 'font-medium text-[#334155]');
     var placeholderClassName = props.placeholderClassName || (props.dark ? 'font-normal text-white/65' : 'font-normal text-[#94A3B8]');
@@ -63,7 +63,7 @@
       h('div', { className: 'flex shrink-0 items-center' },
         hasValue && clearable && h('button', {
           type: 'button',
-          title: '清除日期',
+          title: 'Clear date',
           onClick: handleClear,
           className: 'relative z-20 hidden group-hover:flex h-4 w-4 items-center justify-center rounded-full text-[12px] leading-none transition-colors ' +
             (dark ? 'text-white/85 hover:bg-white/20 hover:text-white' : 'text-[#94A3B8] hover:bg-[#E2E8F0] hover:text-[#0F172A]')

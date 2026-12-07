@@ -13,35 +13,36 @@
   };
 
   var FIELD_LABELS = {
-    system: '归属系统',
-    status: '状态',
-    priority: '优先级',
-    version: '产品版本',
-    modules: '产品模块',
-    milestone: '里程碑',
-    quarter: '季度',
-    acceptance_date: '验收日',
-    planned_launch_date: '上线日',
-    business_side: '关联业务方',
-    remark: '卡点备注'
+    system: 'System',
+    status: 'Status',
+    priority: 'Priority',
+    version: 'Version',
+    modules: 'Modules',
+    milestone: 'Milestone',
+    quarter: 'Quarter',
+    acceptance_date: 'UAT Date',
+    planned_launch_date: 'Release Date',
+    business_side: 'Stakeholders',
+    remark: 'Blocker'
   };
 
   var QUICK_PROMPTS = [
-    { label: '统计各里程碑分布', text: '用表格统计一下当前各归属系统、各里程碑分别有多少条需求，以及有哪些卡点' },
-    { label: '按职责重分归属系统', text: '按需求内容重分归属系统：前台网页端归 IChain，底座/沙箱/网关归 Tech，其余业务能力归 Biz，先汇总给我看' },
-    { label: '快速新建需求', text: '新建一条 Biz 需求：管理端支持按部门导出 Token 消耗明细，优先级 P1，归到 M4 商业化结算闭环' }
+    { label: 'Milestone Breakdown', text: '用表格统计一下当前各归属系统、各里程碑分别有多少条需求，以及有哪些卡点' },
+    { label: 'Reclassify Systems', text: '按需求内容重分归属系统：前台网页端归 IChain，底座/沙箱/网关归 Tech，其余业务能力归 Biz，先汇总给我看' },
+    { label: 'Quick Create Spec', text: '新建一条 Biz 需求：管理端支持按部门导出 Token 消耗明细，优先级 P1，归到 M4 商业化结算闭环' }
   ];
 
   function formatFieldVal(key, val) {
-    if (val === undefined || val === null || val === '') return '空';
+    if (val === undefined || val === null || val === '') return 'Empty';
     if (key === 'system') return SYSTEM_SHORT[val] || val;
+    if (key === 'status' && window.KorinLabels) return window.KorinLabels.status(val);
     if (key === 'modules') {
       var arr = Array.isArray(val) ? val : [val];
-      if (!arr.length) return '空';
+      if (!arr.length) return 'Empty';
       return arr.map(function (m) { return String(m).replace(/^中台\s*[-—–]\s*/, ''); }).join(' / ');
     }
     if (key === 'milestone') return String(val).replace(/^中台\s*-\s*/, '');
-    if (key === 'business_side') return Array.isArray(val) ? (val.join('、') || '空') : String(val);
+    if (key === 'business_side') return Array.isArray(val) ? (val.join(', ') || 'Empty') : String(val);
     return String(val);
   }
 
@@ -428,7 +429,7 @@
       },
         h('div', { className: 'flex items-center gap-2 min-w-0' },
           h('span', { className: 'h-2 w-2 rounded-full bg-[#0022AB] shrink-0' }),
-          h('span', { className: 'text-[12.5px] font-semibold text-[#0F172A]' }, 'AI 助手'),
+          h('span', { className: 'text-[12.5px] font-semibold text-[#0F172A]' }, 'AI Assistant'),
           engineLabel && h('span', {
             className: 'truncate rounded-full bg-[#F4F7FC] px-2 py-0.5 text-[10px] font-medium text-[#64748B]'
           }, engineLabel.replace(/^dsh:/, 'DSH · '))
@@ -438,24 +439,23 @@
             type: 'button',
             onClick: clearChat,
             className: 'text-[11.5px] font-medium text-[#94A3B8] hover:text-[#0F172A] transition-colors'
-          }, '清空'),
+          }, 'Clear'),
           h('button', {
             type: 'button',
-            title: '收起',
+            title: 'Close',
             onClick: onClose,
             className: 'flex h-6 w-6 items-center justify-center rounded-full text-[15px] text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] transition-colors'
           }, '×')
         )
       ),
 
-      // 缩小版对话区（默认 2 倍舒展高度，flex-1 自动撑满）
       h('div', {
         ref: scrollRef,
         className: 'flex-1 overflow-y-auto px-5 py-4 space-y-4'
       },
         messages.length === 0 && !loading && h('div', { className: 'space-y-2.5 py-1' },
           h('div', { className: 'flex items-center justify-between gap-2' },
-            h('span', { className: 'text-[12px] text-[#64748B]' }, '你可以直接提问统计、批量修改字段，或口头创建新需求：'),
+            h('span', { className: 'text-[12px] text-[#64748B]' }, 'Ask for stats, batch-update specs, or create items via natural language:'),
             h('button', {
               type: 'button',
               onClick: function () {
@@ -463,7 +463,7 @@
                 onOpenManualCreate();
               },
               className: 'shrink-0 text-[11px] font-medium text-[#94A3B8] hover:text-[#0022AB] transition-colors'
-            }, '手动表单 →')
+            }, 'Manual Form →')
           ),
           h('div', { className: 'flex flex-wrap gap-1.5' },
             QUICK_PROMPTS.map(function (qp) {
@@ -493,46 +493,44 @@
             return h('div', { key: msg.id, className: 'rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-[12px] font-medium text-[#B91C1C]' }, msg.text);
           }
 
-          // Assistant message: borderless clean Markdown + inline action bar right underneath!
           var acts = Array.isArray(msg.actions) ? msg.actions : [];
           var selectedActs = acts.filter(function (a) { return !msg.checkedKeys || msg.checkedKeys[a.actionKey] !== false; });
           var updCount = selectedActs.filter(function (a) { return a.type === 'update_demand'; }).length;
           var newCount = selectedActs.filter(function (a) { return a.type === 'create_demand'; }).length;
-          var taskCount = selectedActs.filter(function (a) { return a.type === 'create_task' || a.type === 'complete_task' || a.type === 'move_task'; }).length;
+          var taskCount = selectedActs.filter(function (a) { return a.type !== 'update_demand' && a.type !== 'create_demand'; }).length;
           var summaryParts = [];
-          if (updCount) summaryParts.push('修改 ' + updCount + ' 条需求');
-          if (newCount) summaryParts.push('新建 ' + newCount + ' 条需求');
-          if (taskCount) summaryParts.push(taskCount + ' 项 Task 操作');
+          if (updCount) summaryParts.push('Update ' + updCount + ' spec(s)');
+          if (newCount) summaryParts.push('Create ' + newCount + ' spec(s)');
+          if (taskCount) summaryParts.push(taskCount + ' planZeal action(s)');
           var summaryLabel = summaryParts.join(' · ');
 
           return h('div', { key: msg.id, className: 'space-y-2.5' },
             renderMarkdown(msg.text),
 
-            // 内联操作卡片（直接跟在回复正文下方，不单独占底栏）
             acts.length > 0 && msg.actionStatus === 'pending' && h('div', {
               className: 'rounded-[13px] border border-[#E2E8F4] bg-[#F8FAFD] px-3 py-2 space-y-2'
             },
               h('div', { className: 'flex flex-wrap items-center justify-between gap-2' },
                 h('div', { className: 'flex items-center gap-2 text-[11.5px]' },
-                  h('span', { className: 'font-semibold text-[#334155]' }, summaryLabel || (acts.length + ' 项待执行')),
+                  h('span', { className: 'font-semibold text-[#334155]' }, summaryLabel || (acts.length + ' pending action(s)')),
                   h('button', {
                     type: 'button',
                     onClick: function () { toggleExpand(msg.id); },
                     className: 'text-[11px] font-medium text-[#64748B] hover:text-[#0022AB] transition-colors'
-                  }, msg.expanded ? '收起明细 ▴' : '查看明细 ▾')
+                  }, msg.expanded ? 'Hide Details ▴' : 'Details ▾')
                 ),
                 h('div', { className: 'flex items-center gap-1.5 shrink-0' },
                   h('button', {
                     type: 'button',
                     onClick: function () { handleDiscard(msg.id); },
                     className: 'rounded-full border border-[#DCE4F2] bg-white px-2.5 py-1 text-[11px] font-medium text-[#64748B] hover:text-[#0F172A] transition-colors'
-                  }, '不接受'),
+                  }, 'Discard'),
                   h('button', {
                     type: 'button',
                     disabled: Boolean(executingId) || loading || selectedActs.length === 0,
                     onClick: function () { handleConfirmExecute(msg); },
                     className: 'rounded-full bg-[#0022AB] hover:bg-[#00187A] px-3 py-1 text-[11px] font-semibold text-white shadow-[0_2px_8px_rgba(0,34,171,0.2)] disabled:opacity-45 transition-all'
-                  }, executingId === msg.id ? '执行中...' : ('接受并执行 (' + selectedActs.length + ')'))
+                  }, executingId === msg.id ? 'Running...' : ('Accept & Run (' + selectedActs.length + ')'))
                 )
               ),
 
@@ -542,9 +540,37 @@
                 acts.map(function (act) {
                   var checked = !msg.checkedKeys || msg.checkedKeys[act.actionKey] !== false;
                   var isCreate = act.type === 'create_demand';
-                  var isTaskAct = act.type === 'create_task' || act.type === 'complete_task' || act.type === 'move_task';
-                  var badgeText = isCreate ? '新建' : (act.type === 'create_task' ? '新建Task' : act.type === 'complete_task' ? '完成Task' : act.type === 'move_task' ? '调象限' : '修改');
-                  var badgeCls = (isCreate || act.type === 'create_task' || act.type === 'complete_task') ? 'bg-[#ECFDF5] text-[#059669]' : 'bg-[#EEF3FE] text-[#0022AB]';
+                  var isTaskAct = act.type !== 'update_demand' && act.type !== 'create_demand';
+                  var badgeMap = {
+                    create_demand: 'New',
+                    update_demand: 'Edit',
+                    create_task: 'New Task',
+                    complete_task: act.done === false ? 'Reopen' : 'Done',
+                    move_task: 'Move',
+                    edit_task: 'Edit Task',
+                    block_task: 'Block',
+                    meeting_task: 'Meeting',
+                    materials_task: 'Docs',
+                    step_task: 'Step',
+                    assign_task: 'Assign',
+                    remove_task: 'Delete',
+                    okr_add: 'New OKR',
+                    okr_edit: 'Edit OKR',
+                    okr_archive: 'Archive OKR',
+                    okr_restore: 'Restore OKR',
+                    milestone_add: 'New MS',
+                    milestone_edit: 'Edit MS',
+                    milestone_status: 'MS Status',
+                    digest_snapshot: 'Snapshot',
+                    digest_send: 'Send Digest'
+                  };
+                  var badgeText = badgeMap[act.type] || 'Action';
+                  var isDanger = act.type === 'remove_task' || act.type === 'okr_archive' || act.type === 'digest_send';
+                  var badgeCls = isDanger
+                    ? 'bg-[#FFF1F2] text-[#BE123C]'
+                    : (isCreate || act.type === 'create_task' || act.type === 'complete_task' || act.type === 'okr_add' || act.type === 'milestone_add')
+                      ? 'bg-[#ECFDF5] text-[#059669]'
+                      : 'bg-[#EEF3FE] text-[#0022AB]';
                   var itemTitle = isCreate ? act.demand.title : (act.type === 'create_task' ? act.text : act.title);
                   var diffSummary = isCreate
                     ? (formatFieldVal('system', act.demand.system) + ' · ' + act.demand.priority + (act.demand.milestone ? ' · ' + formatFieldVal('milestone', act.demand.milestone) : ''))
@@ -552,7 +578,7 @@
                       ? (act.reason || (act.quadrant ? ('→ ' + String(act.quadrant).toUpperCase()) : ''))
                       : Object.keys(act.changes || {}).map(function (k) {
                           return (FIELD_LABELS[k] || k) + ' ' + formatFieldVal(k, act.before && act.before[k]) + '→' + formatFieldVal(k, act.changes[k]);
-                        }).join('，');
+                        }).join(', ');
                   return h('label', {
                     key: act.actionKey,
                     className: 'flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[11px] hover:bg-white cursor-pointer ' + (checked ? 'opacity-100' : 'opacity-45')
@@ -575,25 +601,24 @@
 
             acts.length > 0 && msg.actionStatus === 'done' && h('div', {
               className: 'inline-flex items-center gap-1.5 rounded-[10px] border border-[#BBF7D0] bg-[#F0FDF4] px-3 py-1 text-[11.5px] font-medium text-[#15803D]'
-            }, '✓ ' + (msg.resultMsg || '已执行变更')),
+            }, '✓ ' + (msg.resultMsg || 'Applied changes')),
 
             acts.length > 0 && msg.actionStatus === 'discarded' && h('div', {
               className: 'inline-flex items-center rounded-[10px] bg-[#F4F6FA] px-2.5 py-1 text-[11px] text-[#94A3B8]'
-            }, '已放弃本次变更'),
+            }, 'Discarded'),
 
             acts.length > 0 && msg.actionStatus === 'superseded' && h('div', {
               className: 'inline-flex items-center rounded-[10px] bg-[#F4F6FA] px-2.5 py-1 text-[11px] text-[#94A3B8]'
-            }, '已由下方最新回复更新')
+            }, 'Superseded by newer reply')
           );
         }),
 
         loading && h('div', { className: 'flex items-center gap-2 text-[12px] text-[#94A3B8]' },
           h('span', { className: 'h-1.5 w-1.5 rounded-full bg-[#0022AB] animate-pulse' }),
-          '思考中...'
+          'Thinking...'
         )
       ),
 
-      // 一体化底部输入区（去掉底部多余快捷键提示，无双层聚焦框）
       h('div', { className: 'shrink-0 px-3.5 pb-3 pt-1' },
         h('div', {
           className: 'flex items-end gap-2 rounded-[16px] border border-[#DCE4F2] bg-white px-3.5 py-2 shadow-[0_2px_10px_rgba(15,23,42,0.03)] focus-within:border-[#0022AB]/50 transition-colors'
@@ -611,13 +636,13 @@
               }
             },
             placeholder: activePending
-              ? '继续对话微调上方方案，或点击上方「接受并执行」...'
-              : '问我任何需求、版本或 Task 问题，或直接下指令...',
+              ? 'Follow up to refine, or click "Accept & Run" above...'
+              : 'Ask about specs, releases, or tasks, or give a command...',
             className: 'lk-clean-textarea w-full min-h-[28px] max-h-[96px] flex-1 resize-none bg-transparent py-1 text-[12.5px] leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8]'
           }),
           h('button', {
             type: 'button',
-            title: '发送',
+            title: 'Send',
             disabled: loading || Boolean(executingId) || !input.trim(),
             onClick: handleSend,
             className: 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0022AB] text-white shadow-[0_2px_8px_rgba(0,34,171,0.25)] hover:bg-[#00187A] disabled:opacity-35 transition-all'

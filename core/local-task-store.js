@@ -287,7 +287,142 @@ function createTaskProgressStore(dataDir) {
   }
 }
 
+function createTaskAttachmentStore(dataDir) {
+  const rootDir = path.join(dataDir, 'task-attachments')
+  const filesDir = path.join(rootDir, 'files')
+  const indexFile = path.join(rootDir, 'index.json')
+
+  function readMap() {
+    ensureDir(filesDir)
+    if (!fs.existsSync(indexFile)) return {}
+    try {
+      const parsed = JSON.parse(fs.readFileSync(indexFile, 'utf8'))
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+
+  function writeMap(map) {
+    ensureDir(filesDir)
+    fs.writeFileSync(indexFile, JSON.stringify(map, null, 2), 'utf8')
+    return map
+  }
+
+  function listAll() {
+    return readMap()
+  }
+
+  function inferMimeFromExt(ext, fallbackMime) {
+    const e = String(ext || '').toLowerCase()
+    const map = {
+      '.html': 'text/html; charset=utf-8',
+      '.htm': 'text/html; charset=utf-8',
+      '.pdf': 'application/pdf',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.gif': 'image/gif',
+      '.webp': 'image/webp',
+      '.svg': 'image/svg+xml',
+      '.md': 'text/markdown; charset=utf-8',
+      '.txt': 'text/plain; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.csv': 'text/csv; charset=utf-8',
+      '.doc': 'application/msword',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.xls': 'application/vnd.ms-excel',
+      '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      '.ppt': 'application/vnd.ms-powerpoint',
+      '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      '.zip': 'application/zip',
+    }
+    return map[e] || fallbackMime || 'application/octet-stream'
+  }
+
+  function add(payload = {}) {
+    const taskId = String(payload.taskId || '').trim()
+    const name = String(payload.name || '').trim()
+    const dataBase64 = String(payload.dataBase64 || '').trim()
+    if (!taskId) throw Object.assign(new Error('缺少任务 ID'), { status: 400 })
+    if (!name) throw Object.assign(new Error('缺少文件名'), { status: 400 })
+    if (!dataBase64) throw Object.assign(new Error('文件内容为空'), { status: 400 })
+
+    const cleanB64 = dataBase64.replace(/^data:[^;]+;base64,/, '')
+    const buf = Buffer.from(cleanB64, 'base64')
+    if (!buf.length) throw Object.assign(new Error('文件解码失败'), { status: 400 })
+    if (buf.length > 15 * 1024 * 1024) {
+      throw Object.assign(new Error('单个文件不能超过 15 MB'), { status: 400 })
+    }
+
+    ensureDir(filesDir)
+    const id = 'ta_' + Date.now().toString(36) + '_' + crypto.randomBytes(3).toString('hex')
+    const ext = path.extname(name).replace(/[^a-zA-Z0-9.]/g, '').slice(0, 12).toLowerCase()
+    const storedName = id + ext
+    fs.writeFileSync(path.join(filesDir, storedName), buf)
+
+    const mime = inferMimeFromExt(ext, String(payload.mime || '').trim())
+    const entry = {
+      id,
+      name,
+      ext,
+      mime,
+      size: buf.length,
+      storedName,
+      createdAt: new Date().toISOString(),
+    }
+
+    const map = readMap()
+    const list = Array.isArray(map[taskId]) ? map[taskId] : []
+    map[taskId] = [entry, ...list]
+    writeMap(map)
+    return { ok: true, entry, attachmentsMap: map }
+  }
+
+  function remove(payload = {}) {
+    const taskId = String(payload.taskId || '').trim()
+    const attachmentId = String(payload.attachmentId || '').trim()
+    if (!taskId || !attachmentId) throw Object.assign(new Error('缺少任务 ID 或附件 ID'), { status: 400 })
+    const map = readMap()
+    const list = Array.isArray(map[taskId]) ? map[taskId] : []
+    const target = list.find(a => String(a.id) === attachmentId)
+    if (target && target.storedName) {
+      const fp = path.join(filesDir, path.basename(target.storedName))
+      try { if (fs.existsSync(fp)) fs.unlinkSync(fp) } catch {}
+    }
+    map[taskId] = list.filter(a => String(a.id) !== attachmentId)
+    if (!map[taskId].length) delete map[taskId]
+    writeMap(map)
+    return { ok: true, attachmentsMap: map }
+  }
+
+  function getFile(attachmentId) {
+    const id = String(attachmentId || '').trim()
+    if (!id) throw Object.assign(new Error('缺少附件 ID'), { status: 400 })
+    const map = readMap()
+    for (const key of Object.keys(map)) {
+      const list = Array.isArray(map[key]) ? map[key] : []
+      const found = list.find(a => String(a.id) === id)
+      if (found) {
+        const fp = path.join(filesDir, path.basename(found.storedName || ''))
+        if (!fs.existsSync(fp)) throw Object.assign(new Error('附件文件不存在'), { status: 404 })
+        return { meta: found, buffer: fs.readFileSync(fp) }
+      }
+    }
+    throw Object.assign(new Error('未找到对应附件'), { status: 404 })
+  }
+
+  return {
+    rootDir,
+    listAll,
+    add,
+    remove,
+    getFile,
+  }
+}
+
 module.exports = {
   createLocalTaskStore,
   createTaskProgressStore,
+  createTaskAttachmentStore,
 }

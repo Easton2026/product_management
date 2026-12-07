@@ -15,7 +15,9 @@
   ];
 
   var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
-  var WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  var WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var trStatus = function (s) { return window.KorinLabels ? window.KorinLabels.status(s) : s; };
 
   function getSystemMeta(sys) {
     return SYSTEM_OPTIONS.find(function (s) { return s.id === sys; }) || SYSTEM_OPTIONS[2];
@@ -33,14 +35,12 @@
 
   function getStatusStyle(status) {
     var s = normalizeVersionStatus(status);
-    // 科学冷暖色阶（适配瑞幸钴蓝 #0022AB，彻底避开显脏的黄绿/青柠色）：
-    // 规划中(玫红) → 研发中(暖橙) → 测试中(琥珀金) → 验收中(青黛绿) → 已上线(翡翠绿)
-    if (s === '已上线') return { bg: '#ECFDF5', color: '#047857', border: '#A7F3D0', dot: '#059669', cardBg: '#FFFFFF', cardBorder: '#D5EEDF', shortLabel: '已发' };
-    if (s === '验收中') return { bg: '#F0FDFA', color: '#0F766E', border: '#99F6E4', dot: '#0D9488', cardBg: '#FFFFFF', cardBorder: '#CDEAE5', shortLabel: '验收' };
-    if (s === '测试中') return { bg: '#FFFBEB', color: '#B45309', border: '#FDE68A', dot: '#D97706', cardBg: '#FFFFFF', cardBorder: '#F3E4BE', shortLabel: '测试' };
-    if (s === '研发中') return { bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA', dot: '#EA580C', cardBg: '#FFFFFF', cardBorder: '#F5DBC4', shortLabel: '研发' };
-    if (s === '已取消') return { bg: '#F1F5F9', color: '#64748B', border: '#E2E8F0', dot: '#94A3B8', cardBg: '#F8FAFC', cardBorder: '#E2E8F0', shortLabel: '取消' };
-    return { bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3', dot: '#E11D48', cardBg: '#FFFFFF', cardBorder: '#F5D0D8', shortLabel: '规划' };
+    if (s === '已上线') return { bg: '#ECFDF5', color: '#047857', border: '#A7F3D0', dot: '#059669', cardBg: '#FFFFFF', cardBorder: '#D5EEDF', shortLabel: 'Live' };
+    if (s === '验收中') return { bg: '#F0FDFA', color: '#0F766E', border: '#99F6E4', dot: '#0D9488', cardBg: '#FFFFFF', cardBorder: '#CDEAE5', shortLabel: 'UAT' };
+    if (s === '测试中') return { bg: '#FFFBEB', color: '#B45309', border: '#FDE68A', dot: '#D97706', cardBg: '#FFFFFF', cardBorder: '#F3E4BE', shortLabel: 'QA' };
+    if (s === '研发中') return { bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA', dot: '#EA580C', cardBg: '#FFFFFF', cardBorder: '#F5DBC4', shortLabel: 'Dev' };
+    if (s === '已取消') return { bg: '#F1F5F9', color: '#64748B', border: '#E2E8F0', dot: '#94A3B8', cardBg: '#F8FAFC', cardBorder: '#E2E8F0', shortLabel: 'Cancel' };
+    return { bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3', dot: '#E11D48', cardBg: '#FFFFFF', cardBorder: '#F5D0D8', shortLabel: 'Plan' };
   }
 
   function extractIsoDate(raw) {
@@ -193,6 +193,7 @@
     var onDeleteVersion = props.onDeleteVersion || function () {};
     var onUpdateVersionStatus = props.onUpdateVersionStatus || function () {};
     var onUpdateVersionDates = props.onUpdateVersionDates || function () {};
+    var focusVersion = props.focusVersion || null;
 
     var todayStr = useMemo(function () { return formatDateYmd(new Date()); }, []);
 
@@ -477,6 +478,29 @@
       }
     }, [allVersions, selectedKey, todayStr]);
 
+    // 4b. 外部跳转指定版本（如从周回顾点击版本号进入详情）
+    var handledFocusTsRef = useRef(0);
+    useEffect(function () {
+      if (!focusVersion || !focusVersion.versionNo || !allVersions.length) return;
+      if (focusVersion.ts && handledFocusTsRef.current === focusVersion.ts) return;
+      var rawTarget = String(focusVersion.versionNo || '').trim();
+      var pureTarget = extractPureVersion(rawTarget).toUpperCase();
+      var matched = allVersions.find(function (v) {
+        return v.displayName === rawTarget || String(v.versionNo || '').toUpperCase() === pureTarget;
+      });
+      if (matched) {
+        handledFocusTsRef.current = focusVersion.ts || Date.now();
+        setSelectedKey(matched.versionKey);
+        if (matched.launchDate) {
+          var p = matched.launchDate.split('-');
+          if (p.length === 3) {
+            initializedAnchorRef.current = true;
+            setAnchorDate(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])));
+          }
+        }
+      }
+    }, [focusVersion && focusVersion.ts, focusVersion && focusVersion.versionNo, allVersions]);
+
     // 月份快捷跳转列表（仅含真实存在版本的月份）
     var populatedMonths = useMemo(function () {
       var counts = {};
@@ -581,26 +605,26 @@
           : '';
         if (res && res.zipFile) {
           downloadBase64File(res.zipFile);
-          showToast('已生成并下载发版三件套：' + res.zipFile.name + countHint);
+          showToast('Downloaded release pack: ' + res.zipFile.name);
         } else if (res && res.files && res.files.length) {
           res.files.forEach(downloadBase64File);
-          showToast('已生成并下载 ' + res.files.length + ' 份发版文档' + countHint);
+          showToast('Downloaded ' + res.files.length + ' release doc(s)');
         }
       }).catch(function (err) {
-        showToast('生成失败：' + (err && err.message ? err.message : String(err)));
+        showToast('Export failed: ' + (err && err.message ? err.message : String(err)));
       }).finally(function () {
         setExporting(false);
       });
     }
 
     var calTitle = calMode === 'week'
-      ? (calendarDays[0].monthNum + '月' + calendarDays[0].dayNum + '日 – ' + calendarDays[6].monthNum + '月' + calendarDays[6].dayNum + '日')
-      : (anchorDate.getFullYear() + ' 年 ' + (anchorDate.getMonth() + 1) + ' 月');
+      ? (MONTH_NAMES[calendarDays[0].monthNum - 1] + ' ' + calendarDays[0].dayNum + ' – ' + MONTH_NAMES[calendarDays[6].monthNum - 1] + ' ' + calendarDays[6].dayNum)
+      : (MONTH_NAMES[anchorDate.getMonth()] + ' ' + anchorDate.getFullYear());
 
     var activeYm = anchorDate.getFullYear() + '-' + String(anchorDate.getMonth() + 1).padStart(2, '0');
 
     return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pb-4 space-y-4' },
-      // 1. 冻结吸顶页头（与 Backlog 完全同款同位）
+      // 1. Sticky Header
       h('header', {
         className: 'sticky top-0 z-30 -mx-5 flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F4]/70 bg-[#F3F6FB]/92 px-5 py-3.5 backdrop-blur-md'
       },
@@ -643,17 +667,16 @@
               setEditorOpen(true);
             },
             className: 'h-[34px] px-4 rounded-full bg-[#0022AB] hover:bg-[#00187A] text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(0,34,171,0.22)] transition-all'
-          }, '+ 新增版本')
+          }, '+ New Release')
         )
       ),
 
       toast && h('div', { className: 'rounded-[12px] border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-2 text-[12px] font-medium text-[#15803D]' }, toast),
 
-      // 2. 主体分栏：左侧 3/4 周历表格 + 右侧 1/4 版本详情栏
+      // 2. Main 2-column layout
       h('div', { className: 'grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(310px,1fr)] items-start' },
-        // 左侧 3/4：按周排布的发版日历表格
+        // Left 3/4: Calendar
         h('section', { className: 'overflow-hidden rounded-[18px] border border-[#DFE6F3] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.035)]' },
-          // 日历控制栏
           h('div', { className: 'flex flex-wrap items-center justify-between gap-3 border-b border-[#EEF2F8] px-4 py-3' },
             h('div', { className: 'flex flex-wrap items-center gap-2' },
               h('div', { className: 'inline-flex items-center rounded-full border border-[#E2E8F4] bg-[#F8FAFD] p-0.5' },
@@ -673,23 +696,23 @@
                 type: 'button',
                 onClick: function () { setAnchorDate(new Date()); },
                 className: 'h-7 rounded-full border border-[#E2E8F4] bg-white px-3 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB]/35 hover:text-[#0022AB] transition-colors'
-              }, '今天'),
+              }, 'Today'),
               h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5' },
                 h('button', {
                   type: 'button',
                   onClick: function () { setCalMode('month'); },
                   className: 'rounded-full px-2.5 py-1 text-[11.5px] transition-all ' + (calMode === 'month' ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]' : 'font-medium text-[#64748B] hover:text-[#0F172A]')
-                }, '月历'),
+                }, 'Month'),
                 h('button', {
                   type: 'button',
                   onClick: function () { setCalMode('week'); },
                   className: 'rounded-full px-2.5 py-1 text-[11.5px] transition-all ' + (calMode === 'week' ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]' : 'font-medium text-[#64748B] hover:text-[#0F172A]')
-                }, '单周')
+                }, 'Week')
               )
             )
           ),
 
-          // 周一 ~ 周日表头
+          // Weekday Header
           h('div', { className: 'grid grid-cols-7 border-b border-[#EEF2F8] bg-[#F8FAFD]' },
             WEEKDAYS.map(function (wd, idx) {
               return h('div', {
@@ -699,7 +722,7 @@
             })
           ),
 
-          // 日历网格
+          // Calendar Grid
           h('div', { className: 'grid grid-cols-7 divide-x divide-y divide-[#EEF2F8]' },
             calendarDays.map(function (cell) {
               var isToday = cell.ymd === todayStr;
@@ -711,7 +734,6 @@
                   (calMode === 'week' ? 'min-h-[380px]' : 'min-h-[118px]') + ' ' +
                   (cell.inCurrentMonth ? 'bg-white' : 'bg-[#FAFBFD]')
               },
-                // 日期角标
                 h('div', { className: 'mb-1.5 flex items-center justify-between' },
                   h('span', {
                     className: 'inline-flex h-6 min-w-[24px] items-center justify-center rounded-full px-1 text-[11.5px] font-semibold tabular-nums ' +
@@ -719,10 +741,9 @@
                         ? 'bg-[#0022AB] text-white shadow-[0_2px_6px_rgba(0,34,171,0.28)]'
                         : cell.inCurrentMonth ? 'text-[#334155]' : 'text-[#CBD5E1]')
                   }, calMode === 'week' ? (cell.monthNum + '/' + cell.dayNum) : cell.dayNum),
-                  dayReleases.length > 0 && h('span', { className: 'text-[10px] font-medium text-[#94A3B8] tabular-nums' }, dayReleases.length + '版')
+                  dayReleases.length > 0 && h('span', { className: 'text-[10px] font-medium text-[#94A3B8] tabular-nums' }, dayReleases.length + ' rel')
                 ),
 
-                // 版本卡片（月历下同日 ≥2 版自动切紧凑条，单日 1 版或单周视图完整展开）
                 (function () {
                   var isCompact = calMode === 'month' && dayReleases.length >= 2;
                   return h('div', { className: 'flex flex-col ' + (isCompact ? 'gap-1' : 'gap-1.5') },
@@ -757,7 +778,7 @@
                           ),
                           h('div', { className: 'flex shrink-0 items-center gap-1' },
                             v.blockers.length > 0 && h('span', {
-                              title: '含 ' + v.blockers.length + ' 项堵点',
+                              title: v.blockers.length + ' blocker(s)',
                               className: 'h-1.5 w-1.5 rounded-full bg-[#EA580C]'
                             }),
                             h('span', {
@@ -771,7 +792,7 @@
                             ? 'mt-0.5 truncate text-[10px] leading-snug text-[#64748B]'
                             : ('mt-1 text-[10.5px] leading-snug text-[#475569] ' + (calMode === 'week' ? 'line-clamp-4' : 'line-clamp-2'))),
                           title: summaryText
-                        }, isGen ? 'AI 总结中...' : summaryText)
+                        }, isGen ? 'Summarizing...' : summaryText)
                       );
                     })
                   );
@@ -780,11 +801,11 @@
             })
           ),
 
-          // 待定上线日的版本条（仅当存在时展示）
+          // Undated versions strip
           undatedVersions.length > 0 && h('div', {
             className: 'flex flex-wrap items-center gap-2 border-t border-[#EEF2F8] bg-[#F8FAFD] px-4 py-2.5'
           },
-            h('span', { className: 'text-[11px] font-semibold text-[#64748B]' }, '待定上线日：'),
+            h('span', { className: 'text-[11px] font-semibold text-[#64748B]' }, 'Date TBD:'),
             undatedVersions.map(function (v) {
               var selected = selectedVersion && selectedVersion.versionKey === v.versionKey;
               var vSt = getStatusStyle(v.status);
@@ -807,14 +828,14 @@
           )
         ),
 
-        // 右侧 1/4：实时版本详情检查栏（sticky 跟随）
+        // Right 1/4: Inspector
         h('aside', {
           className: 'sticky top-[74px] overflow-hidden rounded-[18px] border border-[#DFE6F3] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.04)]'
         },
           !selectedVersion
             ? h('div', { className: 'px-5 py-14 text-center space-y-2' },
-                h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, '暂无版本记录'),
-                h('p', { className: 'text-[11.5px] text-[#94A3B8]' }, '点击右上角「+ 新增版本」，或在 Backlog 给需求填上版本号即可自动出现在日历中')
+                h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, 'No releases yet'),
+                h('p', { className: 'text-[11.5px] text-[#94A3B8]' }, 'Click "+ New Release" or assign a version to specs in Backlog')
               )
             : (function () {
                 var v = selectedVersion;
@@ -824,7 +845,6 @@
                 var isGen = Boolean(generatingKeys[v.versionKey]);
 
                 return h('div', { className: 'flex flex-col' },
-                  // 顶部版本头
                   h('div', { className: 'border-b border-[#EEF2F8] px-4 py-3.5 space-y-2.5' },
                     h('div', { className: 'flex items-start justify-between gap-2' },
                       h('div', { className: 'flex flex-wrap items-center gap-1.5' },
@@ -837,29 +857,28 @@
                           setEditorOpen(true);
                         },
                         className: 'shrink-0 rounded-full border border-[#DCE4F2] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#475569] hover:border-[#0022AB]/40 hover:text-[#0022AB] transition-colors'
-                      }, '编辑')
+                      }, 'Edit')
                     ),
 
-                    // 状态切换（切换后同步该版本下所有需求的状态，绝不修改上线日）
+                    // Status selector
                     h('div', { className: 'flex items-center justify-between gap-2' },
                       h('select', {
                         value: v.status,
                         onChange: function (e) {
                           var nextSt = e.target.value;
                           onUpdateVersionStatus(v, nextSt);
-                          showToast('已将 ' + v.displayName + (v.totalCount ? (' 及 ' + v.totalCount + ' 条关联需求') : '') + '状态同步为「' + nextSt + '」');
+                          showToast('Updated ' + v.displayName + (v.totalCount ? (' & ' + v.totalCount + ' specs') : '') + ' to ' + trStatus(nextSt));
                         },
                         className: 'h-[24px] rounded-full border px-2.5 text-[11px] font-semibold outline-none cursor-pointer',
                         style: { backgroundColor: stStyle.bg, color: stStyle.color, borderColor: stStyle.border }
                       },
-                        STATUS_OPTIONS.map(function (opt) { return h('option', { key: opt, value: opt }, opt); })
+                        STATUS_OPTIONS.map(function (opt) { return h('option', { key: opt, value: opt }, trStatus(opt)); })
                       ),
                       h('span', { className: 'text-[11px] font-semibold text-[#0022AB] tabular-nums' },
-                        v.doneCount + ' / ' + v.totalCount + ' 已上线 (' + v.pct + '%)'
+                        v.doneCount + ' / ' + v.totalCount + ' Live (' + v.pct + '%)'
                       )
                     ),
 
-                    // 进度条（颜色随版本状态联动）
                     h('div', { className: 'h-1.5 w-full overflow-hidden rounded-full bg-[#EEF2F8]' },
                       h('div', {
                         className: 'h-full rounded-full transition-all',
@@ -868,28 +887,26 @@
                     )
                   ),
 
-                  // AI 版本内容总结 + 时间节点 + 堵点
+                  // AI Summary + Dates + Blockers
                   h('div', { className: 'space-y-3 border-b border-[#EEF2F8] px-4 py-3.5' },
-                    // AI 总结卡
                     h('div', { className: 'rounded-[12px] border border-[#DCE6FF] bg-[#F5F8FF] p-3' },
                       h('div', { className: 'mb-1 flex items-center justify-between gap-2' },
-                        h('span', { className: 'text-[11px] font-semibold text-[#0022AB]' }, '✨ AI 版本内容总结'),
+                        h('span', { className: 'text-[11px] font-semibold text-[#0022AB]' }, '✨ AI Release Summary'),
                         v.linkedDemands.length > 0 && h('button', {
                           type: 'button',
                           disabled: isGen,
                           onClick: function () { triggerSummaryForVersion(v, true); },
                           className: 'text-[10.5px] font-medium text-[#64748B] hover:text-[#0022AB] disabled:opacity-45'
-                        }, isGen ? '生成中...' : '刷新')
+                        }, isGen ? 'Generating...' : 'Refresh')
                       ),
                       h('p', { className: 'text-[12px] leading-relaxed text-[#1E293B]' },
-                        isGen ? '正在根据当前关联需求提炼版本总结...' : summaryText
+                        isGen ? 'Summarizing linked specs...' : summaryText
                       )
                     ),
 
-                    // 关键时间节点（手动可控，切状态绝不自动篡改）
                     h('div', { className: 'grid grid-cols-2 gap-2' },
                       h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
-                        h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, '验收日'),
+                        h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, 'UAT Date'),
                         v.record
                           ? h(window.KorinDateInput, {
                               value: v.acceptanceDate || '',
@@ -898,10 +915,10 @@
                               className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11.5px] hover:border-[#CBD5E7] hover:bg-white',
                               valueClassName: 'font-semibold text-[#334155]'
                             })
-                          : h('div', { className: 'mt-0.5 text-[12px] font-semibold text-[#334155] tabular-nums' }, v.acceptanceDate || '待定')
+                          : h('div', { className: 'mt-0.5 text-[12px] font-semibold text-[#334155] tabular-nums' }, v.acceptanceDate || 'TBD')
                       ),
                       h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
-                        h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, '上线日'),
+                        h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, 'Release Date'),
                         v.record
                           ? h(window.KorinDateInput, {
                               value: v.launchDate || '',
@@ -910,13 +927,12 @@
                               className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11.5px] hover:border-[#CBD5E7] hover:bg-white',
                               valueClassName: 'font-bold text-[#0022AB]'
                             })
-                          : h('div', { className: 'mt-0.5 text-[12px] font-bold text-[#0022AB] tabular-nums' }, v.launchDate || '待定')
+                          : h('div', { className: 'mt-0.5 text-[12px] font-bold text-[#0022AB] tabular-nums' }, v.launchDate || 'TBD')
                       )
                     ),
 
-                    // 需通知业务方汇总（有才显示，发版前一眼确认拉谁通知）
                     v.notifyParties && v.notifyParties.length > 0 && h('div', { className: 'rounded-[10px] border border-[#DCE6FF] bg-[#F8FAFF] px-3 py-2 space-y-1.5' },
-                      h('div', { className: 'text-[10.5px] font-semibold text-[#475569]' }, '需通知关联业务方'),
+                      h('div', { className: 'text-[10.5px] font-semibold text-[#475569]' }, 'Stakeholders to Notify'),
                       h('div', { className: 'flex flex-wrap gap-1.5' },
                         v.notifyParties.map(function (party) {
                           return h('span', {
@@ -927,25 +943,24 @@
                       )
                     ),
 
-                    // 堵点提醒（有才显示）
                     v.blockers.length > 0 && h('div', { className: 'rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] px-3 py-2 space-y-1' },
-                      h('div', { className: 'text-[11px] font-bold text-[#C2410C]' }, '⚠ 含 ' + v.blockers.length + ' 项堵点风险'),
+                      h('div', { className: 'text-[11px] font-bold text-[#C2410C]' }, '⚠ ' + v.blockers.length + ' Blocker(s)'),
                       v.blockers.map(function (b) {
                         return h('div', { key: b.id, className: 'text-[11px] leading-snug text-[#9A3412]' },
-                          h('span', { className: 'font-semibold' }, b.title + '：'),
+                          h('span', { className: 'font-semibold' }, b.title + ': '),
                           b.remark
                         );
                       })
                     )
                   ),
 
-                  // 关联需求清单
+                  // Linked Specs
                   h('div', { className: 'px-4 py-3' },
                     h('div', { className: 'mb-2 flex items-center justify-between' },
-                      h('span', { className: 'text-[11.5px] font-semibold text-[#475569]' }, '包含需求 (' + v.linkedDemands.length + ')')
+                      h('span', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Included Specs (' + v.linkedDemands.length + ')')
                     ),
                     v.linkedDemands.length === 0
-                      ? h('div', { className: 'rounded-[10px] border border-dashed border-[#DCE4F2] py-6 text-center text-[11.5px] text-[#94A3B8]' }, '暂未关联需求')
+                      ? h('div', { className: 'rounded-[10px] border border-dashed border-[#DCE4F2] py-6 text-center text-[11.5px] text-[#94A3B8]' }, 'No linked specs yet')
                       : h('div', { className: 'max-h-[34vh] overflow-y-auto divide-y divide-[#F1F5FB] pr-1' },
                           v.linkedDemands.map(function (d) {
                             var dSt = getStatusStyle(d.status);
@@ -960,7 +975,7 @@
                                 h('span', {
                                   className: 'shrink-0 rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold',
                                   style: { backgroundColor: dSt.bg, color: dSt.color, borderColor: dSt.border }
-                                }, d.status)
+                                }, trStatus(d.status))
                               ),
                               h('div', { className: 'flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#94A3B8]' },
                                 h('span', { className: 'font-semibold text-[#64748B]' }, d.priority),
@@ -971,33 +986,33 @@
                                   }, side);
                                 }),
                                 d.moduleText && h('span', { className: 'truncate' }, '· ' + d.moduleText.replace(/^中台\s*[-—–]\s*/, '')),
-                                d.hasBlocker && h('span', { className: 'shrink-0 font-semibold text-[#EA580C]' }, '· 堵点')
+                                d.hasBlocker && h('span', { className: 'shrink-0 font-semibold text-[#EA580C]' }, '· Blocker')
                               )
                             );
                           })
                         )
                   ),
 
-                  // 底部操作按钮
+                  // Bottom action buttons
                   h('div', { className: 'border-t border-[#EEF2F8] bg-[#F8FAFD] px-4 py-3 space-y-2' },
                     h('button', {
                       type: 'button',
                       disabled: exporting,
                       onClick: function () { setReleasePackOpen(true); },
                       className: 'w-full rounded-full bg-[#0022AB] hover:bg-[#00187A] py-2 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(0,34,171,0.2)] disabled:opacity-50 transition-all'
-                    }, '发版资料 · 文案与三件套'),
+                    }, 'Release Pack & Docs'),
                     h('button', {
                       type: 'button',
                       onClick: function () { setWecomNotifyOpen(true); },
                       className: 'w-full rounded-full border border-[#C7D7FE] bg-white hover:bg-[#EEF3FE] py-1.5 text-[12px] font-semibold text-[#0022AB] transition-all'
-                    }, '推送通知至业务端')
+                    }, 'Notify Business')
                   )
                 );
               })()
         )
       ),
 
-      // 当前页双栏「新增 / 编辑版本」弹窗
+      // Version Editor Modal
       window.VersionEditorModal && h(window.VersionEditorModal, {
         open: editorOpen,
         editingVersion: editingTarget,
@@ -1013,12 +1028,12 @@
             var dp = payload.launchDate.split('-');
             if (dp.length === 3) setAnchorDate(new Date(Number(dp[0]), Number(dp[1]) - 1, Number(dp[2])));
           }
-          showToast('已保存版本 ' + payload.versionNo + '（关联 ' + (payload.linkedDemandIds || []).length + ' 条需求）');
+          showToast('Saved release ' + payload.versionNo + ' (' + (payload.linkedDemandIds || []).length + ' specs)');
         },
         onDelete: function (rec) {
           onDeleteVersion(rec);
           setSelectedKey('');
-          showToast('已删除版本，原关联需求已退回需求池');
+          showToast('Release deleted; linked specs returned to Backlog');
         }
       }),
 

@@ -12,6 +12,7 @@ const { openCoreStudioDatabase } = require('../core/database.js')
 const { createAiService } = require('../core/ai-service.js')
 const { createReleaseService } = require('../core/release-service.js')
 const { parseWecomSheet } = require('../core/wecom-sheet-parser.js')
+const { buildWecomDemandsXlsx } = require('../core/wecom-sheet-exporter.js')
 const { createMetaDictStore } = require('../core/meta-dict.js')
 const { extractJson, buildMatchPrompts, sanitizeAiResult, localFallbackMatch } = require('../core/meta-matcher.js')
 const { buildCommandPrompts, parseAiCommandResponse, sanitizeCommandPlan } = require('../core/ai-command.js')
@@ -19,7 +20,7 @@ const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbac
 const { createRoadmapStore } = require('../core/roadmap-store.js')
 const { createWeeklyReviewStore, buildWeeklyReviewPrompts, buildLocalWeeklyFallback, cleanParagraph } = require('../core/weekly-review-store.js')
 const { createPzService } = require('../core/pz-service.js')
-const { createLocalTaskStore, createTaskProgressStore } = require('../core/local-task-store.js')
+const { createLocalTaskStore, createTaskProgressStore, createTaskAttachmentStore } = require('../core/local-task-store.js')
 
 const PLUGIN_SESSION_ID = `dsh-korin-desk-${randomUUID()}`
 
@@ -34,7 +35,7 @@ const MAX_BODY_BYTES = 20 * 1024 * 1024
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
-  '.jsx': 'text/babel; charset=utf-8',
+  '.jsx': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
@@ -168,6 +169,7 @@ export function createKorinDeskHandler(options = {}) {
   const pzService = createPzService()
   const localTaskStore = createLocalTaskStore(dataDir)
   const taskProgressStore = createTaskProgressStore(dataDir)
+  const taskAttachmentStore = createTaskAttachmentStore(dataDir)
 
   async function matchMetaWithFallback(body = {}) {
     const dict = metaDictStore.load()
@@ -253,6 +255,51 @@ export function createKorinDeskHandler(options = {}) {
       pzService.listTasks({ status: 'all' }).catch(() => ({ data: [] })),
       pzService.listAssigned().catch(() => ({ data: [] })),
     ])
+
+    // 按需并行拉取 planZeal 扩展上下文（避免每轮无关对话拖慢响应）
+    const extraJobs = {}
+    if (/okr|目标|里程碑|milestone|挂靠|偏差|复盘|半年/i.test(instruction)) {
+      extraJobs.okrs = pzService.listOkrs().catch(() => null)
+      extraJobs.milestones = pzService.listMilestones().catch(() => null)
+      extraJobs.teamMilestones = pzService.listTeamMilestones().catch(() => null)
+    }
+    if (/日历|日程|安排|会议|几点|明天|后天|这周|下周|calendar/i.test(instruction)) {
+      const now = new Date()
+      const fromDt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+      const toDt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14)
+      const fmtYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      extraJobs.calendarEvents = pzService.calendarEvents({ from: fmtYmd(fromDt), to: fmtYmd(toDt) }).catch(() => null)
+    }
+    if (/焦点|今天先做|先做什么|优先级建议|focus/i.test(instruction)) {
+      extraJobs.reportFocus = pzService.reportFocus().catch(() => null)
+    }
+    if (/周计划|本周计划|plan/i.test(instruction)) {
+      extraJobs.reportPlan = pzService.reportPlan().catch(() => null)
+    }
+    if (/周回顾|复盘|上周|连击|进度总结|recap|半年/i.test(instruction)) {
+      const weeks = /半年|26周/.test(instruction) ? 26 : 4
+      extraJobs.reportRecap = pzService.reportRecap({ weeks, brief: true }).catch(() => null)
+      extraJobs.reportProgress = pzService.reportProgress({ weeks }).catch(() => null)
+    }
+    if (/摘要|推送|digest/i.test(instruction)) {
+      extraJobs.digestStatus = pzService.digestStatus().catch(() => null)
+    }
+    if (/仓库|repo|代码计划/i.test(instruction)) {
+      extraJobs.repos = pzService.listRepos().catch(() => null)
+      extraJobs.plans = pzService.listPlans({ limit: 15 }).catch(() => null)
+    }
+
+    const pzExtra = {}
+    const extraKeys = Object.keys(extraJobs)
+    if (extraKeys.length) {
+      const extraResults = await Promise.all(extraKeys.map((k) => extraJobs[k]))
+      extraKeys.forEach((k, idx) => {
+        if (extraResults[idx] && extraResults[idx].data !== undefined) {
+          pzExtra[k] = extraResults[idx].data
+        }
+      })
+    }
+
     const progressMap = taskProgressStore.listAll()
     const attachProgress = (t) => {
       const entries = Array.isArray(progressMap[String(t && t.id)]) ? progressMap[String(t && t.id)] : []
@@ -273,6 +320,7 @@ export function createKorinDeskHandler(options = {}) {
       versions,
       tasks,
       assignedTasks,
+      pzExtra,
       metaDict,
       activeSystem,
     })
@@ -590,6 +638,83 @@ export function createKorinDeskHandler(options = {}) {
     return { ...saved, aiUsed, aiEngine, aiError }
   }
 
+  async function executePzAiAction(action = {}) {
+    const type = String(action.type || '').trim()
+    const taskId = String(action.taskId || action.id || '').trim()
+    const isLocal = taskId.startsWith('lt_')
+
+    switch (type) {
+      case 'create_task':
+        try {
+          return await pzService.addTask({
+            text: action.text,
+            meeting: action.meeting,
+            materials: action.materials,
+          })
+        } catch (err) {
+          // 如果未安装或未登录 pz，自动兜底写入本地任务
+          if (err && (err.status === 500 || err.status === 3 || /ENOENT|未登录|未安装/i.test(String(err.message || '')))) {
+            return await addLocalTaskWithDshAi({ text: action.text })
+          }
+          throw err
+        }
+      case 'complete_task':
+        return isLocal
+          ? localTaskStore.toggle({ id: taskId, done: action.done !== false })
+          : await pzService.toggleDone({ id: taskId, done: action.done !== false })
+      case 'move_task':
+        return isLocal
+          ? localTaskStore.move({ id: taskId, quadrant: action.quadrant })
+          : await pzService.moveQuadrant({ id: taskId, quadrant: action.quadrant })
+      case 'edit_task':
+        return isLocal
+          ? localTaskStore.edit({ id: taskId, ...(action.changes || action) })
+          : await pzService.editTask({ id: taskId, ...(action.changes || action) })
+      case 'block_task':
+        return isLocal
+          ? localTaskStore.setBlock({ id: taskId, reasons: action.reasons })
+          : await pzService.setBlock({ id: taskId, reasons: action.reasons })
+      case 'meeting_task':
+        return isLocal
+          ? localTaskStore.setMeeting({ id: taskId, stage: action.stage })
+          : await pzService.setMeeting({ id: taskId, stage: action.stage })
+      case 'materials_task':
+        return isLocal
+          ? localTaskStore.setMaterials({ id: taskId, state: action.state })
+          : await pzService.setMaterials({ id: taskId, state: action.state })
+      case 'step_task':
+        return isLocal
+          ? localTaskStore.stepAction({ id: taskId, action: action.stepAction || action.action, title: action.title, n: action.n })
+          : await pzService.stepAction({ id: taskId, action: action.stepAction || action.action, title: action.title, n: action.n, hours: action.hours })
+      case 'assign_task':
+        return await pzService.assignTask({ id: taskId, to: action.to })
+      case 'remove_task':
+        return isLocal
+          ? localTaskStore.remove({ id: taskId })
+          : await pzService.removeTask({ id: taskId })
+      case 'okr_add':
+        return await pzService.addOkr(action)
+      case 'okr_edit':
+        return await pzService.editOkr({ id: action.okrId || action.id, ...action })
+      case 'okr_archive':
+        return await pzService.archiveOkr({ id: action.okrId || action.id })
+      case 'okr_restore':
+        return await pzService.restoreOkr({ id: action.okrId || action.id })
+      case 'milestone_add':
+        return await pzService.addMilestone(action)
+      case 'milestone_edit':
+        return await pzService.editMilestone({ id: action.milestoneId || action.id, ...action })
+      case 'milestone_status':
+        return await pzService.setMilestoneStatus({ id: action.milestoneId || action.id, status: action.status, year: action.year })
+      case 'digest_snapshot':
+        return await pzService.digestSnapshot()
+      case 'digest_send':
+        return await pzService.digestSend()
+      default:
+        throw Object.assign(new Error('不支持的 planZeal 动作类型: ' + type), { status: 400 })
+    }
+  }
+
   const wecomWebhookConfigPath = path.join(dataDir, 'config', 'wecom-webhooks.json')
 
   function normalizeWecomWebhookConfig(raw = {}) {
@@ -768,6 +893,14 @@ export function createKorinDeskHandler(options = {}) {
         if (req.method === 'POST' && subPath === '/api/wecom-import/parse') {
           return sendJson(res, 200, parseWecomSheet(await readJsonBody(req)))
         }
+        if (req.method === 'POST' && subPath === '/api/wecom-export') {
+          const body = await readJsonBody(req)
+          return sendJson(res, 200, buildWecomDemandsXlsx({
+            demands: Array.isArray(body.demands) ? body.demands : [],
+            systemLabel: body.systemLabel || '',
+            metaDict: metaDictStore.load(),
+          }))
+        }
         if (req.method === 'GET' && subPath === '/api/meta-dict') {
           return sendJson(res, 200, metaDictStore.load())
         }
@@ -857,6 +990,9 @@ export function createKorinDeskHandler(options = {}) {
         if (req.method === 'POST' && subPath === '/api/pz/tasks/rm') {
           return sendJson(res, 200, await pzService.removeTask(await readJsonBody(req)))
         }
+        if (req.method === 'POST' && subPath === '/api/pz/execute-action') {
+          return sendJson(res, 200, await executePzAiAction(await readJsonBody(req)))
+        }
         if (req.method === 'GET' && subPath === '/api/local-tasks') {
           return sendJson(res, 200, { ok: true, data: localTaskStore.list() })
         }
@@ -895,6 +1031,27 @@ export function createKorinDeskHandler(options = {}) {
         }
         if (req.method === 'POST' && subPath === '/api/task-progress/rm') {
           return sendJson(res, 200, taskProgressStore.remove(await readJsonBody(req)))
+        }
+        if (req.method === 'GET' && subPath === '/api/task-attachments') {
+          return sendJson(res, 200, { ok: true, attachmentsMap: taskAttachmentStore.listAll() })
+        }
+        if (req.method === 'POST' && subPath === '/api/task-attachments/add') {
+          return sendJson(res, 200, taskAttachmentStore.add(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/task-attachments/rm') {
+          return sendJson(res, 200, taskAttachmentStore.remove(await readJsonBody(req)))
+        }
+        const taskAttachMatch = req.method === 'GET' && subPath.match(/^\/api\/task-attachments\/([a-zA-Z0-9_-]+)\/view$/)
+        if (taskAttachMatch) {
+          const { meta, buffer } = taskAttachmentStore.getFile(taskAttachMatch[1])
+          const isDownload = url.searchParams.get('download') === '1'
+          res.statusCode = 200
+          res.setHeader('Content-Type', meta.mime || 'application/octet-stream')
+          res.setHeader('Cache-Control', 'no-store')
+          const safeName = encodeURIComponent(meta.name || meta.id)
+          res.setHeader('Content-Disposition', `${isDownload ? 'attachment' : 'inline'}; filename*=UTF-8''${safeName}`)
+          res.end(buffer)
+          return
         }
         if (req.method === 'GET' && subPath === '/api/wecom-webhooks/config') {
           return sendJson(res, 200, loadWecomWebhookConfig())

@@ -137,11 +137,15 @@
     useEffect(function () {
       if (!open) return;
       resetForm(false);
+      if (props.initialDraft) {
+        if (props.initialDraft.title) setTitle(String(props.initialDraft.title));
+        if (props.initialDraft.detail) setDetail(String(props.initialDraft.detail));
+      }
       setToast('');
       setTimeout(function () {
         if (titleInputRef.current) titleInputRef.current.focus();
       }, 40);
-    }, [open, defaultSystem]);
+    }, [open, defaultSystem, props.initialDraft]);
 
     var moduleList = useMemo(function () {
       var bySys = metaDict && metaDict.modulesBySystem;
@@ -230,7 +234,7 @@
     function handleAiMatch() {
       if (!onAiMatchMeta) return;
       if (!String(title || '').trim() && !String(detail || '').trim()) {
-        setError('请先填写需求标题或说明，再使用 AI 匹配');
+        setError('Please enter a title or description before using AI Match');
         return;
       }
       setError('');
@@ -244,30 +248,30 @@
       })).then(function (res) {
         setAiMatching(false);
         if (!res || !res.ok) {
-          setAiHint('未匹配到合适标签');
+          setAiHint('No matching tags found');
           return;
         }
         var applied = [];
         if (Array.isArray(res.modules) && res.modules.length) {
           setSelectedModules(res.modules);
-          applied.push('模块');
+          applied.push('modules');
         }
         if (res.milestone) {
           setMilestone(res.milestone);
-          applied.push('里程碑');
+          applied.push('milestone');
         }
         if (res.quarter) setQuarter(res.quarter);
-        setAiHint(applied.length ? ('已自动填充' + applied.join('与')) : '未匹配到明确标签');
+        setAiHint(applied.length ? ('Auto-filled ' + applied.join(' & ')) : 'No clear match found');
       }).catch(function () {
         setAiMatching(false);
-        setAiHint('AI 匹配暂不可用');
+        setAiHint('AI Match temporarily unavailable');
       });
     }
 
     function submit(keepOpen) {
       var cleanTitle = String(title || '').trim();
       if (!cleanTitle) {
-        setError('请先填写需求标题');
+        setError('Please enter a spec title');
         if (titleInputRef.current) titleInputRef.current.focus();
         return;
       }
@@ -288,7 +292,7 @@
       });
       if (keepOpen) {
         resetForm(true);
-        setToast('已创建「' + cleanTitle + '」，可继续录入');
+        setToast('Created "' + cleanTitle + '" — ready for next');
         setTimeout(function () {
           setToast(function (cur) { return cur.indexOf(cleanTitle) >= 0 ? '' : cur; });
         }, 2600);
@@ -327,8 +331,8 @@
         // 极简纯白页头
         h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-6 py-4' },
           h('div', null,
-            h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, '新增需求'),
-            h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, '左侧描述需求内容与堵点，右侧配置归属、优先级与排期属性')
+            h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, 'New Spec'),
+            h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, 'Describe the spec & blockers on the left, configure system, priority & schedule on the right')
           ),
           h('button', {
             type: 'button',
@@ -345,12 +349,12 @@
           // 左栏：核心内容
           h('div', { className: 'flex flex-col gap-4 overflow-y-auto bg-white p-6' },
             h('div', null,
-              h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, '需求标题 *'),
+              h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, 'Title *'),
               h('input', {
                 ref: titleInputRef,
                 type: 'text',
                 value: title,
-                placeholder: '用一句话说清这个需求要解决什么问题...',
+                placeholder: 'Summarize the problem or feature in one line...',
                 onChange: function (e) { setTitle(e.target.value); if (error) setError(''); },
                 className: 'h-[38px] w-full rounded-[11px] border border-[#D4DFEE] bg-white px-3.5 text-[13.5px] font-semibold text-[#0F172A] placeholder:font-normal placeholder:text-[#94A3B8] outline-none focus:border-[#0022AB]'
               })
@@ -358,32 +362,32 @@
 
             h('div', { className: 'flex flex-1 flex-col' },
               h('div', { className: 'mb-1.5 flex items-center justify-between' },
-                h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, '详细说明 / 验收要点（选填）'),
+                h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Description / Acceptance Criteria (Optional)'),
                 !detail.trim() && h('button', {
                   type: 'button',
                   onClick: function () { setDetail(SPEC_TEMPLATE); },
                   className: 'text-[11px] font-medium text-[#0022AB] hover:underline'
-                }, '填入结构模板')
+                }, 'Insert template')
               ),
               h('textarea', {
                 value: detail,
                 onChange: function (e) { setDetail(e.target.value); },
                 rows: 8,
-                placeholder: '补充背景、核心规则、边界约束或上线验收标准...',
+                placeholder: 'Background, key rules, edge cases, or acceptance criteria...',
                 className: 'min-h-[168px] flex-1 w-full resize-none rounded-[12px] border border-[#D4DFEE] bg-white px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#0022AB]'
               })
             ),
 
             h('div', null,
               h('label', { className: 'mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-[#475569]' },
-                h('span', null, '卡点 / 堵点备注（选填）'),
-                remark.trim() && h('span', { className: 'rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C]' }, '将标为堵点')
+                h('span', null, 'Blocker / Risk Note (Optional)'),
+                remark.trim() && h('span', { className: 'rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-semibold text-[#C2410C]' }, 'Marked as blocker')
               ),
               h('textarea', {
                 value: remark,
                 onChange: function (e) { setRemark(e.target.value); },
                 rows: 2,
-                placeholder: '如有阻塞、外部依赖或待确认风险，记在这里...',
+                placeholder: 'External dependencies, risks, or open questions...',
                 className: 'w-full resize-none rounded-[11px] border border-[#E2E8F4] bg-[#FAFBFD] px-3.5 py-2 text-[12px] leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#F59E0B] focus:bg-white'
               })
             )
@@ -393,7 +397,7 @@
           h('div', { className: 'overflow-y-auto bg-[#FAFBFD] p-5 space-y-4' },
             // 归属系统
             h('div', null,
-              h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, '归属系统'),
+              h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, 'System'),
               h('div', { className: 'inline-flex w-full rounded-full border border-[#DCE4F2] bg-white p-1' },
                 SYSTEM_CHOICES.map(function (s) {
                   var active = system === s.id;
@@ -412,7 +416,7 @@
             // 优先级 + 状态
             h('div', { className: 'grid grid-cols-[minmax(0,1fr)_116px] gap-2.5' },
               h('div', null,
-                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, '优先级'),
+                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, 'Priority'),
                 h('div', { className: 'grid grid-cols-4 gap-1 rounded-[10px] border border-[#DCE4F2] bg-white p-1' },
                   PRIORITY_OPTIONS.map(function (p) {
                     var active = priority === p.id;
@@ -428,13 +432,15 @@
                 )
               ),
               h('div', null,
-                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, '状态'),
+                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, 'Status'),
                 h('select', {
                   value: status,
                   onChange: function (e) { setStatus(e.target.value); },
                   className: 'h-[36px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] font-semibold text-[#0F172A] outline-none cursor-pointer'
                 },
-                  STATUS_OPTIONS.map(function (st) { return h('option', { key: st, value: st }, st); })
+                  STATUS_OPTIONS.map(function (st) {
+                    return h('option', { key: st, value: st }, (window.KorinLabels ? window.KorinLabels.status(st) : st));
+                  })
                 )
               )
             ),
@@ -442,18 +448,18 @@
             // 产品模块（支持多选 + AI 匹配）
             h('div', null,
               h('div', { className: 'mb-1.5 flex items-center justify-between gap-2' },
-                h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, '产品模块'),
+                h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Modules'),
                 onAiMatchMeta && h('button', {
                   type: 'button',
                   disabled: aiMatching,
                   onClick: handleAiMatch,
                   className: 'inline-flex items-center gap-1 rounded-full border border-[#D4E1FC] bg-[#EEF3FE] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#0022AB] hover:bg-[#E1EAFF] disabled:opacity-50 transition-colors'
-                }, aiMatching ? 'AI 匹配中...' : '✨ AI 匹配模块/里程碑')
+                }, aiMatching ? 'Matching...' : '✨ AI Match')
               ),
               h('div', { className: 'flex flex-wrap gap-1.5' },
                 moduleList.map(function (mod) {
                   var active = selectedModules.indexOf(mod) >= 0;
-                  var tip = moduleDescMap[mod] ? (mod + '：' + moduleDescMap[mod]) : mod;
+                  var tip = moduleDescMap[mod] ? (mod + ': ' + moduleDescMap[mod]) : mod;
                   return h('button', {
                     key: mod,
                     type: 'button',
@@ -472,13 +478,13 @@
             // 目标里程碑 + 关联版本
             h('div', { className: 'space-y-3' },
               h('div', null,
-                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, '目标里程碑（选填）'),
+                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, 'Milestone (Optional)'),
                 h('select', {
                   value: milestone,
                   onChange: function (e) { handleSelectMilestone(e.target.value); },
                   className: 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] outline-none cursor-pointer'
                 },
-                  h('option', { value: '' }, '暂不指定里程碑'),
+                  h('option', { value: '' }, 'None'),
                   milestoneList.map(function (m) {
                     return h('option', { key: m.name, value: m.name },
                       cleanMilestoneLabel(m.name) + (m.quarter ? (' · ' + m.quarter) : '')
@@ -488,25 +494,25 @@
               ),
 
               h('div', null,
-                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, '纳入版本（选填）'),
+                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, 'Version (Optional)'),
                 h('select', {
                   value: versionId,
                   onChange: function (e) { handleSelectVersion(e.target.value); },
                   className: 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] outline-none cursor-pointer'
                 },
-                  h('option', { value: '' }, '待排期（进入需求池）'),
+                  h('option', { value: '' }, 'Unscheduled (Backlog Pool)'),
                   versionOptions.map(function (v) {
                     return h('option', { key: v.id, value: v.id },
-                      v.versionNo + ' · ' + getSystemShort(v.system) + ' · ' + v.status
+                      v.versionNo + ' · ' + getSystemShort(v.system) + ' · ' + (window.KorinLabels ? window.KorinLabels.status(v.status) : v.status)
                     );
                   })
                 )
               )
             ),
 
-            // 关联业务方（选填，不含中台）
+            // 关联业务方
             h('div', null,
-              h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, '关联业务方（选填，上线需通知）'),
+              h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, 'Stakeholders (Optional)'),
               h('div', { className: 'flex flex-wrap gap-1.5' },
                 BUSINESS_SIDE_OPTIONS.map(function (side) {
                   var active = businessSides.indexOf(side) >= 0;
@@ -527,23 +533,23 @@
 
         // 底部按钮栏
         h('div', { className: 'flex items-center justify-between border-t border-[#EEF2F8] bg-[#F8FAFD] px-6 py-3.5' },
-          h('span', { className: 'text-[11px] text-[#94A3B8]' }, '⌘ + Enter 快速创建'),
+          h('span', { className: 'text-[11px] text-[#94A3B8]' }, '⌘ + Enter to create'),
           h('div', { className: 'flex items-center gap-2' },
             h('button', {
               type: 'button',
               onClick: onClose,
               className: 'rounded-full border border-[#DCE4F2] bg-white px-4 py-1.5 text-[12px] font-medium text-[#64748B] hover:text-[#0F172A]'
-            }, '取消'),
+            }, 'Cancel'),
             h('button', {
               type: 'button',
               onClick: function () { submit(true); },
               className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-4 py-1.5 text-[12px] font-semibold text-[#0022AB] hover:bg-[#E1EAFF] transition-colors'
-            }, '创建并继续'),
+            }, 'Create & Continue'),
             h('button', {
               type: 'button',
               onClick: function () { submit(false); },
               className: 'rounded-full bg-[#0022AB] hover:bg-[#00187A] px-5 py-1.5 text-[12px] font-semibold text-white shadow-[0_4px_12px_rgba(0,34,171,0.22)] transition-all'
-            }, '创建需求')
+            }, 'Create Spec')
           )
         )
       )

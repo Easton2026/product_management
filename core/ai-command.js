@@ -5,7 +5,7 @@ const { extractJson } = require("./meta-matcher");
 const VALID_SYSTEMS = ["智链平台", "业务中台", "技术中台"];
 const VALID_STATUSES = ["规划中", "研发中", "测试中", "验收中", "已上线", "已取消"];
 const VALID_PRIORITIES = ["P0", "P1", "P2", "P3"];
-const VALID_BUSINESS_SIDES = ["天眼", "控制塔", "JusGo", "Juslink 自营", "4PL"];
+const VALID_BUSINESS_SIDES = ["天眼", "控制塔", "JusGo", "Juslink 自营", "4PL", "大数据"];
 
 function normalizeBusinessSides(raw) {
   if (raw === null || raw === undefined) return undefined;
@@ -24,6 +24,7 @@ function normalizeBusinessSides(raw) {
     else if (lower.includes("jusgo")) mapped = "JusGo";
     else if (s.includes("自营") || lower.includes("juslink")) mapped = "Juslink 自营";
     else if (lower.includes("4pl")) mapped = "4PL";
+    else if (s.includes("大数据")) mapped = "大数据";
     if (mapped && !seen.has(mapped)) {
       seen.add(mapped);
       out.push(mapped);
@@ -105,7 +106,7 @@ function resolveCanonical(raw, candidates) {
   return matches.length === 1 ? matches[0] : "";
 }
 
-function buildCommandPrompts({ instruction, currentPlan, history, demands, versions, tasks, assignedTasks, metaDict, activeSystem }) {
+function buildCommandPrompts({ instruction, currentPlan, history, demands, versions, tasks, assignedTasks, pzExtra, metaDict, activeSystem }) {
   const modules = Array.isArray(metaDict?.modules) ? metaDict.modules.filter(Boolean) : [];
   const milestones = (Array.isArray(metaDict?.milestones) ? metaDict.milestones : []).map((m) =>
     typeof m === "string" ? { name: m, quarter: "", targetDate: "", description: "" } : m
@@ -138,20 +139,37 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     "[",
     '  { "type": "update_demand", "demandId": "需求清单方括号里的真实ID", "changes": { "system": "智链平台", "priority": "P0" }, "reason": "简短理由" },',
     '  { "type": "create_demand", "demand": { "title": "标题", "detail": "详情", "system": "业务中台", "status": "规划中", "priority": "P1", "version": "", "modules": ["中台-Token 计费与成本中心"], "milestone": "中台 - M4 商业化结算闭环", "quarter": "2027-Q2", "acceptance_date": "", "planned_launch_date": "" }, "reason": "新建说明" },',
-    '  { "type": "create_task", "text": "明天下午3点和王总开会确认方案", "reason": "新建 planZeal 任务" },',
+    '  { "type": "create_task", "text": "明天下午3点和王总开会确认方案", "meeting": "pending", "materials": "pending", "reason": "新建 planZeal 任务" },',
     '  { "type": "complete_task", "taskId": "个人Task清单方括号里的真实ID", "done": true, "reason": "标记完成" },',
-    '  { "type": "move_task", "taskId": "个人Task清单方括号里的真实ID", "quadrant": "q1", "reason": "调整为紧急且重要" }',
+    '  { "type": "move_task", "taskId": "个人Task清单方括号里的真实ID", "quadrant": "q1", "reason": "调整为紧急且重要" },',
+    '  { "type": "edit_task", "taskId": "真实ID", "changes": { "title": "新标题", "deadline": "2026-12-10", "stakeholders": ["张三"], "okr": "OKR名称", "milestone": "里程碑", "teamMilestone": "团队里程碑" }, "reason": "修改任务字段" },',
+    '  { "type": "block_task", "taskId": "真实ID", "reasons": ["confirm", "approval"], "reason": "设置阻塞（none清空）" },',
+    '  { "type": "meeting_task", "taskId": "真实ID", "stage": "pending", "reason": "待约会议（none|pending|scheduled）" },',
+    '  { "type": "materials_task", "taskId": "真实ID", "state": "pending", "reason": "待收材料（pending|received）" },',
+    '  { "type": "step_task", "taskId": "真实ID", "stepAction": "add", "title": "补充步骤", "n": 1, "reason": "步骤增删/勾选（add|done|undo|rm）" },',
+    '  { "type": "assign_task", "taskId": "真实ID", "to": "成员名（或none撤回）", "reason": "指派给团队成员" },',
+    '  { "type": "remove_task", "taskId": "真实ID", "reason": "仅用户明确要求删除该任务时使用" },',
+    '  { "type": "okr_add", "name": "OKR名称", "weight": 30, "description": "说明", "reason": "新增 OKR" },',
+    '  { "type": "okr_edit", "okrId": "OKR真实ID", "name": "新名称", "weight": 40, "reason": "修改 OKR" },',
+    '  { "type": "okr_archive", "okrId": "OKR真实ID", "reason": "归档 OKR" },',
+    '  { "type": "okr_restore", "okrId": "OKR真实ID", "reason": "恢复 OKR" },',
+    '  { "type": "milestone_add", "okr": "所属OKR名称或ID", "quarter": "Q1", "title": "里程碑标题", "year": 2027, "reason": "新增里程碑" },',
+    '  { "type": "milestone_edit", "milestoneId": "里程碑ID", "title": "新标题", "reason": "修改里程碑" },',
+    '  { "type": "milestone_status", "milestoneId": "里程碑ID", "status": "done", "reason": "修改里程碑状态（pending|in-progress|done）" },',
+    '  { "type": "digest_snapshot", "reason": "推送紧急重要任务为摘要快照" },',
+    '  { "type": "digest_send", "reason": "立即发送个人企业微信每日摘要（仅用户明确要求发送时）" }',
     "]",
     "```",
     "",
     "动作严格白名单：",
-    "- 只允许 update_demand、create_demand、create_task、complete_task、move_task，严禁删除任何需求或任务。",
-    "- 主管指派任务（planZeal 主管指派清单）为只读数据，**只能查询与分析，绝对不要对主管指派任务生成 complete_task 或 move_task**。",
+    "- 允许的动作类型：需求类（update_demand、create_demand）；planZeal 任务类（create_task、complete_task、move_task、edit_task、block_task、meeting_task、materials_task、step_task、assign_task、remove_task）；planZeal OKR/里程碑类（okr_add、okr_edit、okr_archive、okr_restore、milestone_add、milestone_edit、milestone_status）；摘要类（digest_snapshot、digest_send）。",
+    "- 严禁删除任何需求；仅当用户明确要求删除某条个人 Task 时才可输出 remove_task。",
+    "- 主管指派任务（planZeal 主管指派清单）为只读数据，**只能查询与分析，绝对不要对主管指派任务生成任何写动作**。",
     "- demandId 必须严格来自下方【当前需求清单】方括号里的 id；taskId 必须严格来自【planZeal 个人任务清单】方括号里的 id。",
     "- move_task 的 quadrant 只能是 \"q1\"（紧急且重要）| \"q2\"（重要不紧急）| \"q3\"（紧急不重要）| \"q4\"（常规事项）。",
     "- system 只能是 \"智链平台\" | \"业务中台\" | \"技术中台\"；status 只能是 \"规划中\" | \"研发中\" | \"测试中\" | \"验收中\" | \"已上线\" | \"已取消\"；priority 只能是 \"P0\" | \"P1\" | \"P2\" | \"P3\"。",
     "- modules 必须是下方【可选产品模块】里的完整名称数组（1~2 个）；milestone 必须是【可选里程碑】里的完整名称。",
-    "- business_side 只能是 [\"天眼\", \"控制塔\", \"JusGo\", \"Juslink 自营\", \"4PL\"] 的子数组（清空传 []）。",
+    "- business_side 只能是 [\"天眼\", \"控制塔\", \"JusGo\", \"Juslink 自营\", \"4PL\", \"大数据\"] 的子数组（清空传 []）。",
     "- acceptance_date / planned_launch_date 为 YYYY-MM-DD（清空传 \"\"）。",
     "- 如果提供了【当前待确认方案】，用户新指令是在其基础上增量微调，请返回修订后的完整最新动作数组（保留未要求移除的项）。",
   ].join("\n");
@@ -249,6 +267,32 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
         }).join("\n")
       : "（暂无主管指派任务）"
   );
+
+  if (pzExtra && typeof pzExtra === "object") {
+    const extraBlocks = [];
+    const safeJson = (v, maxLen = 2800) => {
+      try {
+        const s = JSON.stringify(v);
+        return s.length > maxLen ? s.slice(0, maxLen) + "...(truncated)" : s;
+      } catch {
+        return "";
+      }
+    };
+    if (pzExtra.okrs) extraBlocks.push("【planZeal 个人 OKR】\n" + safeJson(pzExtra.okrs));
+    if (pzExtra.milestones) extraBlocks.push("【planZeal 个人里程碑】\n" + safeJson(pzExtra.milestones));
+    if (pzExtra.teamMilestones) extraBlocks.push("【planZeal 团队主管里程碑】\n" + safeJson(pzExtra.teamMilestones));
+    if (pzExtra.calendarEvents) extraBlocks.push("【planZeal 日历日程（近两周，只读）】\n" + safeJson(pzExtra.calendarEvents));
+    if (pzExtra.reportFocus) extraBlocks.push("【planZeal 今日 AI 焦点】\n" + safeJson(pzExtra.reportFocus));
+    if (pzExtra.reportPlan) extraBlocks.push("【planZeal 本周计划】\n" + safeJson(pzExtra.reportPlan));
+    if (pzExtra.reportRecap) extraBlocks.push("【planZeal 近期周回顾】\n" + safeJson(pzExtra.reportRecap));
+    if (pzExtra.reportProgress) extraBlocks.push("【planZeal 进度连击】\n" + safeJson(pzExtra.reportProgress));
+    if (pzExtra.digestStatus) extraBlocks.push("【planZeal 每日摘要状态】\n" + safeJson(pzExtra.digestStatus));
+    if (pzExtra.repos) extraBlocks.push("【planZeal 追踪仓库】\n" + safeJson(pzExtra.repos));
+    if (pzExtra.plans) extraBlocks.push("【planZeal 仓库 Plan 总结】\n" + safeJson(pzExtra.plans));
+    if (extraBlocks.length) {
+      userParts.push("", ...extraBlocks);
+    }
+  }
 
   const validHistory = (Array.isArray(history) ? history : []).slice(-6);
   if (validHistory.length) {
@@ -504,6 +548,8 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
         actionKey: `task_new:${idx}:${text.slice(0, 24)}`,
         type: "create_task",
         text,
+        meeting: act.meeting === "pending" || act.meeting === "scheduled" ? act.meeting : undefined,
+        materials: act.materials === "pending" ? "pending" : undefined,
         title: text,
         reason: String(act.reason || "").trim() || "新建 planZeal 任务",
       });
@@ -539,12 +585,201 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
         quadrant: q,
         reason: String(act.reason || "").trim() || `调整象限至 ${q.toUpperCase()}`,
       });
+      return;
+    }
+
+    if (type === "edit_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      const changes = act.changes && typeof act.changes === "object" ? act.changes : {};
+      if (!target || !Object.keys(changes).length) return;
+      cleanActions.push({
+        actionKey: `task_edit:${target.id}:${idx}`,
+        type: "edit_task",
+        taskId: String(target.id),
+        title: target.title,
+        changes,
+        reason: String(act.reason || "").trim() || "修改任务字段",
+      });
+      return;
+    }
+
+    if (type === "block_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      if (!target) return;
+      const rawReasons = Array.isArray(act.reasons) ? act.reasons : [act.reasons];
+      const reasons = rawReasons.map((r) => String(r || "").trim().toLowerCase()).filter((r) => ["confirm", "approval", "none"].includes(r));
+      cleanActions.push({
+        actionKey: `task_block:${target.id}`,
+        type: "block_task",
+        taskId: String(target.id),
+        title: target.title,
+        reasons: reasons.length ? reasons : ["none"],
+        reason: String(act.reason || "").trim() || "更新阻塞状态",
+      });
+      return;
+    }
+
+    if (type === "meeting_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      const stage = String(act.stage || "").trim().toLowerCase();
+      if (!target || !["none", "pending", "scheduled"].includes(stage)) return;
+      cleanActions.push({
+        actionKey: `task_meeting:${target.id}`,
+        type: "meeting_task",
+        taskId: String(target.id),
+        title: target.title,
+        stage,
+        reason: String(act.reason || "").trim() || `会议状态：${stage}`,
+      });
+      return;
+    }
+
+    if (type === "materials_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      const state = String(act.state || "").trim().toLowerCase();
+      if (!target || !["pending", "received"].includes(state)) return;
+      cleanActions.push({
+        actionKey: `task_materials:${target.id}`,
+        type: "materials_task",
+        taskId: String(target.id),
+        title: target.title,
+        state,
+        reason: String(act.reason || "").trim() || `材料状态：${state}`,
+      });
+      return;
+    }
+
+    if (type === "step_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      const stepAction = String(act.stepAction || act.action || "").trim().toLowerCase();
+      if (!target || !["add", "done", "undo", "rm"].includes(stepAction)) return;
+      cleanActions.push({
+        actionKey: `task_step:${target.id}:${idx}`,
+        type: "step_task",
+        taskId: String(target.id),
+        title: target.title,
+        stepAction,
+        stepTitle: String(act.stepTitle || act.title || "").trim(),
+        n: act.n,
+        hours: act.hours,
+        reason: String(act.reason || "").trim() || `步骤操作 (${stepAction})`,
+      });
+      return;
+    }
+
+    if (type === "assign_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      const to = Array.isArray(act.to) ? act.to.join(",") : String(act.to || "").trim();
+      if (!target || !to) return;
+      cleanActions.push({
+        actionKey: `task_assign:${target.id}`,
+        type: "assign_task",
+        taskId: String(target.id),
+        title: target.title,
+        to,
+        reason: String(act.reason || "").trim() || `指派给 ${to}`,
+      });
+      return;
+    }
+
+    if (type === "remove_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      if (!target) return;
+      cleanActions.push({
+        actionKey: `task_rm:${target.id}`,
+        type: "remove_task",
+        taskId: String(target.id),
+        title: target.title,
+        reason: String(act.reason || "").trim() || "删除任务",
+      });
+      return;
+    }
+
+    if (type === "okr_add") {
+      const name = String(act.name || "").trim();
+      if (!name) return;
+      cleanActions.push({
+        actionKey: `okr_add:${idx}:${name.slice(0, 16)}`,
+        type: "okr_add",
+        name,
+        title: name,
+        weight: act.weight,
+        description: act.description,
+        color: act.color,
+        reason: String(act.reason || "").trim() || "新增 OKR",
+      });
+      return;
+    }
+
+    if (type === "okr_edit" || type === "okr_archive" || type === "okr_restore") {
+      const okrId = String(act.okrId || act.id || "").trim();
+      if (!okrId) return;
+      cleanActions.push({
+        actionKey: `${type}:${okrId}:${idx}`,
+        type,
+        okrId,
+        title: String(act.name || act.title || okrId).trim(),
+        name: act.name,
+        weight: act.weight,
+        description: act.description,
+        color: act.color,
+        reason: String(act.reason || "").trim() || type,
+      });
+      return;
+    }
+
+    if (type === "milestone_add") {
+      const okr = String(act.okr || "").trim();
+      const quarter = String(act.quarter || "").trim();
+      const title = String(act.title || "").trim();
+      if (!okr || !quarter || !title) return;
+      cleanActions.push({
+        actionKey: `ms_add:${idx}:${title.slice(0, 16)}`,
+        type: "milestone_add",
+        okr,
+        quarter,
+        title,
+        year: act.year,
+        reason: String(act.reason || "").trim() || `新增里程碑 (${quarter})`,
+      });
+      return;
+    }
+
+    if (type === "milestone_edit" || type === "milestone_status") {
+      const milestoneId = String(act.milestoneId || act.id || "").trim();
+      if (!milestoneId) return;
+      cleanActions.push({
+        actionKey: `${type}:${milestoneId}:${idx}`,
+        type,
+        milestoneId,
+        title: String(act.title || milestoneId).trim(),
+        status: act.status,
+        year: act.year,
+        reason: String(act.reason || "").trim() || type,
+      });
+      return;
+    }
+
+    if (type === "digest_snapshot" || type === "digest_send") {
+      cleanActions.push({
+        actionKey: `${type}:${idx}`,
+        type,
+        title: type === "digest_send" ? "发送个人企业微信每日摘要" : "推送紧急重要任务为摘要快照",
+        reason: String(act.reason || "").trim() || (type === "digest_send" ? "发送个人企微摘要" : "推送摘要快照"),
+      });
     }
   });
 
   const updCount = cleanActions.filter((a) => a.type === "update_demand").length;
   const newCount = cleanActions.filter((a) => a.type === "create_demand").length;
-  const taskCount = cleanActions.filter((a) => a.type === "create_task" || a.type === "complete_task" || a.type === "move_task").length;
+  const taskCount = cleanActions.filter((a) => a.type !== "update_demand" && a.type !== "create_demand").length;
   const fallbackReply = cleanActions.length
     ? `已生成执行方案（共 ${cleanActions.length} 项），确认后即可执行。`
     : "未识别到需要变更的条目，你可以直接提问或补充说明要操作的需求/任务。";

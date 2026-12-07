@@ -141,17 +141,20 @@
   }
 
   function extractDemandBlockers(item) {
-    var logs = Array.isArray(item && item.logs) ? item.logs : [];
+    var df = (item && item.demand_fields) || {};
     var out = [];
+    var explicitRemark = cleanHtmlText(df.wecom_remark || df.blocker || '');
+    if (explicitRemark) out.push(explicitRemark.slice(0, 140));
+    var logs = Array.isArray(item && item.logs) ? item.logs : [];
     logs.forEach(function (l) {
       if (!l) return;
       var tag = String(l.tag || l.type || l.category || '').trim();
       var text = cleanHtmlText(l.log || l.content || l.text || '');
       if (!text) return;
-      if (tag === '卡点' || /阻断|卡点|阻塞/.test(text)) {
+      if (tag === '卡点' || text.indexOf('【卡点/备注】') >= 0) {
         var idx = text.indexOf('【卡点/备注】');
         var cleanBlocker = idx >= 0 ? text.slice(idx + '【卡点/备注】'.length).trim() : text;
-        if (cleanBlocker) out.push(cleanBlocker.slice(0, 140));
+        if (cleanBlocker && out.indexOf(cleanBlocker.slice(0, 140)) < 0) out.push(cleanBlocker.slice(0, 140));
       }
     });
     return out.slice(0, 2);
@@ -272,6 +275,19 @@
       return String(a.system).localeCompare(String(b.system));
     });
 
+    var formatLocalYmd = function (raw) {
+      if (!raw) return '';
+      var s = String(raw).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      var d = new Date(s);
+      if (isNaN(d.getTime())) return s.slice(0, 10);
+      var y = d.getFullYear();
+      var m = String(d.getMonth() + 1).padStart(2, '0');
+      var day = String(d.getDate()).padStart(2, '0');
+      return y + '-' + m + '-' + day;
+    };
+
+    var completedAffairs = [];
     var otherAffairs = [];
     if (Array.isArray(pzTasks)) {
       var qLabelMap = {
@@ -281,15 +297,43 @@
         not_urgent_not_important: '常规'
       };
       pzTasks.forEach(function (t) {
-        if (!t || (!t.__assigned && t.status === 'done')) return;
+        if (!t) return;
+        var isDone = t.status === 'done' || Boolean(t.completedAt && t.status !== 'todo' && t.status !== 'in_progress');
+        var steps = Array.isArray(t.steps) ? t.steps : [];
+        var doneSteps = steps.filter(function (s) { return s && (s.done || s.completed); }).length;
+
+        if (isDone) {
+          var doneYmd = formatLocalYmd(t.completedAt || t.updatedAt || t.deadline);
+          if (!doneYmd || doneYmd < weekMeta.weekStart || doneYmd > weekMeta.weekEnd) return;
+          completedAffairs.push({
+            key: 'pz_done_' + t.id,
+            kind: 'pz',
+            pzId: t.id,
+            isDone: true,
+            completedDate: doneYmd,
+            isAssigned: Boolean(t.__assigned),
+            leaderName: String(t.leaderName || '').trim(),
+            title: t.title || '未命名任务',
+            deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
+            quadrant: t.quadrant || 'not_urgent_not_important',
+            quadrantLabel: qLabelMap[t.quadrant] || '常规',
+            priorityScore: Number(t.priorityScore) || 0,
+            stepsCount: steps.length,
+            doneStepsCount: doneSteps,
+            status: '已完成',
+            relation: t.__assigned ? ('主管指派·' + (t.leaderName || '')) : (t.okrName || (Array.isArray(t.stakeholders) && t.stakeholders.length ? t.stakeholders.join('、') : '')),
+            latestProgress: String(t.latestProgress || '').trim(),
+            summary: cleanHtmlText(t.description || '')
+          });
+          return;
+        }
+
         var st = t.__assigned ? ('指派' + (t.leaderName ? ('·' + t.leaderName) : '')) : (qLabelMap[t.quadrant] || '进行中');
         if (!t.__assigned) {
           if (Array.isArray(t.blockedReasons) && t.blockedReasons.length) st = '等待中';
           else if (Number(t.meetingStage) === 1) st = '待约会';
           else if (Number(t.materialsPending) === 1) st = '待收材料';
         }
-        var steps = Array.isArray(t.steps) ? t.steps : [];
-        var doneSteps = steps.filter(function (s) { return s && (s.done || s.completed); }).length;
         otherAffairs.push({
           key: 'pz_' + t.id,
           kind: 'pz',
@@ -312,7 +356,24 @@
     } else {
       (dailyAffairs || []).forEach(function (item) {
         var st = String(item.status || '处理中').trim();
-        if (/(完|结束|关闭|取消)/.test(st)) return;
+        if (/(取消)/.test(st)) return;
+        if (/(完|结束|关闭)/.test(st)) {
+          var doneYmd = formatLocalYmd(item.updated_at || item.end_date);
+          if (doneYmd && doneYmd >= weekMeta.weekStart && doneYmd <= weekMeta.weekEnd) {
+            completedAffairs.push({
+              key: 'affair_done_' + item.id,
+              kind: 'affair',
+              itemId: item.id,
+              isDone: true,
+              completedDate: doneYmd,
+              title: item.title || '未命名事务',
+              status: '已完成',
+              relation: String(item.special || item.associated_party || '').trim(),
+              summary: cleanHtmlText(item.current_log || (item.logs && item.logs[0] && item.logs[0].log) || '')
+            });
+          }
+          return;
+        }
         otherAffairs.push({
           key: 'affair_' + item.id,
           kind: 'affair',
@@ -325,9 +386,14 @@
       });
     }
 
+    completedAffairs.sort(function (a, b) {
+      return String(b.completedDate || '').localeCompare(String(a.completedDate || ''));
+    });
+
     return {
       launchedOrReady: launchedOrReady,
       inProgress: inProgress,
+      completedAffairs: completedAffairs,
       otherAffairs: otherAffairs
     };
   }
@@ -482,6 +548,10 @@
     return groups;
   }
 
+  function trStatus(s) {
+    return (window.KorinLabels && window.KorinLabels.status) ? window.KorinLabels.status(s) : s;
+  }
+
   function VersionDemandGroupCard(props) {
     var index = props.index;
     var title = props.title;
@@ -493,77 +563,64 @@
     var onOpenItemById = props.onOpenItemById;
     var onOpenVersionNo = props.onOpenVersionNo;
 
-    return h('div', {
-      className: 'rounded-[18px] border border-[#E9EEF5] bg-white px-6 py-5 shadow-[0_2px_14px_rgba(15,23,42,0.025)]'
-    },
-      h('div', { className: 'flex items-center gap-2.5 mb-4' },
-        h('span', {
-          style: { background: accentBg, color: accentColor },
-          className: 'flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-bold'
-        }, index),
-        h('h3', { className: 'text-[17px] font-bold tracking-[-0.015em] text-[#0F172A]' }, title)
+    var totalItems = versionGroups.reduce(function (sum, vg) { return sum + (vg.items ? vg.items.length : 0); }, 0);
+
+    return h('div', { className: 'space-y-2.5' },
+      h('div', { className: 'flex items-center justify-between px-0.5' },
+        h('div', { className: 'flex items-center gap-2' },
+          h('span', {
+            style: { background: accentBg, color: accentColor },
+            className: 'flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold'
+          }, index),
+          h('h3', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, title)
+        ),
+        totalItems > 0 && h('span', { className: 'text-[12px] text-[#94A3B8] tabular-nums' }, totalItems + (totalItems === 1 ? ' item' : ' items'))
       ),
 
       versionGroups.length === 0
-        ? h('div', { className: 'py-4 text-[13.5px] text-[#94A3B8]' }, emptyText)
-        : h('div', { className: 'space-y-3.5' },
+        ? h('div', { className: 'rounded-[14px] border border-[#E9EEF5] bg-white px-5 py-4 text-[13px] text-[#94A3B8]' }, emptyText)
+        : h('div', { className: 'overflow-hidden rounded-[14px] border border-[#E5ECF8] bg-white divide-y divide-[#EEF2F8]' },
             versionGroups.map(function (vg) {
-              var stStyle = PROGRESS_STATUS_STYLE[vg.displayState] || { bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' };
-              return h('div', {
-                key: vg.versionNo,
-                className: 'rounded-[16px] border border-[#DCE6F8] bg-[#F8FAFF]/80 overflow-hidden'
-              },
-                // Version box header: Version No + Status + Business Groups (only if non-empty)
-                h('div', { className: 'flex flex-wrap items-center justify-between gap-2 border-b border-[#E5ECF8] bg-[#EEF3FE]/55 px-4 py-2.5' },
-                  h('div', { className: 'flex flex-wrap items-center gap-2' },
+              var stStyle = PROGRESS_STATUS_STYLE[vg.displayState] || { color: '#64748B' };
+              return h('div', { key: vg.versionNo },
+                h('div', { className: 'flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFD] px-4 py-2 border-b border-[#F1F5F9]' },
+                  h('div', { className: 'flex items-center gap-2.5' },
                     vg.isUnversioned
-                      ? h('span', {
-                          className: 'inline-flex items-center rounded-full px-3 py-0.5 text-[12px] font-bold tracking-wide bg-[#475569] text-white'
-                        }, vg.versionNo)
+                      ? h('span', { className: 'text-[12.5px] font-semibold text-[#64748B]' }, 'Unassigned')
                       : h('button', {
                           type: 'button',
-                          title: '点击查看版本详情',
+                          title: 'View release details',
                           onClick: function () { if (onOpenVersionNo) onOpenVersionNo(vg.versionNo); },
-                          className: 'inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[12px] font-bold tracking-wide bg-[#0022AB] text-white cursor-pointer transition hover:bg-[#00187A] hover:shadow-[0_2px_8px_rgba(0,34,171,0.28)]'
+                          className: 'text-[13px] font-bold text-[#0022AB] hover:underline cursor-pointer'
                         }, vg.versionNo),
                     vg.displayState && h('span', {
-                      style: { background: stStyle.bg, color: stStyle.color, borderColor: stStyle.border },
-                      className: 'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold'
-                    }, vg.displayState)
+                      style: { color: stStyle.color },
+                      className: 'text-[11.5px] font-semibold'
+                    }, '· ' + trStatus(vg.displayState))
                   ),
-                  vg.businessGroups.length > 0 && h('div', { className: 'flex flex-wrap items-center gap-1.5' },
-                    h('span', { className: 'text-[11px] text-[#64748B]' }, '影响业务组'),
-                    vg.businessGroups.map(function (g) {
-                      return h('span', {
-                        key: g,
-                        className: 'rounded-full border border-[#D4DFEE] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#334155]'
-                      }, g);
-                    })
+                  vg.businessGroups.length > 0 && h('span', { className: 'text-[11.5px] text-[#64748B]' },
+                    'Impact: ' + vg.businessGroups.join(', ')
                   )
                 ),
 
-                // Demands inside version box: multi-column compact cards
-                h('div', {
-                  className: 'grid gap-3 p-3.5 bg-[#FAFBFD] ' + (vg.items.length >= 3 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2')
-                },
+                h('div', { className: 'divide-y divide-[#F1F5F9]' },
                   vg.items.map(function (item) {
-                    var itemSt = showItemStatus && item.status && (vg.isUnversioned || item.status !== vg.displayState)
-                      ? (PROGRESS_STATUS_STYLE[item.status] || { bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' })
-                      : null;
+                    var showRowStatus = showItemStatus && item.status && (vg.isUnversioned || item.status !== vg.displayState);
+                    var itemSt = showRowStatus ? (PROGRESS_STATUS_STYLE[item.status] || { color: '#64748B' }) : null;
                     return h('button', {
                       key: item.key,
                       type: 'button',
                       onClick: function () { if (onOpenItemById) onOpenItemById(item.itemId); },
-                      className: 'group flex flex-col justify-between rounded-[12px] border border-[#E5ECF8] bg-white px-3.5 py-3 text-left shadow-[0_1px_4px_rgba(15,23,42,0.025)] transition hover:border-[#0022AB]/45 hover:shadow-[0_4px_12px_rgba(0,34,171,0.07)]'
+                      className: 'group flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition hover:bg-[#F8FAFF]'
                     },
-                      h('div', { className: 'flex items-start justify-between gap-2' },
-                        h('div', { className: 'text-[13.5px] font-semibold leading-snug text-[#0F172A] group-hover:text-[#0022AB] transition' }, item.title),
-                        itemSt && h('span', {
-                          style: { background: itemSt.bg, color: itemSt.color, borderColor: itemSt.border },
-                          className: 'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-none'
-                        }, item.status)
+                      h('div', { className: 'min-w-0 flex-1 space-y-0.5' },
+                        h('div', { className: 'text-[13.5px] font-medium text-[#0F172A] group-hover:text-[#0022AB] transition leading-snug' }, item.title),
+                        item.summary && h('div', { className: 'text-[12px] text-[#64748B] leading-relaxed line-clamp-1' }, item.summary)
                       ),
-                      item.summary && h('div', { className: 'mt-1.5 text-[12px] leading-relaxed text-[#64748B] line-clamp-2' }, item.summary)
+                      itemSt && h('span', {
+                        style: { color: itemSt.color },
+                        className: 'shrink-0 pt-0.5 text-[11.5px] font-semibold'
+                      }, trStatus(item.status))
                     );
                   })
                 )
@@ -590,12 +647,61 @@
     var target = parseDateKey(d);
     var diffDays = target ? Math.round((target.getTime() - today.getTime()) / (24 * 3600 * 1000)) : 999;
     if (diffDays < 0) {
-      return { text: '已逾期 ' + d.slice(5), bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' };
+      return { text: 'Overdue ' + d.slice(5), bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' };
     }
     if (diffDays <= 14) {
-      return { text: '截止 ' + d.slice(5), bg: '#EEF3FE', color: '#0022AB', border: '#C7D7FE' };
+      return { text: 'Due ' + d.slice(5), bg: '#EEF3FE', color: '#0022AB', border: '#C7D7FE' };
     }
-    return { text: '截止 ' + d.slice(5), bg: '#F8FAFC', color: '#64748B', border: '#E2E8F0' };
+    return { text: 'Due ' + d.slice(5), bg: '#F8FAFC', color: '#64748B', border: '#E2E8F0' };
+  }
+
+  function CompletedAffairsCard(props) {
+    var affairs = props.affairs || [];
+    var onOpenTasks = props.onOpenTasks;
+    var onOpenItemById = props.onOpenItemById;
+
+    return h('div', { className: 'space-y-2.5' },
+      h('div', { className: 'flex items-center justify-between px-0.5' },
+        h('div', { className: 'flex items-center gap-2' },
+          h('span', {
+            style: { background: '#ECFDF5', color: '#059669' },
+            className: 'flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold'
+          }, '3'),
+          h('h3', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, 'Completed This Week')
+        ),
+        affairs.length > 0 && h('span', { className: 'text-[12px] text-[#059669] tabular-nums' }, affairs.length + (affairs.length === 1 ? ' item' : ' items'))
+      ),
+
+      affairs.length === 0
+        ? h('div', { className: 'rounded-[14px] border border-[#E9EEF5] bg-white px-5 py-4 text-[13px] text-[#94A3B8]' }, 'No completed tasks this week')
+        : h('div', { className: 'overflow-hidden rounded-[14px] border border-[#E5ECF8] bg-white divide-y divide-[#F1F5F9]' },
+            affairs.map(function (item) {
+              var doneShort = item.completedDate ? item.completedDate.slice(5).replace('-', '/') : '';
+              var desc = item.latestProgress || item.summary;
+              return h('button', {
+                key: item.key,
+                type: 'button',
+                onClick: function () {
+                  if (item.kind === 'pz' && onOpenTasks) onOpenTasks();
+                  else if (item.itemId && onOpenItemById) onOpenItemById(item.itemId);
+                },
+                className: 'group flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition hover:bg-[#F7FDF9]'
+              },
+                h('div', { className: 'flex min-w-0 flex-1 items-start gap-2.5' },
+                  h('span', { className: 'mt-0.5 shrink-0 text-[12px] font-bold text-[#059669]' }, '✓'),
+                  h('div', { className: 'min-w-0 flex-1 space-y-0.5' },
+                    h('div', { className: 'text-[13.5px] font-medium text-[#0F172A] group-hover:text-[#047857] transition leading-snug' }, item.title),
+                    desc && h('div', { className: 'text-[12px] text-[#64748B] leading-relaxed line-clamp-1' }, desc)
+                  )
+                ),
+                h('div', { className: 'flex shrink-0 items-center gap-2.5 pt-0.5 text-[11.5px] text-[#94A3B8] tabular-nums' },
+                  item.stepsCount > 0 && h('span', null, item.doneStepsCount + '/' + item.stepsCount),
+                  doneShort && h('span', { className: 'text-[#059669] font-medium' }, 'Done ' + doneShort)
+                )
+              );
+            })
+          )
+    );
   }
 
   function OngoingAffairsCard(props) {
@@ -627,64 +733,44 @@
       var leader = assignedItems[0].leaderName;
       groups.push({
         key: 'assigned',
-        title: '主管指派' + (leader ? (' · ' + leader) : ''),
-        badgeBg: '#B45309',
-        headerBg: '#FFFBEB',
-        border: '#FDE68A',
+        title: 'Assigned' + (leader ? (' · ' + leader) : ''),
         items: assignedItems
       });
     }
     if (personalItems.length > 0) {
       groups.push({
         key: 'personal',
-        title: '个人待办',
-        badgeBg: '#0022AB',
-        headerBg: '#EEF3FE',
-        border: '#DCE6F8',
+        title: 'My Tasks',
         items: personalItems
       });
     }
 
-    return h('div', {
-      className: 'rounded-[18px] border border-[#E9EEF5] bg-white px-6 py-5 shadow-[0_2px_14px_rgba(15,23,42,0.025)]'
-    },
-      h('div', { className: 'flex items-center justify-between gap-2.5 mb-4' },
-        h('div', { className: 'flex items-center gap-2.5' },
+    return h('div', { className: 'space-y-2.5' },
+      h('div', { className: 'flex items-center justify-between px-0.5' },
+        h('div', { className: 'flex items-center gap-2' },
           h('span', {
             style: { background: '#EEF2FF', color: '#0022AB' },
-            className: 'flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-bold'
-          }, '3'),
-          h('h3', { className: 'text-[17px] font-bold tracking-[-0.015em] text-[#0F172A]' }, '正在执行的其他事务')
+            className: 'flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold'
+          }, '4'),
+          h('h3', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, 'Ongoing Tasks')
         ),
-        affairs.length > 0 && h('span', { className: 'text-[11.5px] text-[#94A3B8]' }, '按截止日期由近到远排序')
+        affairs.length > 0 && h('span', { className: 'text-[12px] text-[#94A3B8] tabular-nums' }, affairs.length + (affairs.length === 1 ? ' item' : ' items') + ' · by due date')
       ),
 
       groups.length === 0
-        ? h('div', { className: 'py-4 text-[13.5px] text-[#94A3B8]' }, '本周暂无正在执行的其他事务')
-        : h('div', { className: 'space-y-3.5' },
+        ? h('div', { className: 'rounded-[14px] border border-[#E9EEF5] bg-white px-5 py-4 text-[13px] text-[#94A3B8]' }, 'No ongoing tasks this week')
+        : h('div', { className: 'overflow-hidden rounded-[14px] border border-[#E5ECF8] bg-white divide-y divide-[#EEF2F8]' },
             groups.map(function (g) {
-              return h('div', {
-                key: g.key,
-                style: { borderColor: g.border },
-                className: 'rounded-[16px] border bg-[#FAFBFD] overflow-hidden'
-              },
-                h('div', {
-                  style: { background: g.headerBg, borderColor: g.border },
-                  className: 'flex items-center justify-between border-b px-4 py-2.5'
-                },
-                  h('span', {
-                    style: { background: g.badgeBg },
-                    className: 'inline-flex items-center rounded-full px-3 py-0.5 text-[12px] font-bold text-white'
-                  }, g.title),
-                  h('span', { className: 'text-[11.5px] font-semibold text-[#64748B]' }, g.items.length + ' 项')
+              return h('div', { key: g.key },
+                groups.length > 1 && h('div', { className: 'flex items-center justify-between bg-[#F8FAFD] px-4 py-2 border-b border-[#F1F5F9]' },
+                  h('span', { className: 'text-[12px] font-semibold text-[#475569]' }, g.title),
+                  h('span', { className: 'text-[11.5px] text-[#94A3B8] tabular-nums' }, g.items.length)
                 ),
-                h('div', {
-                  className: 'grid gap-3 p-3.5 ' + (g.items.length >= 3 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2')
-                },
+                h('div', { className: 'divide-y divide-[#F1F5F9]' },
                   g.items.map(function (item) {
-                    var parsed = splitTopicAndTitle(item.title);
                     var dl = getDeadlineBadge(item.deadline);
                     var qDot = quadrantDotMap[item.quadrant] || '#94A3B8';
+                    var desc = item.latestProgress || item.summary;
                     return h('button', {
                       key: item.key,
                       type: 'button',
@@ -692,30 +778,22 @@
                         if (item.kind === 'pz' && onOpenTasks) onOpenTasks();
                         else if (item.itemId && onOpenItemById) onOpenItemById(item.itemId);
                       },
-                      className: 'group flex flex-col justify-between gap-2.5 rounded-[12px] border border-[#E5ECF8] bg-white px-3.5 py-3 text-left shadow-[0_1px_4px_rgba(15,23,42,0.025)] transition hover:border-[#0022AB]/45 hover:shadow-[0_4px_12px_rgba(0,34,171,0.07)]'
+                      className: 'group flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition hover:bg-[#F8FAFF]'
                     },
-                      h('div', { className: 'space-y-1.5' },
-                        h('div', { className: 'flex items-center justify-between gap-2' },
-                          parsed.topic
-                            ? h('span', { className: 'inline-block max-w-[68%] truncate rounded-md bg-[#EEF3FE] px-2 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, parsed.topic)
-                            : h('span', { className: 'inline-flex items-center gap-1.5 text-[11px] font-medium text-[#64748B]' },
-                                h('span', { style: { background: qDot }, className: 'h-1.5 w-1.5 rounded-full' }),
-                                h('span', null, item.quadrantLabel || '常规')
-                              ),
-                          dl && h('span', {
-                            style: { background: dl.bg, color: dl.color, borderColor: dl.border },
-                            className: 'shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold leading-none'
-                          }, dl.text)
-                        ),
-                        h('div', { className: 'text-[13.5px] font-semibold leading-snug text-[#0F172A] group-hover:text-[#0022AB] transition' }, parsed.body),
-                        item.latestProgress && h('div', { className: 'text-[12px] leading-relaxed text-[#475569] line-clamp-2' }, item.latestProgress)
+                      h('div', { className: 'flex min-w-0 flex-1 items-start gap-2.5' },
+                        h('span', {
+                          style: { background: qDot },
+                          title: item.quadrantLabel || '',
+                          className: 'mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full'
+                        }),
+                        h('div', { className: 'min-w-0 flex-1 space-y-0.5' },
+                          h('div', { className: 'text-[13.5px] font-medium text-[#0F172A] group-hover:text-[#0022AB] transition leading-snug' }, item.title),
+                          desc && h('div', { className: 'text-[12px] text-[#64748B] leading-relaxed line-clamp-1' }, desc)
+                        )
                       ),
-                      h('div', { className: 'flex items-center justify-between gap-2 pt-1 text-[11px] text-[#94A3B8]' },
-                        h('span', { className: 'inline-flex items-center gap-1.5' },
-                          h('span', { style: { background: qDot }, className: 'h-1.5 w-1.5 rounded-full' }),
-                          h('span', null, item.quadrantLabel || item.status || '进行中')
-                        ),
-                        item.stepsCount > 0 && h('span', { className: 'font-medium text-[#64748B]' }, '步骤 ' + item.doneStepsCount + '/' + item.stepsCount)
+                      h('div', { className: 'flex shrink-0 items-center gap-2.5 pt-0.5 text-[11.5px] tabular-nums' },
+                        item.stepsCount > 0 && h('span', { className: 'text-[#94A3B8]' }, item.doneStepsCount + '/' + item.stepsCount),
+                        dl && h('span', { style: { color: dl.color }, className: 'font-medium' }, dl.text)
                       )
                     );
                   })
@@ -849,6 +927,7 @@
     var dailySpecials = props.dailySpecials || [];
     var onOpenItem = props.onOpenItem;
     var onOpenSpecial = props.onOpenSpecial;
+    var onOpenVersion = props.onOpenVersion;
     var onSaveVersion = props.onSaveVersion;
     var onDeleteVersion = props.onDeleteVersion;
     var onOpenTasks = props.onOpenTasks;
@@ -910,47 +989,87 @@
     var _noticeDraft = useState('');
     var noticeDraft = _noticeDraft[0], setNoticeDraft = _noticeDraft[1];
 
+    var _noticeDraftImages = useState([]);
+    var noticeDraftImages = _noticeDraftImages[0], setNoticeDraftImages = _noticeDraftImages[1];
+
+    var _previewImage = useState(null);
+    var previewImage = _previewImage[0], setPreviewImage = _previewImage[1];
+
+    var noticeFileInputRef = useRef(null);
+    var appendNoticeFileInputRef = useRef(null);
+    var appendTargetNoticeIdRef = useRef('');
+
     var _polishingNotice = useState(false);
     var polishingNotice = _polishingNotice[0], setPolishingNotice = _polishingNotice[1];
+
+    useEffect(function () {
+      if (!previewImage) return;
+      var onKeyDown = function (e) {
+        if (e.key === 'Escape') setPreviewImage(null);
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return function () { window.removeEventListener('keydown', onKeyDown); };
+    }, [previewImage]);
 
     var autoTriggeredRef = useRef({});
 
     useEffect(function () {
+      var cancelled = false;
       if (api && (api.localTaskList || api.pzListTasks)) {
-        Promise.all([
-          api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
-          api.pzListTasks ? api.pzListTasks('todo').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
-          api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
-          api.taskProgressList ? api.taskProgressList().catch(function () { return { progressMap: {} }; }) : Promise.resolve({ progressMap: {} })
-        ]).then(function (results) {
-          var pMap = (results[3] && results[3].progressMap && typeof results[3].progressMap === 'object') ? results[3].progressMap : {};
-          var withProg = function (t) {
+        var progressPromise = api.taskProgressList
+          ? api.taskProgressList().catch(function () { return { progressMap: {} }; })
+          : Promise.resolve({ progressMap: {} });
+        var localPromise = api.localTaskList
+          ? api.localTaskList().catch(function () { return { data: [] }; })
+          : Promise.resolve({ data: [] });
+
+        var applyProgress = function (list, pMap) {
+          return (list || []).filter(Boolean).map(function (t) {
             var entries = Array.isArray(pMap[t.id]) ? pMap[t.id] : [];
             if (!entries.length) return t;
             var latest = entries[0];
             var dt = latest.createdAt ? String(latest.createdAt).slice(5, 10) : '';
             return Object.assign({}, t, { latestProgress: (dt ? ('[' + dt + '] ') : '') + latest.text });
-          };
-          var localOwn = (results[0] && Array.isArray(results[0].data)) ? results[0].data.filter(function (t) { return t && t.status !== 'done'; }).map(withProg) : [];
-          var pzOwn = (results[1] && Array.isArray(results[1].data)) ? results[1].data.map(withProg) : [];
-          var assigned = (results[2] && Array.isArray(results[2].data)) ? results[2].data.map(function (t) {
-            return withProg(Object.assign({}, t, { __assigned: true }));
-          }) : [];
-          setPzTasks(localOwn.concat(pzOwn, assigned));
+          });
+        };
+
+        // 1. 先秒级渲染本地任务，不被远程 pz CLI 阻塞
+        Promise.all([localPromise, progressPromise]).then(function (fastRes) {
+          if (cancelled) return;
+          var pMap = (fastRes[1] && fastRes[1].progressMap && typeof fastRes[1].progressMap === 'object') ? fastRes[1].progressMap : {};
+          var localOwn = (fastRes[0] && Array.isArray(fastRes[0].data)) ? applyProgress(fastRes[0].data, pMap) : [];
+          setPzTasks(localOwn);
+
+          // 2. 远程 planZeal 任务后台异步拉取并合并
+          if (api.pzListTasks || api.pzListAssigned) {
+            Promise.all([
+              api.pzListTasks ? api.pzListTasks('all').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
+              api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] })
+            ]).then(function (remoteRes) {
+              if (cancelled) return;
+              var pzOwn = (remoteRes[0] && Array.isArray(remoteRes[0].data)) ? applyProgress(remoteRes[0].data, pMap) : [];
+              var assigned = (remoteRes[1] && Array.isArray(remoteRes[1].data))
+                ? applyProgress(remoteRes[1].data.map(function (t) { return Object.assign({}, t, { __assigned: true }); }), pMap)
+                : [];
+              setPzTasks(localOwn.concat(pzOwn, assigned));
+            }).catch(function () {});
+          }
         }).catch(function () {});
       }
       if (!api || !api.listWeeklyReviews) {
         setReviewsLoaded(true);
-        return;
+        return function () { cancelled = true; };
       }
       api.listWeeklyReviews().then(function (res) {
+        if (cancelled) return;
         if (res && Array.isArray(res.reviews)) {
           setSavedReviews(res.reviews);
         }
         setReviewsLoaded(true);
       }).catch(function () {
-        setReviewsLoaded(true);
+        if (!cancelled) setReviewsLoaded(true);
       });
+      return function () { cancelled = true; };
     }, []);
 
     useEffect(function () {
@@ -972,11 +1091,14 @@
 
     var isCurrentWeek = selectedWeek.weekKey === currentWeekMeta.weekKey;
 
-    var activeData = savedSnapshot && savedSnapshot.launchedSummary ? {
-      launchedOrReady: savedSnapshot.launchedOrReady || liveData.launchedOrReady,
-      inProgress: savedSnapshot.inProgress || liveData.inProgress,
-      otherAffairs: isCurrentWeek && Array.isArray(pzTasks) ? liveData.otherAffairs : (savedSnapshot.otherAffairs || liveData.otherAffairs)
-    } : liveData;
+    var activeData = isCurrentWeek
+      ? liveData
+      : (savedSnapshot && savedSnapshot.launchedSummary ? {
+          launchedOrReady: savedSnapshot.launchedOrReady || liveData.launchedOrReady,
+          inProgress: savedSnapshot.inProgress || liveData.inProgress,
+          completedAffairs: savedSnapshot.completedAffairs || liveData.completedAffairs || [],
+          otherAffairs: savedSnapshot.otherAffairs || liveData.otherAffairs
+        } : liveData);
 
     var runAiGenerate = function (targetWeek, sourceData) {
       var wk = targetWeek || selectedWeek;
@@ -1023,34 +1145,44 @@
       }
     };
 
+    var liveBlockersText = useMemo(function () {
+      var detected = [];
+      liveData.launchedOrReady.concat(liveData.inProgress).forEach(function (d) {
+        (d.blockers || []).forEach(function (b) {
+          if (b && detected.indexOf(b) < 0) detected.push(b);
+        });
+      });
+      return detected.join('；');
+    }, [liveData.launchedOrReady, liveData.inProgress]);
+
     // Load saved summary or auto-generate once for the selected week
     useEffect(function () {
       if (!reviewsLoaded) return;
-      var detectedBlockers = [];
-      liveData.launchedOrReady.concat(liveData.inProgress).forEach(function (d) {
-        (d.blockers || []).forEach(function (b) {
-          if (b && detectedBlockers.indexOf(b) < 0) detectedBlockers.push(b);
-        });
-      });
 
       if (savedSnapshot && (savedSnapshot.launchedSummary || savedSnapshot.inProgressSummary || savedSnapshot.affairsSummary || savedSnapshot.ragStatus || savedSnapshot.blockersNote || (Array.isArray(savedSnapshot.notices) && savedSnapshot.notices.length))) {
         setLaunchedSummary(savedSnapshot.launchedSummary || '');
         setInProgressSummary(savedSnapshot.inProgressSummary || '');
         setAffairsSummary(savedSnapshot.affairsSummary || '');
-        setRagStatus(savedSnapshot.ragStatus || (detectedBlockers.length ? 'at_risk' : 'on_track'));
-        setBlockersNote(savedSnapshot.blockersNote !== undefined ? savedSnapshot.blockersNote : detectedBlockers.join('；'));
+        if (isCurrentWeek) {
+          // 本周实时同步需求阻点：若需求侧阻点已清空则自动归零并恢复 On Track
+          setRagStatus(liveBlockersText ? 'at_risk' : 'on_track');
+          setBlockersNote(liveBlockersText);
+        } else {
+          setRagStatus(savedSnapshot.ragStatus || (liveBlockersText ? 'at_risk' : 'on_track'));
+          setBlockersNote(savedSnapshot.blockersNote !== undefined ? savedSnapshot.blockersNote : liveBlockersText);
+        }
         if (Array.isArray(savedSnapshot.notices)) setNotices(savedSnapshot.notices);
         setGeneratedAt(savedSnapshot.generatedAt || savedSnapshot.updatedAt || '');
         return;
       }
-      setRagStatus(detectedBlockers.length ? 'at_risk' : 'on_track');
-      setBlockersNote(detectedBlockers.join('；'));
+      setRagStatus(liveBlockersText ? 'at_risk' : 'on_track');
+      setBlockersNote(liveBlockersText);
       setNotices([]);
       if (!autoTriggeredRef.current[selectedWeek.weekKey]) {
         autoTriggeredRef.current[selectedWeek.weekKey] = true;
         runAiGenerate(selectedWeek, liveData);
       }
-    }, [reviewsLoaded, selectedWeek.weekKey, savedSnapshot && savedSnapshot.updatedAt]);
+    }, [reviewsLoaded, selectedWeek.weekKey, savedSnapshot && savedSnapshot.updatedAt, isCurrentWeek, liveBlockersText]);
 
     var persistManualEdits = function (nextLaunched, nextInProg, nextAffairs, nextRag, nextBlockers, nextNotices) {
       if (!api || !api.saveWeeklyReview) return;
@@ -1078,19 +1210,145 @@
       }).catch(function () {});
     };
 
+    var compressImageFile = function (file) {
+      return new Promise(function (resolve) {
+        if (!file || !/^image\//i.test(file.type || '')) return resolve(null);
+        var reader = new FileReader();
+        reader.onload = function () {
+          var rawUrl = String(reader.result || '');
+          if (!rawUrl) return resolve(null);
+          var img = new Image();
+          img.onload = function () {
+            try {
+              var maxSide = 1600;
+              var w = img.naturalWidth || img.width || 0;
+              var hgt = img.naturalHeight || img.height || 0;
+              var dataUrl = rawUrl;
+              if (w > 0 && hgt > 0 && (w > maxSide || hgt > maxSide || rawUrl.length > 420000)) {
+                var ratio = Math.min(1, maxSide / Math.max(w, hgt));
+                var cw = Math.max(1, Math.round(w * ratio));
+                var ch = Math.max(1, Math.round(hgt * ratio));
+                var canvas = document.createElement('canvas');
+                canvas.width = cw;
+                canvas.height = ch;
+                var ctx2d = canvas.getContext('2d');
+                if (ctx2d) {
+                  ctx2d.fillStyle = '#FFFFFF';
+                  ctx2d.fillRect(0, 0, cw, ch);
+                  ctx2d.drawImage(img, 0, 0, cw, ch);
+                  dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+                }
+              }
+              resolve({
+                id: 'img_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+                name: String(file.name || '通知配图.png'),
+                dataUrl: dataUrl
+              });
+            } catch (err) {
+              resolve({
+                id: 'img_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+                name: String(file.name || '通知配图.png'),
+                dataUrl: rawUrl
+              });
+            }
+          };
+          img.onerror = function () { resolve(null); };
+          img.src = rawUrl;
+        };
+        reader.onerror = function () { resolve(null); };
+        reader.readAsDataURL(file);
+      });
+    };
+
+    var readImageFiles = function (fileList) {
+      var arr = Array.prototype.slice.call(fileList || []).filter(function (f) {
+        return f && /^image\//i.test(f.type || '');
+      });
+      if (!arr.length) return Promise.resolve([]);
+      return Promise.all(arr.map(compressImageFile)).then(function (list) {
+        return list.filter(Boolean);
+      });
+    };
+
+    var handleSelectDraftImages = function (fileList) {
+      readImageFiles(fileList).then(function (imgs) {
+        if (!imgs.length) return;
+        setNoticeDraftImages(function (prev) { return (prev || []).concat(imgs).slice(0, 9); });
+      });
+    };
+
+    var handleNoticePaste = function (e) {
+      var cd = e && e.clipboardData;
+      if (!cd || !cd.items) return;
+      var files = [];
+      for (var i = 0; i < cd.items.length; i++) {
+        var it = cd.items[i];
+        if (it && it.type && it.type.indexOf('image/') === 0) {
+          var f = it.getAsFile && it.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (files.length) {
+        e.preventDefault();
+        handleSelectDraftImages(files);
+      }
+    };
+
+    var handleAppendImagesToNotice = function (noticeId, fileList) {
+      if (!noticeId) return;
+      readImageFiles(fileList).then(function (imgs) {
+        if (!imgs.length) return;
+        var nextList = (notices || []).map(function (n) {
+          if (n.id !== noticeId) return n;
+          var prevImgs = Array.isArray(n.images) ? n.images : [];
+          return Object.assign({}, n, { images: prevImgs.concat(imgs).slice(0, 9) });
+        });
+        setNotices(nextList);
+        persistManualEdits(launchedSummary, inProgressSummary, affairsSummary, ragStatus, blockersNote, nextList);
+      });
+    };
+
+    var handleRemoveImageFromNotice = function (noticeId, imgId) {
+      var nextList = (notices || []).map(function (n) {
+        if (n.id !== noticeId) return n;
+        var prevImgs = Array.isArray(n.images) ? n.images : [];
+        return Object.assign({}, n, {
+          images: prevImgs.filter(function (im) { return im.id !== imgId; })
+        });
+      });
+      setNotices(nextList);
+      persistManualEdits(launchedSummary, inProgressSummary, affairsSummary, ragStatus, blockersNote, nextList);
+    };
+
     var handleAddNotice = function (e) {
       if (e && e.preventDefault) e.preventDefault();
       var text = noticeDraft.trim();
-      if (!text || polishingNotice) return;
+      var stagedImages = (noticeDraftImages || []).slice();
+      if ((!text && stagedImages.length === 0) || polishingNotice) return;
       setPolishingNotice(true);
       var finishNotice = function (noticeObj) {
-        var nextList = [noticeObj].concat(notices || []);
+        var withImages = Object.assign({}, noticeObj, {
+          images: stagedImages
+        });
+        var nextList = [withImages].concat(notices || []);
         setNotices(nextList);
         setNoticeDraft('');
+        setNoticeDraftImages([]);
         setNoticeOpen(false);
         setPolishingNotice(false);
         persistManualEdits(launchedSummary, inProgressSummary, affairsSummary, ragStatus, blockersNote, nextList);
       };
+      if (!text) {
+        finishNotice({
+          id: 'nt_' + Date.now().toString(36),
+          tag: '周会通知',
+          title: '周会附图通知',
+          content: '',
+          businessGroups: [],
+          createdAt: new Date().toISOString()
+        });
+        return;
+      }
       if (api && api.polishWeeklyNotice) {
         api.polishWeeklyNotice(text).then(function (res) {
           var nt = (res && res.notice) || {
@@ -1170,18 +1428,31 @@
       return (items || []).find(function (it) { return String(it.id) === String(id); }) || null;
     };
 
+    var extractPureVer = function (raw) {
+      var s = String(raw || '').trim();
+      var m = s.match(/V\s*\d+(?:\.\d+){1,3}/i);
+      return m ? m[0].replace(/\s+/g, '').toUpperCase() : s.toUpperCase();
+    };
+
     var findVersionByNo = function (vNo) {
       var target = String(vNo || '').trim();
       if (!target) return null;
+      var targetPure = extractPureVer(target);
       return (versionRecords || []).find(function (v) {
         if (!v) return false;
         var vf = v.fields || {};
         var candidates = [v.version_no, vf.version_no, v.name].map(function (s) { return String(s || '').trim(); }).filter(Boolean);
-        return candidates.indexOf(target) >= 0;
+        if (candidates.indexOf(target) >= 0) return true;
+        return candidates.some(function (c) { return extractPureVer(c) === targetPure; });
       }) || null;
     };
 
     var handleOpenVersionNo = function (vNo) {
+      if (!vNo) return;
+      if (onOpenVersion) {
+        onOpenVersion(vNo);
+        return;
+      }
       var matched = findVersionByNo(vNo);
       if (matched) setEditingVersion(matched);
     };
@@ -1218,17 +1489,17 @@
       };
     });
 
-    var totalCount = activeData.launchedOrReady.length + activeData.inProgress.length + activeData.otherAffairs.length;
+    var totalCount = activeData.launchedOrReady.length + activeData.inProgress.length + (activeData.completedAffairs ? activeData.completedAffairs.length : 0) + activeData.otherAffairs.length;
 
-    return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pt-6 pb-28 space-y-7' },
+    return h('div', { className: 'mx-auto w-full max-w-[980px] px-5 pt-6 pb-24 space-y-6' },
       // Editorial Hero Header
       h('header', { className: 'space-y-1.5' },
         h('div', { className: 'flex flex-wrap items-end justify-between gap-4' },
           h('div', null,
-            h('h1', { className: 'text-[28px] font-bold tracking-[-0.03em] text-[#0F172A]' }, selectedWeek.label + '回顾'),
-            h('div', { className: 'mt-1.5 flex items-center gap-2 text-[13.5px] text-[#64748B]' },
-              h('span', null, selectedWeek.cnRange),
-              isCurrentWeek && h('span', { className: 'rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, '本周')
+            h('h1', { className: 'text-[26px] font-bold tracking-[-0.03em] text-[#0F172A]' }, selectedWeek.weekKey + ' Weekly Review'),
+            h('div', { className: 'mt-1 flex items-center gap-2 text-[13px] text-[#64748B] tabular-nums' },
+              h('span', null, selectedWeek.weekStart + ' – ' + selectedWeek.weekEnd),
+              isCurrentWeek && h('span', { className: 'rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, 'This Week')
             )
           ),
 
@@ -1238,10 +1509,10 @@
               type: 'button',
               onClick: function () { setNoticeOpen(function (v) { return !v; }); },
               className: 'inline-flex h-8 items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3 text-[12px] font-semibold text-[#0022AB] transition hover:border-[#0022AB] hover:bg-[#E0E9FE]'
-            }, '+ 添加通知'),
+            }, '+ Notice'),
             h('button', {
               type: 'button',
-              title: '上一周',
+              title: 'Previous week',
               onClick: function () { setSelectedWeek(function (w) { return shiftWeekMeta(w, -1); }); },
               className: 'flex h-8 w-8 items-center justify-center rounded-full hover:bg-white hover:text-[#0F172A] transition'
             }, '‹'),
@@ -1250,12 +1521,12 @@
               onClick: function () { setHistoryOpen(function (v) { return !v; }); },
               className: 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-3.5 text-[12.5px] font-medium text-[#334155] shadow-[0_2px_8px_rgba(15,23,42,0.03)] transition hover:border-[#0022AB]/40 hover:text-[#0022AB]'
             },
-              h('span', null, '历史回顾'),
+              h('span', null, 'History'),
               h('span', { className: 'text-[10px] opacity-70' }, '▾')
             ),
             h('button', {
               type: 'button',
-              title: '下一周',
+              title: 'Next week',
               onClick: function () { setSelectedWeek(function (w) { return shiftWeekMeta(w, 1); }); },
               className: 'flex h-8 w-8 items-center justify-center rounded-full hover:bg-white hover:text-[#0F172A] transition'
             }, '›'),
@@ -1263,14 +1534,14 @@
               type: 'button',
               onClick: function () { setSelectedWeek(currentWeekMeta); },
               className: 'ml-1 text-[12.5px] font-medium text-[#0022AB] hover:underline'
-            }, '回到本周'),
+            }, 'Today'),
 
             historyOpen && h('div', {
               className: 'absolute right-0 top-[40px] z-50 w-[280px] rounded-[18px] border border-[#E2E8F0] bg-white p-2 shadow-[0_18px_44px_rgba(15,23,42,0.12)]'
             },
               h('div', { className: 'flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold text-[#94A3B8]' },
-                h('span', null, '按周查看历史'),
-                h('span', null, '已沉淀 ' + savedReviews.length + ' 周')
+                h('span', null, 'Weekly Archive'),
+                h('span', null, savedReviews.length + ' saved')
               ),
               h('div', { className: 'max-h-[300px] overflow-y-auto space-y-0.5' },
                 recentWeeks.map(function (wm) {
@@ -1290,12 +1561,12 @@
                   },
                     h('div', null,
                       h('div', { className: 'flex items-center gap-1.5 text-[12.5px] font-semibold' },
-                        h('span', null, wm.label),
-                        isCur && h('span', { className: 'rounded bg-[#0022AB]/10 px-1.5 py-0.5 text-[10px] text-[#0022AB]' }, '本周')
+                        h('span', null, wm.weekKey),
+                        isCur && h('span', { className: 'rounded bg-[#0022AB]/10 px-1.5 py-0.5 text-[10px] text-[#0022AB]' }, 'Current')
                       ),
                       h('div', { className: 'text-[11px] text-[#94A3B8]' }, wm.shortRange)
                     ),
-                    snap && h('span', { className: 'h-2 w-2 rounded-full bg-[#10B981]', title: '已有周报记录' })
+                    snap && h('span', { className: 'h-2 w-2 rounded-full bg-[#10B981]', title: 'Saved snapshot' })
                   );
                 })
               )
@@ -1304,13 +1575,13 @@
         )
       ),
 
-      // BLUF Executive Status Lamp + Blockers & Asks Strip
-      h('section', { className: 'flex flex-wrap items-center gap-3 rounded-[18px] border border-[#E5ECF8] bg-white px-5 py-3.5 shadow-[0_2px_12px_rgba(15,23,42,0.025)]' },
+      // 极简状态条（去外框，仅底部细分割线）
+      h('section', { className: 'flex flex-wrap items-center gap-3 border-b border-[#E5ECF8] pb-4' },
         h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5 shrink-0' },
           [
-            { key: 'on_track', label: 'On Track', dot: '#059669', activeBg: '#ECFDF5', activeColor: '#047857', activeBorder: '#A7F3D0', glow: '0 0 0 3px rgba(5,150,105,0.18)' },
-            { key: 'at_risk', label: 'At Risk', dot: '#D97706', activeBg: '#FFFBEB', activeColor: '#B45309', activeBorder: '#FDE68A', glow: '0 0 0 3px rgba(217,119,6,0.18)' },
-            { key: 'blocked', label: 'Blocked', dot: '#E11D48', activeBg: '#FFF1F2', activeColor: '#BE123C', activeBorder: '#FECDD3', glow: '0 0 0 3px rgba(225,29,72,0.18)' }
+            { key: 'on_track', label: 'On Track', dot: '#059669', activeBg: '#FFFFFF', activeColor: '#047857', activeBorder: '#D1FAE5' },
+            { key: 'at_risk', label: 'At Risk', dot: '#D97706', activeBg: '#FFFFFF', activeColor: '#B45309', activeBorder: '#FDE68A' },
+            { key: 'blocked', label: 'Blocked', dot: '#E11D48', activeBg: '#FFFFFF', activeColor: '#BE123C', activeBorder: '#FECDD3' }
           ].map(function (st) {
             var active = ragStatus === st.key;
             return h('button', {
@@ -1321,23 +1592,20 @@
                 persistManualEdits(launchedSummary, inProgressSummary, affairsSummary, st.key, blockersNote);
               },
               style: active ? { background: st.activeBg, color: st.activeColor, borderColor: st.activeBorder } : undefined,
-              className: 'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] transition ' + (
+              className: 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] transition ' + (
                 active ? 'font-semibold shadow-xs' : 'border-transparent font-medium text-[#94A3B8] hover:text-[#475569]'
               )
             },
               h('span', {
-                style: active
-                  ? { background: st.dot, boxShadow: st.glow }
-                  : { background: '#CBD5E1' },
-                className: 'h-2 w-2 rounded-full transition-all'
+                style: { background: active ? st.dot : '#CBD5E1' },
+                className: 'h-1.5 w-1.5 rounded-full'
               }),
               h('span', null, st.label)
             );
           })
         ),
-        h('span', { className: 'hidden sm:inline-block h-4 w-px bg-[#E2E8F4]' }),
         h('div', { className: 'flex items-center gap-2 min-w-[240px] flex-1' },
-          h('span', { className: 'shrink-0 text-[12px] font-semibold text-[#64748B]' }, 'Blockers & Asks'),
+          h('span', { className: 'shrink-0 text-[11.5px] font-medium text-[#94A3B8]' }, 'Blockers'),
           h('input', {
             type: 'text',
             value: blockersNote,
@@ -1345,74 +1613,158 @@
             onBlur: function () {
               persistManualEdits(launchedSummary, inProgressSummary, affairsSummary, ragStatus, blockersNote);
             },
-            placeholder: '无阻断（点击可补充卡点或需协调拍板事项）',
-            className: 'w-full rounded-[9px] border border-transparent bg-transparent px-2 py-1 text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] hover:border-[#E2E8F0] focus:border-[#0022AB] focus:bg-[#F8FAFF] focus:outline-none'
+            placeholder: 'No blockers (click to add note)',
+            className: 'w-full rounded-[8px] border border-transparent bg-transparent px-2 py-0.5 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] hover:bg-white/70 focus:border-[#C7D7FE] focus:bg-white focus:outline-none'
           })
         )
       ),
 
       // Weekly Announcements / Notices (only visible when adding or has notices)
       (noticeOpen || notices.length > 0) && h('section', { className: 'space-y-3' },
+        // Hidden file inputs for notice images
+        h('input', {
+          ref: noticeFileInputRef,
+          type: 'file',
+          accept: 'image/*',
+          multiple: true,
+          className: 'hidden',
+          onChange: function (e) {
+            handleSelectDraftImages(e.target.files);
+            e.target.value = '';
+          }
+        }),
+        h('input', {
+          ref: appendNoticeFileInputRef,
+          type: 'file',
+          accept: 'image/*',
+          multiple: true,
+          className: 'hidden',
+          onChange: function (e) {
+            handleAppendImagesToNotice(appendTargetNoticeIdRef.current, e.target.files);
+            e.target.value = '';
+          }
+        }),
+
         noticeOpen && h('form', {
           onSubmit: handleAddNotice,
-          className: 'flex items-center gap-2.5 rounded-[16px] border border-[#C7D7FE] bg-white px-4 py-2.5 shadow-[0_4px_16px_rgba(0,34,171,0.06)] focus-within:border-[#0022AB]'
+          className: 'rounded-[16px] border border-[#C7D7FE] bg-white px-4 py-2.5 shadow-[0_4px_16px_rgba(0,34,171,0.06)] focus-within:border-[#0022AB] space-y-2.5'
         },
-          h('span', { className: 'shrink-0 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, 'AI 润色'),
-          h('input', {
-            type: 'text',
-            autoFocus: true,
-            value: noticeDraft,
-            disabled: polishingNotice,
-            onChange: function (e) { setNoticeDraft(e.target.value); },
-            onKeyDown: function (e) {
-              if (e.key === 'Enter' && !(e.nativeEvent && e.nativeEvent.isComposing)) {
-                e.preventDefault();
-                handleAddNotice();
-              } else if (e.key === 'Escape') {
-                setNoticeOpen(false);
-              }
-            },
-            placeholder: '输入周会要同步的通知要点（如：老版系统12月15日下线，需控制塔与4PL提前切换）回车 AI 自动润色...',
-            style: { border: 'none', boxShadow: 'none', outline: 'none', background: 'transparent' },
-            className: 'lk-clean-textarea flex-1 text-[12.5px] text-[#0F172A] placeholder:text-[11.5px] placeholder:text-[#94A3B8]'
-          }),
-          h('button', {
-            type: 'submit',
-            disabled: polishingNotice || !noticeDraft.trim(),
-            className: 'h-[30px] rounded-full bg-[#0022AB] px-3.5 text-[11.5px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40'
-          }, polishingNotice ? '润色中...' : '生成通知'),
-          h('button', {
-            type: 'button',
-            onClick: function () { setNoticeOpen(false); },
-            className: 'px-1.5 text-[13px] text-[#94A3B8] hover:text-[#334155]'
-          }, '×')
+          h('div', { className: 'flex items-center gap-2.5' },
+            h('span', { className: 'shrink-0 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, 'AI Polish'),
+            h('input', {
+              type: 'text',
+              autoFocus: true,
+              value: noticeDraft,
+              disabled: polishingNotice,
+              onChange: function (e) { setNoticeDraft(e.target.value); },
+              onPaste: handleNoticePaste,
+              onKeyDown: function (e) {
+                if (e.key === 'Enter' && !(e.nativeEvent && e.nativeEvent.isComposing)) {
+                  e.preventDefault();
+                  handleAddNotice();
+                } else if (e.key === 'Escape') {
+                  setNoticeOpen(false);
+                }
+              },
+              placeholder: 'Add weekly notice (Cmd+V to paste image), press Enter to polish...',
+              style: { border: 'none', boxShadow: 'none', outline: 'none', background: 'transparent' },
+              className: 'lk-clean-textarea flex-1 text-[12.5px] text-[#0F172A] placeholder:text-[11.5px] placeholder:text-[#94A3B8]'
+            }),
+            h('button', {
+              type: 'button',
+              disabled: polishingNotice,
+              onClick: function () { if (noticeFileInputRef.current) noticeFileInputRef.current.click(); },
+              className: 'h-[30px] shrink-0 rounded-full border border-[#DCE4F2] bg-[#F8FAFC] px-3 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB]/40 hover:text-[#0022AB] transition'
+            }, '+ Image'),
+            h('button', {
+              type: 'submit',
+              disabled: polishingNotice || (!noticeDraft.trim() && noticeDraftImages.length === 0),
+              className: 'h-[30px] shrink-0 rounded-full bg-[#0022AB] px-3.5 text-[11.5px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40'
+            }, polishingNotice ? 'Polishing...' : 'Publish'),
+            h('button', {
+              type: 'button',
+              onClick: function () { setNoticeOpen(false); setNoticeDraftImages([]); },
+              className: 'px-1.5 text-[13px] text-[#94A3B8] hover:text-[#334155]'
+            }, '×')
+          ),
+          noticeDraftImages.length > 0 && h('div', { className: 'flex flex-wrap items-center gap-2 pt-1 border-t border-[#F1F5F9]' },
+            noticeDraftImages.map(function (im) {
+              return h('div', {
+                key: im.id,
+                className: 'group/img relative h-[64px] w-[96px] overflow-hidden rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC]'
+              },
+                h('img', {
+                  src: im.dataUrl,
+                  alt: im.name || 'Notice image',
+                  onClick: function () { setPreviewImage(im); },
+                  className: 'h-full w-full cursor-zoom-in object-cover'
+                }),
+                h('button', {
+                  type: 'button',
+                  title: 'Remove image',
+                  onClick: function () {
+                    setNoticeDraftImages(function (prev) { return prev.filter(function (x) { return x.id !== im.id; }); });
+                  },
+                  className: 'absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/60 text-[10px] text-white hover:bg-[#DC2626]'
+                }, '×')
+              );
+            })
+          )
         ),
 
         notices.length > 0 && h('div', { className: 'space-y-2.5' },
           notices.map(function (nt) {
-            var isWarn = /下线|风险|停服|警告/.test(nt.tag || '');
+            var isWarn = /下线|风险|停服|警告|alert|warn|deprecat/i.test(nt.tag || '');
             var stripeColor = isWarn ? '#E11D48' : '#0022AB';
             var tagBg = isWarn ? '#FFF1F2' : '#EEF3FE';
             var tagColor = isWarn ? '#BE123C' : '#0022AB';
             var groups = Array.isArray(nt.businessGroups) ? nt.businessGroups.filter(function (g) { return !isExcludedBusinessGroup(g); }) : [];
+            var imgs = Array.isArray(nt.images) ? nt.images.filter(function (im) { return im && im.dataUrl; }) : [];
             return h('div', {
               key: nt.id,
               style: { borderLeftColor: stripeColor },
               className: 'group relative flex flex-wrap items-start justify-between gap-3 rounded-[16px] border border-[#E5ECF8] border-l-[4px] bg-white px-5 py-3.5 shadow-[0_2px_12px_rgba(15,23,42,0.03)]'
             },
-              h('div', { className: 'min-w-0 flex-1 space-y-1' },
-                h('div', { className: 'flex flex-wrap items-center gap-2' },
-                  h('span', {
-                    style: { background: tagBg, color: tagColor },
-                    className: 'rounded-full px-2.5 py-0.5 text-[11px] font-bold'
-                  }, nt.tag || '周会通知'),
-                  h('span', { className: 'text-[14.5px] font-semibold text-[#0F172A]' }, nt.title)
+              h('div', { className: 'min-w-0 flex-1 space-y-2' },
+                h('div', { className: 'space-y-1' },
+                  h('div', { className: 'flex flex-wrap items-center gap-2' },
+                    h('span', {
+                      style: { background: tagBg, color: tagColor },
+                      className: 'rounded-full px-2.5 py-0.5 text-[11px] font-bold'
+                    }, nt.tag || 'Notice'),
+                    h('span', { className: 'text-[14.5px] font-semibold text-[#0F172A]' }, nt.title)
+                  ),
+                  nt.content && h('p', { className: 'text-[13px] leading-relaxed text-[#475569]' }, nt.content)
                 ),
-                nt.content && h('p', { className: 'text-[13px] leading-relaxed text-[#475569]' }, nt.content)
+                imgs.length > 0 && h('div', { className: 'flex flex-wrap items-center gap-2.5 pt-0.5' },
+                  imgs.map(function (im) {
+                    return h('div', {
+                      key: im.id,
+                      className: 'group/thumb relative overflow-hidden rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] shadow-[0_1px_4px_rgba(15,23,42,0.05)]'
+                    },
+                      h('img', {
+                        src: im.dataUrl,
+                        alt: im.name || 'Notice image',
+                        title: 'Click to zoom',
+                        onClick: function () { setPreviewImage(im); },
+                        className: 'block h-[116px] max-w-[240px] cursor-zoom-in object-cover transition-transform duration-150 hover:scale-[1.02]'
+                      }),
+                      h('button', {
+                        type: 'button',
+                        title: 'Delete image',
+                        onClick: function (e) {
+                          e.stopPropagation();
+                          handleRemoveImageFromNotice(nt.id, im.id);
+                        },
+                        className: 'opacity-0 group-hover/thumb:opacity-100 absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-[11px] text-white hover:bg-[#DC2626] transition'
+                      }, '×')
+                    );
+                  })
+                )
               ),
               h('div', { className: 'flex items-center gap-2 shrink-0' },
                 groups.length > 0 && h('div', { className: 'flex flex-wrap items-center gap-1.5' },
-                  h('span', { className: 'text-[11px] text-[#94A3B8]' }, '影响'),
+                  h('span', { className: 'text-[11px] text-[#94A3B8]' }, 'Impact'),
                   groups.map(function (g) {
                     return h('span', {
                       key: g,
@@ -1422,7 +1774,16 @@
                 ),
                 h('button', {
                   type: 'button',
-                  title: '删除此条通知',
+                  title: 'Add images',
+                  onClick: function () {
+                    appendTargetNoticeIdRef.current = nt.id;
+                    if (appendNoticeFileInputRef.current) appendNoticeFileInputRef.current.click();
+                  },
+                  className: 'opacity-0 group-hover:opacity-100 rounded-full border border-[#DCE4F2] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#64748B] hover:border-[#0022AB]/40 hover:text-[#0022AB] transition'
+                }, '+ Image'),
+                h('button', {
+                  type: 'button',
+                  title: 'Delete notice',
                   onClick: function () { handleRemoveNotice(nt.id); },
                   className: 'opacity-0 group-hover:opacity-100 flex h-6 w-6 items-center justify-center rounded-full text-[13px] text-[#94A3B8] hover:bg-[#FEF2F2] hover:text-[#DC2626] transition'
                 }, '×')
@@ -1432,14 +1793,14 @@
         )
       ),
 
-      // Main 3 Sections
-      h('section', { className: 'space-y-4' },
+      // Main 4 Sections
+      h('section', { className: 'space-y-5' },
         h(VersionDemandGroupCard, {
           index: '1',
-          title: '本周上线/可验收',
+          title: 'Released & Ready for UAT',
           accentBg: '#ECFDF5',
           accentColor: '#059669',
-          emptyText: '本周暂无上线或可验收的版本',
+          emptyText: 'No released or UAT-ready specs this week',
           versionGroups: launchedVersionGroups,
           showItemStatus: false,
           onOpenItemById: function (itemId) { openPillTarget({ itemId: itemId }); },
@@ -1448,14 +1809,20 @@
 
         h(VersionDemandGroupCard, {
           index: '2',
-          title: '本周进行中需求',
+          title: 'In-Progress Specs',
           accentBg: '#FFF7ED',
           accentColor: '#EA580C',
-          emptyText: '本周暂无进行中的需求',
+          emptyText: 'No in-progress specs this week',
           versionGroups: inProgressVersionGroups,
           showItemStatus: true,
           onOpenItemById: function (itemId) { openPillTarget({ itemId: itemId }); },
           onOpenVersionNo: handleOpenVersionNo
+        }),
+
+        h(CompletedAffairsCard, {
+          affairs: activeData.completedAffairs || [],
+          onOpenTasks: onOpenTasks,
+          onOpenItemById: function (itemId) { openPillTarget({ itemId: itemId }); }
         }),
 
         h(OngoingAffairsCard, {
@@ -1467,7 +1834,7 @@
 
       // Quiet Centered Footer
       h('footer', { className: 'pt-2 text-center text-[12px] text-[#94A3B8]' },
-        '共 ' + totalCount + ' 项事项' + (affectedGroupCount > 0 ? (' · 涉及 ' + affectedGroupCount + ' 个业务组') : '') + ' · 历史各周自动沉淀'
+        totalCount + ' items total' + (affectedGroupCount > 0 ? (' · ' + affectedGroupCount + ' business groups impacted') : '') + ' · Auto-archived weekly'
       ),
 
       // New Version Editor Modal (same as Releases page)
@@ -1485,7 +1852,37 @@
           onDeleteVersion(ver);
           setEditingVersion(null);
         } : null
-      })
+      }),
+
+      // Notice Image Lightbox Preview
+      previewImage && (function () {
+        var overlay = h('div', {
+          style: { position: 'fixed', inset: 0, zIndex: 220 },
+          className: 'flex items-center justify-center bg-black/75 p-6 backdrop-blur-[2px]',
+          onClick: function () { setPreviewImage(null); }
+        },
+          h('div', {
+            className: 'relative flex max-h-[90vh] max-w-[92vw] flex-col items-center gap-2.5',
+            onClick: function (e) { e.stopPropagation(); }
+          },
+            h('button', {
+              type: 'button',
+              title: '关闭预览 (Esc)',
+              onClick: function () { setPreviewImage(null); },
+              className: 'absolute -right-3 -top-3 flex h-8 w-8 items-center justify-center rounded-full bg-white text-[15px] font-bold text-[#334155] shadow-lg hover:bg-[#F1F5F9]'
+            }, '×'),
+            h('img', {
+              src: previewImage.dataUrl,
+              alt: previewImage.name || '通知配图预览',
+              className: 'max-h-[84vh] max-w-[90vw] rounded-[12px] bg-white object-contain shadow-2xl'
+            }),
+            previewImage.name && h('div', { className: 'rounded-full bg-black/50 px-3 py-1 text-[11.5px] text-white/90' }, previewImage.name)
+          )
+        );
+        return (window.ReactDOM && window.ReactDOM.createPortal && document.body)
+          ? window.ReactDOM.createPortal(overlay, document.body)
+          : overlay;
+      })()
     );
   }
 

@@ -309,13 +309,12 @@
       h('div', {
         className: 'flex max-h-[88vh] w-full max-w-[920px] flex-col overflow-hidden rounded-[20px] border border-[#DCE4F2] bg-white shadow-[0_24px_64px_rgba(15,23,42,0.16)]'
       },
-        // Modal Header (Clean White)
         h('div', {
           className: 'flex items-center justify-between border-b border-[#EEF2F8] bg-white px-6 py-4'
         },
           h('div', null,
-            h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, '导入企业微信智能表格'),
-            h('p', { className: 'mt-0.5 text-[12px] text-[#64748B]' }, '支持上传 .csv / .xlsx 或直接粘贴，自动识别版本、查重与卡点，一键直出发版三件套')
+            h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, 'Import WeCom Sheet'),
+            h('p', { className: 'mt-0.5 text-[12px] text-[#64748B]' }, 'Upload .csv / .xlsx or paste rows to detect versions, duplicates & blockers')
           ),
           h('button', {
             type: 'button',
@@ -324,16 +323,14 @@
           }, '×')
         ),
 
-        // Body
         h('div', { className: 'flex-1 overflow-y-auto bg-[#F8FAFD] p-5 space-y-4' },
-          // Input Panel
           h('div', { className: 'rounded-[16px] border border-[#E6ECF5] bg-white p-4 shadow-[0_2px_10px_rgba(15,23,42,0.025)]' },
             h('div', { className: 'flex flex-wrap items-center justify-between gap-2 mb-3' },
               h('div', { className: 'flex items-center gap-2' },
                 h('label', {
                   className: 'inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#0022AB] px-4 py-1.5 text-[12px] font-semibold text-white hover:bg-[#00187A] transition-colors shadow-[0_3px_10px_rgba(0,34,171,0.18)]'
                 },
-                  h('span', null, '上传 .csv / .xlsx 文件'),
+                  h('span', null, 'Upload .csv / .xlsx'),
                   h('input', {
                     type: 'file',
                     accept: '.csv,.xlsx,.tsv,.txt',
@@ -348,7 +345,7 @@
                   type: 'button',
                   onClick: function () { setParsed(null); setRawText(''); setFileName(''); setError(''); setToast(''); },
                   className: 'rounded-full border border-[#E2E8F4] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#64748B] hover:text-[#0F172A]'
-                }, '清空重选'),
+                }, 'Reset'),
                 h('button', {
                   type: 'button',
                   disabled: loading,
@@ -357,33 +354,30 @@
                     (rawText.trim()
                       ? 'border-[#C8D8FA] bg-[#EEF3FE] font-semibold text-[#0022AB] hover:bg-[#E1EBFF]'
                       : 'border-[#DCE4F2] bg-white text-[#475569] hover:border-[#0022AB]/35 hover:text-[#0022AB]')
-                }, loading ? '解析中...' : '解析粘贴内容')
+                }, loading ? 'Parsing...' : 'Parse Pasted Text')
               )
             ),
             h('textarea', {
               value: rawText,
               onChange: function (e) { setRawText(e.target.value); },
               rows: parsed ? 2 : 4,
-              placeholder: '也可以直接在这里粘贴企微智能表格导出的 CSV 文本或框选复制的多行内容（需含「需求名称」表头）...',
+              placeholder: 'Or paste CSV / copied rows from WeCom Smart Sheet (must include header row)...',
               className: 'w-full rounded-[12px] border border-[#E2E8F4] bg-[#F8FAFD] px-3.5 py-2.5 text-[12.5px] text-[#0F172A] placeholder:text-[#94A3B8] outline-none resize-y'
             })
           ),
 
-          // Error / Toast
           error && h('div', { className: 'rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-[12px] font-medium text-[#B91C1C]' }, error),
           toast && h('div', { className: 'rounded-[10px] border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2 text-[12px] font-medium text-[#15803D]' }, toast),
 
-          // Parsed Result Section
           parsed && h(React.Fragment, null,
-            // Summary strip
             h('div', { className: 'grid grid-cols-3 gap-2 sm:grid-cols-6' },
               [
-                { label: '识别需求', val: summary.rawDemandCount, color: '#0022AB' },
-                { label: '去重后', val: summary.dedupedDemandCount, color: '#2552D6' },
-                { label: '已排版本', val: summary.versionCount, color: '#147A56' },
-                { label: '未排版本', val: summary.unassignedCount, color: '#475569' },
-                { label: '重复录入', val: summary.duplicateGroupCount, color: summary.duplicateGroupCount > 0 ? '#B88655' : '#64748B' },
-                { label: '卡点备注', val: summary.blockerCount, color: summary.blockerCount > 0 ? '#C2410C' : '#64748B' }
+                { label: 'Parsed', val: summary.rawDemandCount, color: '#0022AB' },
+                { label: 'Deduped', val: summary.dedupedDemandCount, color: '#2552D6' },
+                { label: 'Versioned', val: summary.versionCount, color: '#147A56' },
+                { label: 'Unscheduled', val: summary.unassignedCount, color: '#475569' },
+                { label: 'Duplicates', val: summary.duplicateGroupCount, color: summary.duplicateGroupCount > 0 ? '#B88655' : '#64748B' },
+                { label: 'Blockers', val: summary.blockerCount, color: summary.blockerCount > 0 ? '#C2410C' : '#64748B' }
               ].map(function (stat) {
                 return h('div', { key: stat.label, className: 'rounded-[10px] border border-[#DFE6F3] bg-white px-3 py-2' },
                   h('div', { className: 'text-[10.5px] text-[#64748B]' }, stat.label),
@@ -392,82 +386,79 @@
               })
             ),
 
-            // Duplicate & Blocker Alerts
             (parsed.duplicates.length > 0 || parsed.blockers.length > 0) && h('div', { className: 'grid grid-cols-1 gap-2.5 md:grid-cols-2' },
               parsed.duplicates.length > 0 && h('div', { className: 'rounded-[12px] border border-[#EED9C4] bg-[#FCF7F2] px-3.5 py-2.5' },
                 h('div', { className: 'flex items-center justify-between gap-2' },
-                  h('span', { className: 'text-[12px] font-bold text-[#8A5A2B]' }, '检测到 ' + parsed.duplicates.length + ' 处重复需求'),
+                  h('span', { className: 'text-[12px] font-bold text-[#8A5A2B]' }, parsed.duplicates.length + ' duplicate spec(s) found'),
                   h('label', { className: 'flex items-center gap-1.5 text-[11px] font-medium text-[#8A5A2B] cursor-pointer' },
                     h('input', { type: 'checkbox', checked: dedupeEnabled, onChange: function (e) { setDedupeEnabled(e.target.checked); } }),
-                    '自动合并模块去重'
+                    'Auto-merge modules'
                   )
                 ),
                 h('div', { className: 'mt-1.5 space-y-1' },
                   parsed.duplicates.map(function (dup) {
                     return h('div', { key: dup.title, className: 'text-[11.5px] text-[#6B4423]' },
-                      '• 「' + dup.title + '」重复 ' + dup.count + ' 次（第 ' + dup.rowNumbers.join(' / ') + ' 行），模块合并为：' + dup.mergedModuleText
+                      '• "' + dup.title + '" ×' + dup.count + ' (rows ' + dup.rowNumbers.join(' / ') + ') → ' + dup.mergedModuleText
                     );
                   })
                 )
               ),
               parsed.blockers.length > 0 && h('div', { className: 'rounded-[12px] border border-[#FED7AA] bg-[#FFF7ED] px-3.5 py-2.5' },
-                h('div', { className: 'text-[12px] font-bold text-[#9A3412]' }, '发现 ' + parsed.blockers.length + ' 条卡点 / 备注提醒'),
+                h('div', { className: 'text-[12px] font-bold text-[#9A3412]' }, parsed.blockers.length + ' blocker note(s) found'),
                 h('div', { className: 'mt-1.5 space-y-1' },
                   parsed.blockers.map(function (b) {
                     return h('div', { key: b.title + b.rowNumber, className: 'text-[11.5px] text-[#7C2D12]' },
-                      '• [' + b.versionNo + ' · ' + b.rawStatus + '] ' + b.title + '：' + b.remark
+                      '• [' + b.versionNo + ' · ' + b.rawStatus + '] ' + b.title + ': ' + b.remark
                     );
                   })
                 )
               )
             ),
 
-            // Mode Tabs
             h('div', { className: 'flex items-center gap-2 border-b border-[#DFE6F3] pb-2' },
               h('button', {
                 type: 'button',
                 onClick: function () { setActiveTab('release'); },
                 className: 'rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-all ' +
                   (activeTab === 'release' ? 'bg-[#0022AB] text-white shadow-[0_3px_10px_rgba(0,34,171,0.2)]' : 'bg-white text-[#475569] border border-[#DFE6F3] hover:text-[#0022AB]')
-              }, '① 直出发版三件套（免维护）'),
+              }, '1. Quick Release Pack'),
               h('button', {
                 type: 'button',
                 onClick: function () { setActiveTab('sync'); },
                 className: 'rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-all ' +
                   (activeTab === 'sync' ? 'bg-[#0022AB] text-white shadow-[0_3px_10px_rgba(0,34,171,0.2)]' : 'bg-white text-[#475569] border border-[#DFE6F3] hover:text-[#0022AB]')
-              }, '② 同步到 Korin Desk 看板')
+              }, '2. Sync to Korin Desk')
             ),
 
-            // Tab 1: Direct Release Docs
             activeTab === 'release' && h('div', { className: 'rounded-[14px] border border-[#DFE6F3] bg-white p-4 space-y-3' },
               parsed.versionGroups.length === 0
-                ? h('div', { className: 'py-8 text-center text-[12px] text-[#64748B]' }, '表格中暂无填写「产品版本」的需求，你可以切换到「同步到看板」统一导入。')
+                ? h('div', { className: 'py-8 text-center text-[12px] text-[#64748B]' }, 'No versioned specs found in sheet. Switch to "Sync to Korin Desk" to import.')
                 : h(React.Fragment, null,
                     h('div', { className: 'grid grid-cols-1 gap-2.5 sm:grid-cols-3' },
                       h('div', null,
-                        h('label', { className: 'mb-1 block text-[11px] font-semibold text-[#475569]' }, '选择发版版本'),
+                        h('label', { className: 'mb-1 block text-[11px] font-semibold text-[#475569]' }, 'Release Version'),
                         h('select', {
                           value: selectedVersionNo,
                           onChange: function (e) { selectVersion(e.target.value); },
                           className: 'h-[34px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] font-semibold text-[#0F172A] outline-none'
                         },
                           parsed.versionGroups.map(function (g) {
-                            return h('option', { key: g.versionNo, value: g.versionNo }, g.versionNo + '（共 ' + g.totalCount + ' 条 / 已发生产 ' + g.releasedCount + ' 条）');
+                            return h('option', { key: g.versionNo, value: g.versionNo }, g.versionNo + ' (' + g.totalCount + ' total / ' + g.releasedCount + ' live)');
                           })
                         )
                       ),
                       h('div', null,
-                        h('label', { className: 'mb-1 block text-[11px] font-semibold text-[#475569]' }, '发版系统名称'),
+                        h('label', { className: 'mb-1 block text-[11px] font-semibold text-[#475569]' }, 'System'),
                         h('select', {
                           value: targetSystem,
                           onChange: function (e) { setTargetSystem(e.target.value); },
                           className: 'h-[34px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] font-semibold text-[#0F172A] outline-none'
                         },
-                          ['业务中台', '智链平台', '技术中台'].map(function (s) { return h('option', { key: s, value: s }, s); })
+                          ['业务中台', '智链平台', '技术中台'].map(function (s) { return h('option', { key: s, value: s }, (window.KorinLabels ? window.KorinLabels.system(s) : s)); })
                         )
                       ),
                       h('div', null,
-                        h('label', { className: 'mb-1 block text-[11px] font-semibold text-[#475569]' }, '发版日期（自动算星期）'),
+                        h('label', { className: 'mb-1 block text-[11px] font-semibold text-[#475569]' }, 'Release Date'),
                         h(window.KorinDateInput, {
                           value: releaseDate,
                           onChange: setReleaseDate,
@@ -480,7 +471,7 @@
                     currentGroup && h('div', { className: 'space-y-2' },
                       h('div', { className: 'flex flex-wrap items-center justify-between gap-2' },
                         h('span', { className: 'text-[12px] font-semibold text-[#0F172A]' },
-                          '勾选本次发版纳入的需求（已选 ' + selectedItemKeys.length + ' / ' + currentGroup.demands.length + ' 条）'
+                          'Select specs to include (' + selectedItemKeys.length + ' / ' + currentGroup.demands.length + ')'
                         ),
                         h('div', { className: 'flex items-center gap-2 text-[11.5px]' },
                           h('button', {
@@ -489,7 +480,7 @@
                               setSelectedItemKeys(currentGroup.demands.filter(function (d) { return d.isReleased; }).map(function (d) { return d.title; }));
                             },
                             className: 'text-[#0022AB] hover:underline font-medium'
-                          }, '仅选已发生产'),
+                          }, 'Released Only'),
                           h('span', { className: 'text-[#CBD5E1]' }, '|'),
                           h('button', {
                             type: 'button',
@@ -497,7 +488,7 @@
                               setSelectedItemKeys(currentGroup.demands.map(function (d) { return d.title; }));
                             },
                             className: 'text-[#0022AB] hover:underline font-medium'
-                          }, '全选本版本')
+                          }, 'Select All')
                         )
                       ),
 
@@ -523,17 +514,16 @@
                                     ? { backgroundColor: '#DCFCE7', color: '#15803D' }
                                     : { backgroundColor: '#FEF3C7', color: '#B45309' }
                                 }, d.rawStatus),
-                                d.acceptanceDate && h('span', { className: 'text-[10.5px] text-[#64748B]' }, '验收 ' + d.acceptanceDate),
-                                d.releaseDate && h('span', { className: 'text-[10.5px] text-[#0022AB] font-medium' }, '上线 ' + d.releaseDate)
+                                d.acceptanceDate && h('span', { className: 'text-[10.5px] text-[#64748B]' }, 'UAT ' + d.acceptanceDate),
+                                d.releaseDate && h('span', { className: 'text-[10.5px] text-[#0022AB] font-medium' }, 'Rel ' + d.releaseDate)
                               ),
                               d.detail && h('div', { className: 'mt-0.5 text-[11.5px] text-[#64748B] line-clamp-1' }, d.detail),
-                              d.remark && h('div', { className: 'mt-1 text-[11px] font-medium text-[#C2410C]' }, '卡点备注：' + d.remark)
+                              d.remark && h('div', { className: 'mt-1 text-[11px] font-medium text-[#C2410C]' }, 'Blocker: ' + d.remark)
                             )
                           );
                         })
                       ),
 
-                      // Export Actions
                       h('div', { className: 'flex flex-wrap items-center justify-between gap-2 pt-2' },
                         h('div', { className: 'flex flex-wrap items-center gap-2' },
                           h('button', {
@@ -541,63 +531,62 @@
                             disabled: exporting,
                             onClick: function () { handleExportRelease('zip'); },
                             className: 'rounded-full bg-[#0022AB] px-4 py-1.5 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 shadow-[0_4px_12px_rgba(0,34,171,0.24)] transition-all'
-                          }, exporting ? '生成中...' : '一键下载发版三件套 (.zip)'),
+                          }, exporting ? 'Generating...' : 'Download All (.zip)'),
                           h('button', {
                             type: 'button',
                             disabled: exporting,
                             onClick: function () { handleExportRelease('announcement'); },
                             className: 'rounded-full border border-[#D4DFEE] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#0F172A] hover:bg-[#E9EFFD] hover:text-[#0022AB]'
-                          }, '发版公告.docx'),
+                          }, 'Announcement.docx'),
                           h('button', {
                             type: 'button',
                             disabled: exporting,
                             onClick: function () { handleExportRelease('demand'); },
                             className: 'rounded-full border border-[#D4DFEE] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#0F172A] hover:bg-[#E9EFFD] hover:text-[#0022AB]'
-                          }, '需求清单.docx'),
+                          }, 'SpecList.docx'),
                           h('button', {
                             type: 'button',
                             disabled: exporting,
                             onClick: function () { handleExportRelease('acceptance'); },
                             className: 'rounded-full border border-[#D4DFEE] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#0F172A] hover:bg-[#E9EFFD] hover:text-[#0022AB]'
-                          }, '验收报告.xlsx')
+                          }, 'UATReport.xlsx')
                         ),
                         h('button', {
                           type: 'button',
                           onClick: handleCopyAnnouncement,
                           className: 'rounded-full border border-[#0022AB]/30 bg-[#E9EFFD] px-3 py-1.5 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#DCE6FF]'
-                        }, '复制企微群公告文本')
+                        }, 'Copy WeCom Notice')
                       )
                     )
                   )
             ),
 
-            // Tab 2: Sync to Korin Desk Kanban
             activeTab === 'sync' && h('div', { className: 'rounded-[14px] border border-[#DFE6F3] bg-white p-4 space-y-3' },
               h('div', { className: 'flex flex-wrap items-center justify-between gap-3' },
                 h('div', { className: 'flex flex-wrap items-center gap-3' },
                   h('div', { className: 'flex items-center gap-1.5' },
-                    h('span', { className: 'text-[12px] font-semibold text-[#475569]' }, '归属系统：'),
+                    h('span', { className: 'text-[12px] font-semibold text-[#475569]' }, 'System:'),
                     h('select', {
                       value: targetSystem,
                       onChange: function (e) { setTargetSystem(e.target.value); },
                       className: 'h-[30px] rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] font-semibold text-[#0F172A] outline-none'
                     },
-                      ['业务中台', '智链平台', '技术中台'].map(function (s) { return h('option', { key: s, value: s }, s); })
+                      ['业务中台', '智链平台', '技术中台'].map(function (s) { return h('option', { key: s, value: s }, (window.KorinLabels ? window.KorinLabels.system(s) : s)); })
                     )
                   ),
                   h('label', { className: 'flex items-center gap-1.5 text-[12px] text-[#334155] cursor-pointer' },
                     h('input', { type: 'checkbox', checked: syncMilestones, onChange: function (e) { setSyncMilestones(e.target.checked); }, className: 'accent-[#0022AB]' }),
-                    '同步里程碑到专项（' + parsed.milestones.length + ' 个）'
+                    'Sync milestones (' + parsed.milestones.length + ')'
                   )
                 ),
                 h('button', {
                   type: 'button',
                   onClick: handleConfirmSync,
                   className: 'rounded-full bg-[#0022AB] px-4 py-1.5 text-[12px] font-semibold text-white hover:bg-[#00187A] shadow-[0_4px_12px_rgba(0,34,171,0.24)]'
-                }, '智能合并同步到看板（' + (dedupeEnabled ? summary.dedupedDemandCount : summary.rawDemandCount) + ' 条）')
+                }, 'Merge & Sync (' + (dedupeEnabled ? summary.dedupedDemandCount : summary.rawDemandCount) + ')')
               ),
               h('p', { className: 'text-[11.5px] text-[#64748B]' },
-                '同步规则：按「需求名称」智能匹配，已存在则更新状态、版本、验收日/上线日与备注，不会产生重复数据；有产品版本的需求会自动建版本卡片并绑定。'
+                'Matches existing specs by title to update status, version, dates, and blockers without creating duplicates.'
               ),
               h('div', { className: 'max-h-[210px] overflow-y-auto rounded-[10px] border border-[#E5ECF6] divide-y divide-[#EEF2F8]' },
                 (dedupeEnabled ? parsed.dedupedDemands : parsed.demands).map(function (d, idx) {
@@ -609,7 +598,7 @@
                         d.versionNo && h('span', { className: 'rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10.5px] font-semibold text-[#334155]' }, d.versionNo)
                       ),
                       h('div', { className: 'mt-0.5 truncate text-[11px] text-[#64748B]' },
-                        [d.milestone, d.moduleText, d.acceptanceDate ? ('验收 ' + d.acceptanceDate) : '', d.releaseDate ? ('上线 ' + d.releaseDate) : ''].filter(Boolean).join(' · ')
+                        [d.milestone, d.moduleText, d.acceptanceDate ? ('UAT ' + d.acceptanceDate) : '', d.releaseDate ? ('Rel ' + d.releaseDate) : ''].filter(Boolean).join(' · ')
                       )
                     ),
                     h('span', {

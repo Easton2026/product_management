@@ -210,11 +210,10 @@
       h('div', {
         className: 'flex max-h-[84vh] w-full max-w-[780px] flex-col overflow-hidden rounded-[22px] border border-[#CBD6EA] bg-white shadow-[0_28px_80px_rgba(15,23,42,0.18),0_4px_20px_rgba(0,34,171,0.08)]'
       },
-        // Clean Header
         h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-6 py-4' },
           h('div', null,
-            h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, '产品模块与里程碑字典'),
-            h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, '按归属系统隔离维护模块与里程碑，新建/编辑与 AI 自动匹配均严格以此为准')
+            h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, 'Modules & Milestones'),
+            h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, 'Managed per system; used by spec forms and AI auto-matching')
           ),
           h('button', {
             type: 'button',
@@ -223,7 +222,6 @@
           }, '×')
         ),
 
-        // Tabs + System Switcher（产品模块 & 里程碑均按系统隔离切换）
         h('div', { className: 'flex flex-wrap items-center justify-between gap-2 border-b border-[#EEF2F8] bg-[#F8FAFD] px-6 py-2.5' },
           h('div', { className: 'flex items-center gap-2' },
             h('button', {
@@ -231,13 +229,13 @@
               onClick: function () { setTab('modules'); },
               className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition-all ' +
                 (tab === 'modules' ? 'bg-[#0022AB] text-white shadow-[0_2px_8px_rgba(0,34,171,0.2)]' : 'text-[#64748B] hover:text-[#0F172A]')
-            }, '产品模块 (' + totalModulesCount + ')'),
+            }, 'Modules (' + totalModulesCount + ')'),
             h('button', {
               type: 'button',
               onClick: function () { setTab('milestones'); },
               className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition-all ' +
                 (tab === 'milestones' ? 'bg-[#0022AB] text-white shadow-[0_2px_8px_rgba(0,34,171,0.2)]' : 'text-[#64748B] hover:text-[#0F172A]')
-            }, '里程碑 (' + totalMilestonesCount + ')')
+            }, 'Milestones (' + totalMilestonesCount + ')')
           ),
           h('div', { className: 'inline-flex rounded-full border border-[#DCE4F2] bg-white p-0.5' },
             SYSTEM_TABS.map(function (s) {
@@ -257,7 +255,6 @@
           )
         ),
 
-        // Body
         h('div', { className: 'flex-1 overflow-y-auto p-6 space-y-4' },
           tab === 'modules'
             ? h(React.Fragment, null,
@@ -267,24 +264,24 @@
                       type: 'text',
                       value: newMod,
                       onChange: function (e) { setNewMod(e.target.value); },
-                      placeholder: '为「' + activeSys + '」新增模块名...',
+                      placeholder: 'New module name...',
                       className: 'h-[34px] flex-1 rounded-[9px] border border-[#D4DFEE] bg-white px-3 text-[12.5px] outline-none'
                     }),
                     h('button', {
                       type: 'submit',
                       className: 'h-[34px] shrink-0 rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white hover:bg-[#00187A]'
-                    }, '+ 新增模块')
+                    }, '+ Add Module')
                   ),
                   h('input', {
                     type: 'text',
                     value: newModDesc,
                     onChange: function (e) { setNewModDesc(e.target.value); },
-                    placeholder: '覆盖能力说明（选填，用于帮 AI 自动精准归类该模块）',
+                    placeholder: 'Scope description (optional, helps AI auto-matching)',
                     className: 'h-[30px] w-full rounded-[8px] border border-[#E2E8F4] bg-white px-3 text-[11.5px] text-[#475569] outline-none'
                   })
                 ),
                 curModules.length === 0
-                  ? h('div', { className: 'py-10 text-center text-[12px] text-[#94A3B8]' }, '「' + activeSys + '」暂未配置产品模块')
+                  ? h('div', { className: 'py-10 text-center text-[12px] text-[#94A3B8]' }, 'No modules configured for this system')
                   : h('div', { className: 'space-y-2' },
                       curModules.map(function (mod) {
                         var desc = modDescs[mod] || '';
@@ -300,7 +297,7 @@
                             type: 'button',
                             onClick: function () { removeModule(mod); },
                             className: 'shrink-0 text-[11.5px] text-[#94A3B8] hover:text-[#DC2626]'
-                          }, '移除')
+                          }, 'Remove')
                         );
                       })
                     )
@@ -312,14 +309,14 @@
                       type: 'text',
                       value: msName,
                       onChange: function (e) { setMsName(e.target.value); },
-                      placeholder: '为「' + activeSys + '」新增里程碑名...',
+                      placeholder: 'New milestone name...',
                       className: 'h-[32px] sm:col-span-2 rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] outline-none'
                     }),
                     h('input', {
                       type: 'text',
                       value: msQuarter,
                       onChange: function (e) { setMsQuarter(e.target.value); },
-                      placeholder: '季度（如 2027-Q1）',
+                      placeholder: 'Quarter (e.g. 2027-Q1)',
                       className: 'h-[32px] rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] outline-none'
                     })
                   ),
@@ -328,13 +325,13 @@
                       type: 'text',
                       value: msDesc,
                       onChange: function (e) { setMsDesc(e.target.value); },
-                      placeholder: '范围说明（帮助 AI 更精准匹配该里程碑）',
+                      placeholder: 'Scope description (helps AI match this milestone)',
                       className: 'h-[32px] sm:col-span-2 rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] outline-none'
                     }),
                     h(window.KorinDateInput, {
                       value: msDate,
                       onChange: setMsDate,
-                      placeholder: '请选择目标日期',
+                      placeholder: 'Target date',
                       className: 'h-[32px] w-full rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px]',
                       valueClassName: 'font-medium text-[#334155]'
                     })
@@ -343,11 +340,11 @@
                     h('button', {
                       type: 'submit',
                       className: 'rounded-full bg-[#0022AB] px-3.5 py-1 text-[11.5px] font-semibold text-white hover:bg-[#00187A]'
-                    }, '+ 新增里程碑')
+                    }, '+ Add Milestone')
                   )
                 ),
                 curMilestones.length === 0
-                  ? h('div', { className: 'py-10 text-center text-[12px] text-[#94A3B8]' }, '「' + activeSys + '」暂未配置里程碑')
+                  ? h('div', { className: 'py-10 text-center text-[12px] text-[#94A3B8]' }, 'No milestones configured for this system')
                   : h('div', { className: 'space-y-2' },
                       curMilestones.map(function (ms) {
                         return h('div', { key: ms.name, className: 'flex items-start justify-between gap-3 rounded-[12px] border border-[#E7EDF6] bg-white px-3.5 py-2.5' },
@@ -363,26 +360,25 @@
                             type: 'button',
                             onClick: function () { removeMilestone(ms.name); },
                             className: 'text-[11.5px] text-[#94A3B8] hover:text-[#DC2626]'
-                          }, '移除')
+                          }, 'Remove')
                         );
                       })
                     )
               )
         ),
 
-        // Footer
         h('div', { className: 'flex items-center justify-end gap-2.5 border-t border-[#EEF2F8] bg-[#F8FAFD] px-6 py-3.5' },
           h('button', {
             type: 'button',
             onClick: onClose,
             className: 'rounded-full border border-[#D4DFEE] bg-white px-4 py-1.5 text-[12px] font-medium text-[#475569] hover:text-[#0F172A]'
-          }, '取消'),
+          }, 'Cancel'),
           h('button', {
             type: 'button',
             disabled: saving,
             onClick: handleSave,
             className: 'rounded-full bg-[#0022AB] px-5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 shadow-[0_3px_10px_rgba(0,34,171,0.2)]'
-          }, saving ? '保存中...' : '保存字典')
+          }, saving ? 'Saving...' : 'Save')
         )
       )
     );

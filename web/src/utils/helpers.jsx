@@ -28,8 +28,10 @@ function highlightText(text, query) {
             if (!query.trim()) return text;
             const regex = new RegExp(`(${query.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')})`, 'gi');
             const parts = text.split(regex);
-            return parts.map((part, index) => 
-                regex.test(part) ? <span key={index} className="search-highlight">{part}</span> : part
+            return parts.map((part, index) =>
+                regex.test(part)
+                    ? React.createElement('span', { key: index, className: 'search-highlight' }, part)
+                    : part
             );
         }
 

@@ -4,6 +4,15 @@
   var h = React.createElement;
   var useState = React.useState;
   var useMemo = React.useMemo;
+  var useEffect = React.useEffect;
+  var useRef = React.useRef;
+
+  function trStatus(s) {
+    return (window.KorinLabels && window.KorinLabels.status) ? window.KorinLabels.status(s) : s;
+  }
+  function trSystem(s) {
+    return (window.KorinLabels && window.KorinLabels.system) ? window.KorinLabels.system(s) : s;
+  }
 
   var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   var PRIORITY_OPTIONS = ['P0', 'P1', 'P2', 'P3'];
@@ -229,6 +238,35 @@
     var _toast = useState('');
     var toast = _toast[0], setToast = _toast[1];
 
+    var _exportingWecom = useState(false);
+    var exportingWecom = _exportingWecom[0], setExportingWecom = _exportingWecom[1];
+
+    var _moreMenuOpen = useState(false);
+    var moreMenuOpen = _moreMenuOpen[0], setMoreMenuOpen = _moreMenuOpen[1];
+    var moreMenuRef = useRef(null);
+    var moreMenuTimerRef = useRef(null);
+
+    function openMoreMenuHover() {
+      if (moreMenuTimerRef.current) {
+        clearTimeout(moreMenuTimerRef.current);
+        moreMenuTimerRef.current = null;
+      }
+      setMoreMenuOpen(true);
+    }
+
+    function closeMoreMenuHover() {
+      if (moreMenuTimerRef.current) clearTimeout(moreMenuTimerRef.current);
+      moreMenuTimerRef.current = setTimeout(function () {
+        setMoreMenuOpen(false);
+      }, 140);
+    }
+
+    useEffect(function () {
+      return function () {
+        if (moreMenuTimerRef.current) clearTimeout(moreMenuTimerRef.current);
+      };
+    }, []);
+
     var _hoveredBlocker = useState(null);
     var hoveredBlocker = _hoveredBlocker[0], setHoveredBlocker = _hoveredBlocker[1];
 
@@ -301,10 +339,43 @@
             acceptanceDate: acceptanceDate,
             releaseDate: releaseDate,
             remark: remark,
-            hasBlocker: Boolean(remark)
+            hasBlocker: Boolean(remark),
+            parentId: String(f.parent_id || '').trim(),
+            subOrder: Number(f.sub_order || 0)
           };
         });
     }, [items, versionRecords, activeSystem]);
+
+    var _expandedParents = useState({});
+    var expandedParents = _expandedParents[0], setExpandedParents = _expandedParents[1];
+    function toggleExpandParent(parentId) {
+      setExpandedParents(function (prev) {
+        var next = Object.assign({}, prev);
+        next[parentId] = !prev[parentId];
+        return next;
+      });
+    }
+
+    var hierarchyMeta = useMemo(function () {
+      var byId = {};
+      var childrenMap = {};
+      demandRows.forEach(function (r) {
+        byId[r.id] = r;
+      });
+      demandRows.forEach(function (r) {
+        if (r.parentId && byId[r.parentId] && r.parentId !== r.id) {
+          if (!childrenMap[r.parentId]) childrenMap[r.parentId] = [];
+          childrenMap[r.parentId].push(r);
+        }
+      });
+      Object.keys(childrenMap).forEach(function (pid) {
+        childrenMap[pid].sort(function (a, b) {
+          if (a.subOrder !== b.subOrder) return a.subOrder - b.subOrder;
+          return String(a.id).localeCompare(String(b.id));
+        });
+      });
+      return { byId: byId, childrenMap: childrenMap };
+    }, [demandRows]);
 
     // Filter options
     var versionOptions = useMemo(function () {
@@ -392,7 +463,7 @@
 
     function exportReleaseForRows(rowsList, overrideVersion, overrideSystem, overrideDate) {
       if (!rowsList || !rowsList.length) {
-        showToast('请先勾选至少 1 条需求');
+        showToast('Select at least 1 spec first');
         return;
       }
       var sys = overrideSystem || releaseSystem || rowsList[0].system || '业务中台';
@@ -413,11 +484,11 @@
         .then(function (res) {
           if (res && res.zipFile) {
             downloadBase64File(res.zipFile);
-            showToast('已生成并下载：' + res.zipFile.name);
+            showToast('Generated & downloaded: ' + res.zipFile.name);
           }
         })
         .catch(function (err) {
-          showToast('生成失败：' + (err && err.message ? err.message : String(err)));
+          showToast('Export failed: ' + (err && err.message ? err.message : String(err)));
         })
         .finally(function () {
           setExporting(false);
@@ -434,10 +505,48 @@
       }).join('\n');
       var text = '【发版公告】' + sys + ' ' + ver + '\n日期：' + cn.dateText + '（' + cn.weekdayText + '） 20:00 - 21:00\n\n更新内容：\n' + listText;
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () { showToast('已复制企微群发版公告文本'); });
+        navigator.clipboard.writeText(text).then(function () { showToast('Copied WeCom release announcement'); });
       } else {
-        window.prompt('复制发版公告', text);
+        window.prompt('Copy release announcement', text);
       }
+    }
+
+    function handleExportWecomSheet() {
+      if (exportingWecom) return;
+      var api = window.CoreStudioDesktopApi;
+      if (!api || !api.exportWecomSheet) {
+        showToast('Please restart DSH (Cmd + Q) to enable WeCom Sheet export');
+        return;
+      }
+      var targetItems = allDemandRows.map(function (r) { return r.item; }).filter(Boolean);
+      if (!targetItems.length) {
+        showToast('No specs to export');
+        return;
+      }
+      setExportingWecom(true);
+      api.exportWecomSheet({
+        demands: targetItems,
+        systemLabel: '全部'
+      }).then(function (res) {
+        if (!res || !res.base64) throw new Error('Empty export payload');
+        var binStr = atob(res.base64);
+        var bytes = new Uint8Array(binStr.length);
+        for (var i = 0; i < binStr.length; i += 1) bytes[i] = binStr.charCodeAt(i);
+        var blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = res.fileName || '企微迭代计划.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        showToast('Exported all ' + targetItems.length + ' specs (WeCom Smart Sheet .xlsx)');
+      }).catch(function (err) {
+        showToast((err && err.message) || 'Export failed');
+      }).finally(function () {
+        setExportingWecom(false);
+      });
     }
 
     function renderTableBlock(rows, emptyHint) {
@@ -445,8 +554,8 @@
 
       if (!rows.length) {
         return h('div', { className: 'rounded-[14px] border border-dashed border-[#C7D3E8] bg-white/80 py-14 text-center' },
-          h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, emptyHint || '暂无符合条件的需求'),
-          h('p', { className: 'mt-1 text-[11.5px] text-[#64748B]' }, '点击右上角「导入企微表」可直接导入企业微信智能表格，或点击「+ 新增需求」录入')
+          h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, emptyHint || 'No matching specs'),
+          h('p', { className: 'mt-1 text-[11.5px] text-[#64748B]' }, 'Click "+ New Spec" to add one, or import from WeCom Sheet via "···"')
         );
       }
 
@@ -462,82 +571,155 @@
                   className: 'accent-[#0022AB] cursor-pointer'
                 })
               ),
-              h('th', { className: 'min-w-[230px] py-2.5 px-2.5' }, '需求名称 / 详情'),
-              h('th', { className: 'w-[92px] py-2.5 px-2' }, '状态'),
-              h('th', { className: 'w-[60px] py-2.5 px-2 text-center' }, '优先级'),
-              h('th', { className: 'w-[82px] py-2.5 px-2' }, '产品版本'),
-              h('th', { className: 'w-[86px] py-2.5 px-2 whitespace-nowrap' }, '归属系统'),
-              h('th', { className: 'min-w-[140px] py-2.5 px-2' }, '产品模块'),
-              h('th', { className: 'min-w-[130px] py-2.5 px-2' }, '里程碑'),
-              h('th', { className: 'w-[76px] py-2.5 px-2' }, '季度'),
-              h('th', { className: 'w-[108px] py-2.5 px-2' }, '验收日'),
-              h('th', { className: 'w-[108px] py-2.5 pl-2 pr-3' }, '上线日')
+              h('th', { className: 'min-w-[230px] py-2.5 px-2.5' }, 'Spec / Details'),
+              h('th', { className: 'w-[92px] py-2.5 px-2' }, 'Status'),
+              h('th', { className: 'w-[60px] py-2.5 px-2 text-center' }, 'Priority'),
+              h('th', { className: 'w-[82px] py-2.5 px-2' }, 'Version'),
+              h('th', { className: 'w-[86px] py-2.5 px-2 whitespace-nowrap' }, 'System'),
+              h('th', { className: 'min-w-[140px] py-2.5 px-2' }, 'Module'),
+              h('th', { className: 'min-w-[130px] py-2.5 px-2' }, 'Milestone'),
+              h('th', { className: 'w-[76px] py-2.5 px-2' }, 'Quarter'),
+              h('th', { className: 'w-[108px] py-2.5 px-2' }, 'UAT Date'),
+              h('th', { className: 'w-[108px] py-2.5 pl-2 pr-3' }, 'Release Date')
             )
           ),
           h('tbody', { className: 'divide-y divide-[#EEF2F8] text-[12px]' },
-            rows.map(function (r) {
-              var checked = selectedIds.indexOf(r.id) >= 0;
-              var stStyle = getStatusStyle(r.status);
-              var pStyle = getPriorityStyle(r.priority);
+            (function () {
+              var visibleIdSet = {};
+              rows.forEach(function (r) { visibleIdSet[r.id] = true; });
+              var flatRenderEntries = [];
+              rows.forEach(function (r) {
+                var isChildOfVisible = r.parentId && visibleIdSet[r.parentId];
+                if (isChildOfVisible) return;
+                var allChildren = hierarchyMeta.childrenMap[r.id] || [];
+                var visibleChildren = allChildren.filter(function (c) { return visibleIdSet[c.id]; });
+                flatRenderEntries.push({
+                  row: r,
+                  isSub: false,
+                  orphanParent: (r.parentId && hierarchyMeta.byId[r.parentId]) ? hierarchyMeta.byId[r.parentId] : null,
+                  children: allChildren,
+                  visibleChildren: visibleChildren
+                });
+                if (allChildren.length > 0 && expandedParents[r.id]) {
+                  var listToRender = visibleChildren.length > 0 ? visibleChildren : allChildren;
+                  listToRender.forEach(function (child, cIdx) {
+                    flatRenderEntries.push({
+                      row: child,
+                      isSub: true,
+                      subIndex: cIdx + 1,
+                      children: []
+                    });
+                  });
+                }
+              });
 
-              return h('tr', {
-                key: r.id,
-                className: 'group transition-colors ' + (checked ? 'bg-[#F1F5FF]' : 'hover:bg-[#F8FAFE]')
-              },
-                // Checkbox
-                h('td', { className: 'py-2.5 pl-3 pr-1 text-center align-top' },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: checked,
-                    onChange: function () { toggleSelect(r.id); },
-                    className: 'mt-1 accent-[#0022AB] cursor-pointer'
-                  })
-                ),
+              return flatRenderEntries.map(function (entry) {
+                var r = entry.row;
+                var isSub = entry.isSub;
+                var subChildren = entry.children || [];
+                var hasChildren = !isSub && subChildren.length > 0;
+                var isExpanded = Boolean(expandedParents[r.id]);
+                var doneChildCount = hasChildren ? subChildren.filter(function (c) { return c.status === '已上线'; }).length : 0;
+                var checked = selectedIds.indexOf(r.id) >= 0;
+                var stStyle = getStatusStyle(r.status);
+                var pStyle = getPriorityStyle(r.priority);
 
-                // Demand Title & Detail & Inline Blocker Pill (堵点 + 数量，悬浮就近展示全文)
-                h('td', { className: 'py-2.5 px-2.5 align-top' },
-                  h('div', { className: 'flex items-center gap-1.5 flex-wrap' },
-                    h('button', {
-                      type: 'button',
-                      onClick: function () { onOpenDetail(r.item); },
-                      className: 'text-left font-semibold text-[#0F172A] hover:text-[#0022AB] transition-colors leading-snug'
-                    }, r.title),
-                    r.businessSides.length > 0 && r.businessSides.map(function (side) {
-                      return h('span', {
-                        key: 'bs-' + side,
-                        title: '关联业务方（需通知）：' + side,
-                        className: 'inline-flex shrink-0 items-center rounded-full border border-[#D4E1FC] bg-[#EEF3FE] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#0022AB]'
-                      }, side);
-                    }),
-                    r.hasBlocker && (function () {
-                      var blockerParts = String(r.remark || '').split(/\n+|[；;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
-                      var blockerCount = Math.max(1, blockerParts.length);
-                      return h('span', {
-                        onMouseEnter: function (e) {
-                          var rect = e.currentTarget.getBoundingClientRect();
-                          setHoveredBlocker({
-                            text: r.remark,
-                            count: blockerCount,
-                            left: Math.min(Math.max(rect.left, 16), window.innerWidth - 336),
-                            top: rect.top,
-                            bottom: rect.bottom
-                          });
-                        },
-                        onMouseLeave: function () { setHoveredBlocker(null); },
-                        className: 'inline-flex shrink-0 items-center gap-1 rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-[#C2410C] hover:bg-[#FFEDD5] cursor-pointer transition-colors'
-                      },
-                        h('svg', { className: 'h-3 w-3 shrink-0 text-[#EA580C]', fill: 'none', stroke: 'currentColor', strokeWidth: '2.2', viewBox: '0 0 24 24' },
-                          h('path', { strokeLinecap: 'round', strokeLinejoin: 'round', d: 'M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z' })
-                        ),
-                        h('span', { className: 'tabular-nums' }, '堵点 ' + blockerCount)
-                      );
-                    })()
+                return h('tr', {
+                  key: (isSub ? 'sub-' : '') + r.id,
+                  className: 'group transition-colors ' + (
+                    checked
+                      ? 'bg-[#F1F5FF]'
+                      : isSub
+                        ? 'bg-[#FAFBFD] hover:bg-[#F3F6FD]'
+                        : 'hover:bg-[#F8FAFE]'
+                  )
+                },
+                  // Checkbox
+                  h('td', { className: 'py-2.5 pl-3 pr-1 text-center align-top' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: checked,
+                      onChange: function () { toggleSelect(r.id); },
+                      className: 'mt-1 accent-[#0022AB] cursor-pointer'
+                    })
                   ),
-                  r.detail && h('div', {
-                    className: 'mt-0.5 text-[11px] text-[#64748B] line-clamp-1',
-                    title: r.detail
-                  }, r.detail)
-                ),
+
+                  // Demand Title & Detail & Sub-spec controls & Blocker Pill
+                  h('td', { className: 'py-2.5 px-2.5 align-top' },
+                    h('div', { className: 'flex items-center gap-1.5 flex-wrap ' + (isSub ? 'pl-5' : '') },
+                      isSub && h('span', {
+                        className: 'inline-flex h-[17px] min-w-[17px] shrink-0 items-center justify-center rounded-full bg-[#E9EFFD] px-1 text-[10px] font-bold text-[#0022AB] tabular-nums'
+                      }, entry.subIndex),
+                      hasChildren && h('span', {
+                        title: 'Parent spec with ' + subChildren.length + ' sub-spec(s)',
+                        className: 'inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center text-[#0022AB]'
+                      },
+                        h('svg', { className: 'h-[14px] w-[14px]', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round', viewBox: '0 0 24 24' },
+                          h('polygon', { points: '12 2 2 7 12 12 22 7 12 2' }),
+                          h('polyline', { points: '2 12 12 17 22 12' }),
+                          h('polyline', { points: '2 17 12 22 22 17' })
+                        )
+                      ),
+                      h('button', {
+                        type: 'button',
+                        onClick: function () { onOpenDetail(r.item); },
+                        className: 'text-left transition-colors leading-snug ' + (isSub ? 'font-medium text-[#334155] hover:text-[#0022AB]' : 'font-semibold text-[#0F172A] hover:text-[#0022AB]')
+                      }, r.title),
+                      hasChildren && h('button', {
+                        type: 'button',
+                        onClick: function (e) { e.stopPropagation(); toggleExpandParent(r.id); },
+                        title: (isExpanded ? 'Collapse' : 'Expand') + ' sub-specs (' + doneChildCount + '/' + subChildren.length + ' released)',
+                        className: 'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-none tabular-nums transition-colors cursor-pointer ' + (
+                          doneChildCount === subChildren.length
+                            ? 'border-[#BBF7D0] bg-[#ECFDF5] text-[#047857] hover:bg-[#DCFCE7]'
+                            : isExpanded
+                              ? 'border-[#C7D7FE] bg-[#EEF3FE] text-[#0022AB]'
+                              : 'border-[#DCE4F2] bg-[#F8FAFD] text-[#475569] hover:border-[#0022AB]/35 hover:text-[#0022AB]'
+                        )
+                      },
+                        h('span', null, doneChildCount + '/' + subChildren.length),
+                        h('span', { className: 'text-[9px] opacity-75' }, isExpanded ? '▾' : '▸')
+                      ),
+                      entry.orphanParent && h('span', {
+                        title: 'Parent: ' + entry.orphanParent.title,
+                        className: 'inline-flex max-w-[140px] truncate shrink-0 items-center rounded-full border border-[#E2E8F4] bg-[#F8FAFD] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[#64748B]'
+                      }, '↳ ' + entry.orphanParent.title),
+                      r.businessSides.length > 0 && r.businessSides.map(function (side) {
+                        return h('span', {
+                          key: 'bs-' + side,
+                          title: 'Stakeholder: ' + side,
+                          className: 'inline-flex shrink-0 items-center rounded-full border border-[#D4E1FC] bg-[#EEF3FE] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#0022AB]'
+                        }, side);
+                      }),
+                      r.hasBlocker && (function () {
+                        var blockerParts = String(r.remark || '').split(/\n+|[；;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+                        var blockerCount = Math.max(1, blockerParts.length);
+                        return h('span', {
+                          onMouseEnter: function (e) {
+                            var rect = e.currentTarget.getBoundingClientRect();
+                            setHoveredBlocker({
+                              text: r.remark,
+                              count: blockerCount,
+                              left: Math.min(Math.max(rect.left, 16), window.innerWidth - 336),
+                              top: rect.top,
+                              bottom: rect.bottom
+                            });
+                          },
+                          onMouseLeave: function () { setHoveredBlocker(null); },
+                          className: 'inline-flex shrink-0 items-center gap-1 rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-[#C2410C] hover:bg-[#FFEDD5] cursor-pointer transition-colors'
+                        },
+                          h('svg', { className: 'h-3 w-3 shrink-0 text-[#EA580C]', fill: 'none', stroke: 'currentColor', strokeWidth: '2.2', viewBox: '0 0 24 24' },
+                            h('path', { strokeLinecap: 'round', strokeLinejoin: 'round', d: 'M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z' })
+                          ),
+                          h('span', { className: 'tabular-nums' }, 'Blocker ' + blockerCount)
+                        );
+                      })()
+                    ),
+                    r.detail && h('div', {
+                      className: 'mt-0.5 text-[11px] text-[#64748B] line-clamp-1 ' + (isSub ? 'pl-5' : ''),
+                      title: r.detail
+                    }, r.detail)
+                  ),
 
                 // Inline Status Select
                 h('td', { className: 'py-2.5 px-2 align-top' },
@@ -547,7 +729,7 @@
                     className: 'h-[24px] rounded-full border px-2 text-[11px] font-semibold outline-none cursor-pointer',
                     style: { backgroundColor: stStyle.bg, color: stStyle.color, borderColor: stStyle.border }
                   },
-                    STATUS_OPTIONS.map(function (opt) { return h('option', { key: opt, value: opt }, opt); })
+                    STATUS_OPTIONS.map(function (opt) { return h('option', { key: opt, value: opt }, trStatus(opt)); })
                   )
                 ),
 
@@ -627,14 +809,15 @@
                     : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
                 ),
 
-                // Release Date (Derived from Version, Read-Only)
-                h('td', { className: 'py-2.5 pl-2 pr-3 align-top whitespace-nowrap' },
-                  r.releaseDate
-                    ? h('span', { className: 'text-[11px] font-medium text-[#0022AB] tabular-nums' }, r.releaseDate)
-                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
-                )
-              );
-            })
+                  // Release Date (Derived from Version, Read-Only)
+                  h('td', { className: 'py-2.5 pl-2 pr-3 align-top whitespace-nowrap' },
+                    r.releaseDate
+                      ? h('span', { className: 'text-[11px] font-medium text-[#0022AB] tabular-nums' }, r.releaseDate)
+                      : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                  )
+                );
+              });
+            })()
           )
         )
       );
@@ -644,22 +827,22 @@
     function renderVersionGroupedView() {
       var groups = {};
       filteredRows.forEach(function (r) {
-        var key = r.version || '未排版本（需求池）';
+        var key = r.version || 'Unscheduled (Backlog)';
         if (!groups[key]) groups[key] = [];
         groups[key].push(r);
       });
       var keys = Object.keys(groups).sort(function (a, b) {
-        if (a.indexOf('未排') === 0) return 1;
-        if (b.indexOf('未排') === 0) return -1;
+        if (a.indexOf('Unscheduled') === 0) return 1;
+        if (b.indexOf('Unscheduled') === 0) return -1;
         return b.localeCompare(a);
       });
 
-      if (!keys.length) return renderTableBlock([], '暂无版本分组数据');
+      if (!keys.length) return renderTableBlock([], 'No version groups found');
 
       return h('div', { className: 'space-y-4' },
         keys.map(function (verKey) {
           var list = groups[verKey];
-          var isNamedVersion = verKey.indexOf('未排') !== 0;
+          var isNamedVersion = verKey.indexOf('Unscheduled') !== 0;
           var doneCount = list.filter(function (r) { return r.status === '已上线'; }).length;
           var pct = list.length ? Math.round((doneCount / list.length) * 100) : 0;
           var accDates = list.map(function (r) { return r.acceptanceDate; }).filter(Boolean).sort();
@@ -672,9 +855,9 @@
               h('div', { className: 'flex flex-wrap items-center gap-2.5' },
                 h('span', { className: 'h-3.5 w-1 rounded-full ' + (isNamedVersion ? 'bg-[#0022AB]' : 'bg-[#64748B]') }),
                 h('h3', { className: 'text-[13px] font-bold text-[#0F172A]' }, verKey),
-                h('span', { className: 'rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0022AB] tabular-nums' }, doneCount + ' / ' + list.length + ' 已上线 (' + pct + '%)'),
-                latestAcc && h('span', { className: 'text-[11px] text-[#475569]' }, '验收 ' + latestAcc),
-                latestRel && h('span', { className: 'text-[11px] font-semibold text-[#0022AB]' }, '上线 ' + latestRel)
+                h('span', { className: 'rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#0022AB] tabular-nums' }, doneCount + ' / ' + list.length + ' Released (' + pct + '%)'),
+                latestAcc && h('span', { className: 'text-[11px] text-[#475569]' }, 'UAT ' + latestAcc),
+                latestRel && h('span', { className: 'text-[11px] font-semibold text-[#0022AB]' }, 'Release ' + latestRel)
               ),
               isNamedVersion && h('button', {
                 type: 'button',
@@ -684,7 +867,7 @@
                   exportReleaseForRows(releasedOnly.length ? releasedOnly : list, verKey, list[0].system, latestRel);
                 },
                 className: 'rounded-full bg-[#0022AB] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 shadow-[0_2px_8px_rgba(0,34,171,0.2)]'
-              }, '一键生成 ' + verKey + ' 发版三件套')
+              }, 'Export ' + verKey + ' Release Pack')
             ),
             renderTableBlock(list)
           );
@@ -696,17 +879,17 @@
     function renderMilestoneGroupedView() {
       var groups = {};
       filteredRows.forEach(function (r) {
-        var key = r.milestone || '未归属里程碑';
+        var key = r.milestone || 'No Milestone';
         if (!groups[key]) groups[key] = [];
         groups[key].push(r);
       });
       var keys = Object.keys(groups).sort(function (a, b) {
-        if (a === '未归属里程碑') return 1;
-        if (b === '未归属里程碑') return -1;
+        if (a === 'No Milestone') return 1;
+        if (b === 'No Milestone') return -1;
         return a.localeCompare(b);
       });
 
-      if (!keys.length) return renderTableBlock([], '暂无里程碑数据');
+      if (!keys.length) return renderTableBlock([], 'No milestones found');
 
       return h('div', { className: 'space-y-4' },
         keys.map(function (msKey) {
@@ -723,7 +906,7 @@
                 h('span', { className: 'h-3.5 w-1 rounded-full bg-[#0022AB]' }),
                 h('h3', { className: 'text-[13px] font-bold text-[#0F172A]' }, msKey),
                 quarter && h('span', { className: 'rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#475569]' }, quarter),
-                targetDate && h('span', { className: 'text-[11px] text-[#475569]' }, '目标日 ' + targetDate)
+                targetDate && h('span', { className: 'text-[11px] text-[#475569]' }, 'Target ' + targetDate)
               ),
               h('div', { className: 'flex items-center gap-2.5' },
                 h('div', { className: 'h-1.5 w-24 overflow-hidden rounded-full bg-white' },
@@ -738,10 +921,10 @@
       );
     }
 
-    // 甘特图时间轴视图（基于验收日 & 上线日）
+    // Gantt Timeline View
     function renderGanttView() {
       var rows = filteredRows;
-      if (!rows.length) return renderTableBlock([], '暂无可展示甘特图的需求');
+      if (!rows.length) return renderTableBlock([], 'No specs to display on timeline');
 
       var parseIsoMs = function (str) {
         var m = String(str || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -921,32 +1104,67 @@
             }, 'Releases')
           )
         ),
-        h('div', { className: 'flex items-center gap-2.5 shrink-0' },
-          h('button', {
-            type: 'button',
-            onClick: onOpenMetaDict,
-            className: 'h-[34px] px-3.5 rounded-full border border-[#D4DFEE] bg-white hover:border-[#0022AB]/40 hover:text-[#0022AB] text-[12px] font-semibold text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition-all'
-          }, '模块与里程碑'),
-          h('button', {
-            type: 'button',
-            onClick: onOpenWecomImport,
-            className: 'h-[34px] px-4 rounded-full border border-[#D4DFEE] bg-white hover:border-[#0022AB]/40 hover:text-[#0022AB] text-[12px] font-semibold text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition-all'
-          }, '导入企微表'),
+        h('div', { className: 'flex items-center gap-2 shrink-0' },
+          h('div', {
+            ref: moreMenuRef,
+            className: 'relative',
+            onMouseEnter: openMoreMenuHover,
+            onMouseLeave: closeMoreMenuHover
+          },
+            h('button', {
+              type: 'button',
+              title: 'More actions',
+              onClick: function () { setMoreMenuOpen(function (v) { return !v; }); },
+              className: 'flex h-[34px] w-[34px] items-center justify-center rounded-full border bg-white text-[15px] font-bold tracking-widest shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition-all ' + (
+                moreMenuOpen
+                  ? 'border-[#0022AB]/50 bg-[#EEF3FE] text-[#0022AB]'
+                  : 'border-[#D4DFEE] text-[#475569] hover:border-[#0022AB]/40 hover:text-[#0022AB]'
+              )
+            }, '···'),
+            moreMenuOpen && h('div', {
+              className: 'absolute right-0 top-[34px] z-40 pt-1.5'
+            },
+              h('div', {
+                className: 'w-[196px] overflow-hidden rounded-[14px] border border-[#DCE4F2] bg-white p-1.5 shadow-[0_14px_34px_rgba(15,23,42,0.12)]'
+              },
+                h('button', {
+                  type: 'button',
+                  disabled: exportingWecom,
+                  onClick: function () { setMoreMenuOpen(false); handleExportWecomSheet(); },
+                  className: 'flex w-full items-center justify-between rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium text-[#0F172A] hover:bg-[#EEF3FE] hover:text-[#0022AB] disabled:opacity-45 transition'
+                },
+                  h('span', null, exportingWecom ? 'Exporting...' : 'Export WeCom Sheet'),
+                  h('span', { className: 'text-[10.5px] text-[#94A3B8]' }, '.xlsx')
+                ),
+                h('button', {
+                  type: 'button',
+                  onClick: function () { setMoreMenuOpen(false); onOpenWecomImport(); },
+                  className: 'flex w-full items-center justify-between rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium text-[#0F172A] hover:bg-[#F8FAFC] hover:text-[#0022AB] transition'
+                }, 'Import WeCom Sheet'),
+                h('div', { className: 'my-1 h-px bg-[#F1F5F9]' }),
+                h('button', {
+                  type: 'button',
+                  onClick: function () { setMoreMenuOpen(false); onOpenMetaDict(); },
+                  className: 'flex w-full items-center justify-between rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium text-[#334155] hover:bg-[#F8FAFC] hover:text-[#0022AB] transition'
+                }, 'Modules & Milestones')
+              )
+            )
+          ),
           h('button', {
             type: 'button',
             onClick: onCreateDemand,
             className: 'h-[34px] px-4 rounded-full bg-[#0022AB] hover:bg-[#00187A] text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(0,34,171,0.22)] transition-all'
-          }, '+ 新增需求')
+          }, '+ New Spec')
         )
       ),
 
       // 2. 4 张舒展呼吸感 KPI 卡（固定单行 4 列平铺）
       h('section', { className: 'grid grid-cols-2 gap-3.5 sm:grid-cols-4' },
         [
-          { label: '全部需求', val: stats.total, note: '未排期 ' + stats.poolCount + ' 条', accent: '#0F172A', active: !filterStatus && !onlyBlockers && subView === 'all', onClick: function () { setFilterStatus(''); setOnlyBlockers(false); setSubView('all'); } },
-          { label: '在研 / 待验收', val: stats.activeCount, note: '关注验收节点', accent: '#0022AB', active: filterStatus === '测试中', onClick: function () { setFilterStatus(filterStatus === '测试中' ? '' : '测试中'); setOnlyBlockers(false); } },
-          { label: '已发生产上线', val: stats.releasedCount, note: '已完成交付', accent: '#147A56', active: filterStatus === '已上线', onClick: function () { setFilterStatus(filterStatus === '已上线' ? '' : '已上线'); setOnlyBlockers(false); } },
-          { label: '风险 / 卡点', val: stats.blockerCount, note: '含阻塞备注', accent: '#C2410C', active: onlyBlockers, onClick: function () { setOnlyBlockers(!onlyBlockers); setFilterStatus(''); } }
+          { label: 'All Specs', val: stats.total, note: stats.poolCount + ' unscheduled', accent: '#0F172A', active: !filterStatus && !onlyBlockers && subView === 'all', onClick: function () { setFilterStatus(''); setOnlyBlockers(false); setSubView('all'); } },
+          { label: 'In Dev / UAT', val: stats.activeCount, note: 'Track UAT dates', accent: '#0022AB', active: filterStatus === '测试中', onClick: function () { setFilterStatus(filterStatus === '测试中' ? '' : '测试中'); setOnlyBlockers(false); } },
+          { label: 'Released', val: stats.releasedCount, note: 'Delivered', accent: '#147A56', active: filterStatus === '已上线', onClick: function () { setFilterStatus(filterStatus === '已上线' ? '' : '已上线'); setOnlyBlockers(false); } },
+          { label: 'Blockers', val: stats.blockerCount, note: 'Has blocker note', accent: '#C2410C', active: onlyBlockers, onClick: function () { setOnlyBlockers(!onlyBlockers); setFilterStatus(''); } }
         ].map(function (kpi) {
           return h('button', {
             key: kpi.label,
@@ -966,14 +1184,14 @@
         })
       ),
 
-      // 3. 页面视角切换 + 搜索 + 筛选浮层（方案 1 原样保留）
+      // 3. 页面视角切换 + 搜索 + 筛选浮层
       h('section', { className: 'space-y-2.5 pt-1' },
         h('div', { className: 'flex flex-wrap items-center justify-between gap-3' },
           h('div', { className: 'inline-flex flex-wrap items-center gap-1 rounded-full bg-[#E9EEF7] p-1' },
             [
-              { id: 'all', label: '全部需求' },
-              { id: 'by_milestone', label: '按里程碑' },
-              { id: 'pool', label: '需求池' }
+              { id: 'all', label: 'All' },
+              { id: 'by_milestone', label: 'By Milestone' },
+              { id: 'pool', label: 'Backlog Pool' }
             ].map(function (tab) {
               var active = subView === tab.id;
               return h('button', {
@@ -993,8 +1211,8 @@
               type: 'text',
               value: query,
               onChange: function (e) { setQuery(e.target.value); },
-              placeholder: '搜索需求、模块、卡点...',
-              className: 'h-[34px] w-[210px] rounded-full border border-[#DFE6F3] bg-white px-4 text-[12px] text-[#0F172A] placeholder:text-[#94A3B8] shadow-[0_1px_4px_rgba(15,23,42,0.02)] outline-none'
+              placeholder: 'Search specs, modules, blockers...',
+              className: 'h-[34px] w-[220px] rounded-full border border-[#DFE6F3] bg-white px-4 text-[12px] text-[#0F172A] placeholder:text-[#94A3B8] shadow-[0_1px_4px_rgba(15,23,42,0.02)] outline-none'
             }),
             h('div', { className: 'relative' },
               h('button', {
@@ -1008,7 +1226,7 @@
                 h('svg', { className: 'h-3.5 w-3.5', fill: 'none', stroke: 'currentColor', strokeWidth: '2', viewBox: '0 0 24 24' },
                   h('path', { strokeLinecap: 'round', strokeLinejoin: 'round', d: 'M3 5h18M6 12h12M10 19h4' })
                 ),
-                h('span', null, '筛选'),
+                h('span', null, 'Filter'),
                 activeFilterCount > 0 && h('span', { className: 'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#0022AB] px-1 text-[10px] font-bold text-white tabular-nums' }, activeFilterCount)
               ),
 
@@ -1016,74 +1234,74 @@
                 className: 'absolute right-0 top-full mt-2 z-50 w-[300px] rounded-[16px] border border-[#DFE6F3] bg-white p-4 shadow-[0_18px_42px_rgba(0,34,171,0.14)] space-y-3.5'
               },
                 h('div', { className: 'flex items-center justify-between' },
-                  h('span', { className: 'text-[12.5px] font-bold text-[#0F172A]' }, '筛选条件'),
+                  h('span', { className: 'text-[12.5px] font-bold text-[#0F172A]' }, 'Filters'),
                   activeFilterCount > 0 && h('button', {
                     type: 'button',
                     onClick: clearAllFilters,
                     className: 'text-[11px] font-medium text-[#0022AB] hover:underline'
-                  }, '重置全部')
+                  }, 'Reset all')
                 ),
                 h('div', { className: 'space-y-2.5' },
                   h('div', null,
-                    h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '产品版本'),
+                    h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Version'),
                     h('select', {
                       value: filterVersion,
                       onChange: function (e) { setFilterVersion(e.target.value); },
                       className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
                     },
-                      h('option', { value: '' }, '全部版本'),
-                      h('option', { value: '__none__' }, '未排版本'),
+                      h('option', { value: '' }, 'All versions'),
+                      h('option', { value: '__none__' }, 'Unscheduled'),
                       versionOptions.map(function (v) { return h('option', { key: v, value: v }, v); })
                     )
                   ),
                   h('div', null,
-                    h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '所属里程碑'),
+                    h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Milestone'),
                     h('select', {
                       value: filterMilestone,
                       onChange: function (e) { setFilterMilestone(e.target.value); },
                       className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
                     },
-                      h('option', { value: '' }, '全部里程碑'),
+                      h('option', { value: '' }, 'All milestones'),
                       milestoneOptions.map(function (m) { return h('option', { key: m, value: m }, m); })
                     )
                   ),
                   h('div', { className: 'grid grid-cols-2 gap-2' },
                     h('div', null,
-                      h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '季度'),
+                      h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Quarter'),
                       h('select', {
                         value: filterQuarter,
                         onChange: function (e) { setFilterQuarter(e.target.value); },
                         className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] text-[#0F172A] outline-none'
                       },
-                        h('option', { value: '' }, '全部季度'),
+                        h('option', { value: '' }, 'All quarters'),
                         quarterOptions.map(function (q) { return h('option', { key: q, value: q }, q); })
                       )
                     ),
                     h('div', null,
-                      h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '迭代状态'),
+                      h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Status'),
                       h('select', {
                         value: filterStatus,
                         onChange: function (e) { setFilterStatus(e.target.value); },
                         className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] text-[#0F172A] outline-none'
                       },
-                        h('option', { value: '' }, '全部状态'),
-                        STATUS_OPTIONS.map(function (s) { return h('option', { key: s, value: s }, s); })
+                        h('option', { value: '' }, 'All statuses'),
+                        STATUS_OPTIONS.map(function (s) { return h('option', { key: s, value: s }, trStatus(s)); })
                       )
                     )
                   ),
                   h('div', null,
-                    h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, '关联业务方'),
+                    h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Stakeholder'),
                     h('select', {
                       value: filterBusinessSide,
                       onChange: function (e) { setFilterBusinessSide(e.target.value); },
                       className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
                     },
-                      h('option', { value: '' }, '全部业务方'),
+                      h('option', { value: '' }, 'All stakeholders'),
                       BUSINESS_SIDE_OPTIONS.map(function (b) { return h('option', { key: b, value: b }, b); })
                     )
                   ),
                   h('label', { className: 'flex items-center justify-between rounded-[9px] border border-[#E5ECF6] bg-[#F8FAFD] px-3 py-2 cursor-pointer' },
-                    h('span', { className: 'text-[12px] font-medium text-[#334155]' }, '仅看含卡点备注的需求'),
+                    h('span', { className: 'text-[12px] font-medium text-[#334155]' }, 'Blockers only'),
                     h('input', {
                       type: 'checkbox',
                       checked: onlyBlockers,
@@ -1097,7 +1315,7 @@
                     type: 'button',
                     onClick: function () { setFilterOpen(false); },
                     className: 'rounded-full bg-[#0022AB] px-4 py-1 text-[11.5px] font-semibold text-white hover:bg-[#00187A]'
-                  }, '完成')
+                  }, 'Done')
                 )
               )
             )
@@ -1106,34 +1324,34 @@
 
         activeFilterCount > 0 && h('div', { className: 'flex flex-wrap items-center gap-2 text-[11.5px]' },
           filterVersion && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
-            '版本: ' + (filterVersion === '__none__' ? '未排版本' : filterVersion),
+            'Version: ' + (filterVersion === '__none__' ? 'Unscheduled' : filterVersion),
             h('button', { type: 'button', onClick: function () { setFilterVersion(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
           ),
           filterMilestone && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
-            '里程碑: ' + filterMilestone,
+            'Milestone: ' + filterMilestone,
             h('button', { type: 'button', onClick: function () { setFilterMilestone(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
           ),
           filterQuarter && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
-            '季度: ' + filterQuarter,
+            'Quarter: ' + filterQuarter,
             h('button', { type: 'button', onClick: function () { setFilterQuarter(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
           ),
           filterStatus && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
-            '状态: ' + filterStatus,
+            'Status: ' + trStatus(filterStatus),
             h('button', { type: 'button', onClick: function () { setFilterStatus(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
           ),
           filterBusinessSide && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#EEF3FE] px-2.5 py-0.5 font-medium text-[#0022AB]' },
-            '业务方: ' + filterBusinessSide,
+            'Stakeholder: ' + filterBusinessSide,
             h('button', { type: 'button', onClick: function () { setFilterBusinessSide(''); }, className: 'font-bold hover:text-[#00187A]' }, '×')
           ),
           onlyBlockers && h('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-[#FFF7ED] px-2.5 py-0.5 font-medium text-[#C2410C]' },
-            '仅看卡点',
+            'Blockers only',
             h('button', { type: 'button', onClick: function () { setOnlyBlockers(false); }, className: 'font-bold' }, '×')
           ),
           h('button', {
             type: 'button',
             onClick: clearAllFilters,
             className: 'text-[11px] text-[#64748B] hover:text-[#0022AB] hover:underline'
-          }, '清除全部')
+          }, 'Clear all')
         )
       ),
 
@@ -1145,19 +1363,19 @@
         className: 'flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] border border-[#0022AB]/30 bg-[#0022AB] px-4 py-2.5 text-white shadow-[0_8px_24px_rgba(0,34,171,0.22)]'
       },
         h('div', { className: 'flex flex-wrap items-center gap-2 text-[12px]' },
-          h('span', { className: 'font-bold' }, '已勾选 ' + selectedRows.length + ' 条需求'),
+          h('span', { className: 'font-bold' }, selectedRows.length + ' selected'),
           h('select', {
             value: releaseSystem,
             onChange: function (e) { setReleaseSystem(e.target.value); },
             className: 'h-[26px] rounded-[7px] border border-white/25 bg-white/15 px-2 text-[11.5px] font-semibold text-white outline-none'
           },
-            ['业务中台', '智链平台', '技术中台'].map(function (s) { return h('option', { key: s, value: s, className: 'text-[#0F172A]' }, s); })
+            ['业务中台', '智链平台', '技术中台'].map(function (s) { return h('option', { key: s, value: s, className: 'text-[#0F172A]' }, trSystem(s)); })
           ),
           h('input', {
             type: 'text',
             value: releaseVerInput,
             onChange: function (e) { setReleaseVerInput(e.target.value); },
-            placeholder: '版本号如 V1.16.0',
+            placeholder: 'e.g. V1.16.0',
             className: 'h-[26px] w-[108px] rounded-[7px] border border-white/25 bg-white/15 px-2 text-[11.5px] font-semibold text-white placeholder:text-white/60 outline-none'
           }),
           h(window.KorinDateInput, {
@@ -1176,36 +1394,36 @@
               setExporting(true);
               Promise.resolve(onBatchAiMatch(selectedRows.map(function (r) { return r.item; })))
                 .then(function (msg) { if (msg) showToast(msg); })
-                .catch(function (err) { showToast('AI 匹配失败：' + (err && err.message ? err.message : String(err))); })
+                .catch(function (err) { showToast('AI Match failed: ' + (err && err.message ? err.message : String(err))); })
                 .finally(function () { setExporting(false); });
             },
             className: 'rounded-full border border-white/35 bg-white/15 px-3 py-1 text-[11.5px] font-semibold text-white hover:bg-white/25 disabled:opacity-50'
-          }, exporting ? 'AI 匹配中...' : '✨ AI 匹配模块/里程碑'),
+          }, exporting ? 'Matching...' : '✨ AI Match'),
           h('button', {
             type: 'button',
             disabled: exporting,
             onClick: function () { exportReleaseForRows(selectedRows); },
             className: 'rounded-full bg-white px-3.5 py-1 text-[11.5px] font-bold text-[#0022AB] hover:bg-[#EEF3FF] disabled:opacity-50'
-          }, exporting ? '处理中...' : '生成发版三件套 (.zip)'),
+          }, exporting ? 'Exporting...' : 'Release Pack (.zip)'),
           h('button', {
             type: 'button',
             onClick: function () { copyAnnouncementForRows(selectedRows); },
             className: 'rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[11.5px] font-medium text-white hover:bg-white/25'
-          }, '复制群公告'),
+          }, 'Copy Notice'),
           h('button', {
             type: 'button',
             onClick: function () { setSelectedIds([]); },
             className: 'text-[11px] text-white/75 hover:text-white px-1'
-          }, '取消选择')
+          }, 'Clear')
         )
       ),
 
       // Main Content Area
       subView === 'by_milestone'
         ? renderMilestoneGroupedView()
-        : renderTableBlock(filteredRows, subView === 'pool' ? '暂无未排版本的待规划需求' : '暂无需求记录'),
+        : renderTableBlock(filteredRows, subView === 'pool' ? 'No unscheduled specs in backlog pool' : 'No specs found'),
 
-      // 堵点悬浮提示气泡（通过 Portal 挂到 document.body，避免外层 transform 导致定位跑偏）
+      // Blocker hover tooltip (Portal to document.body)
       hoveredBlocker && (function () {
         var placeAbove = hoveredBlocker.top > 130;
         var tooltipEl = h('div', {
@@ -1221,7 +1439,7 @@
         },
           h('div', { className: 'mb-1 flex items-center gap-1.5 text-[11px] font-bold text-[#C2410C]' },
             h('span', { className: 'h-1.5 w-1.5 rounded-full bg-[#EA580C]' }),
-            '堵点说明' + (hoveredBlocker.count > 1 ? (' (' + hoveredBlocker.count + ')') : '')
+            'Blocker Details' + (hoveredBlocker.count > 1 ? (' (' + hoveredBlocker.count + ')') : '')
           ),
           h('div', { className: 'text-[12px] leading-relaxed text-[#334155] whitespace-pre-wrap break-words' }, hoveredBlocker.text)
         );

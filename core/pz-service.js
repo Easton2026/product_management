@@ -83,7 +83,14 @@ function createPzService() {
     async addTask(payload = {}) {
       const text = String(payload.text || '').trim()
       if (!text) throw Object.assign(new Error('请输入任务内容'), { status: 400 })
-      return runPz(['task', 'add', text], 45_000)
+      const args = ['task', 'add', text]
+      if (payload.meeting === 'pending' || payload.meeting === 'scheduled') {
+        args.push('--meeting', payload.meeting)
+      }
+      if (payload.materials === 'pending') {
+        args.push('--materials', 'pending')
+      }
+      return runPz(args, 45_000)
     },
 
     async toggleDone(payload = {}) {
@@ -109,8 +116,25 @@ function createPzService() {
       if (payload.deadline !== undefined) args.push('--deadline', payload.deadline ? String(payload.deadline) : 'none')
       if (payload.tags !== undefined) args.push('--tags', Array.isArray(payload.tags) ? payload.tags.join(',') : String(payload.tags))
       if (payload.stakeholders !== undefined) args.push('--stakeholders', Array.isArray(payload.stakeholders) ? payload.stakeholders.join(',') : String(payload.stakeholders))
+      if (payload.okr !== undefined) args.push('--okr', payload.okr ? String(payload.okr) : 'none')
+      if (payload.milestone !== undefined) args.push('--milestone', payload.milestone ? String(payload.milestone) : 'none')
+      if (payload.teamMilestone !== undefined) args.push('--team-milestone', payload.teamMilestone ? String(payload.teamMilestone) : 'none')
       args.push(id)
       return runPz(args, 20_000)
+    },
+
+    async assignTask(payload = {}) {
+      const id = String(payload.id || '').trim()
+      if (!id) throw Object.assign(new Error('缺少任务 ID'), { status: 400 })
+      const toRaw = Array.isArray(payload.to) ? payload.to.join(',') : String(payload.to || '').trim()
+      if (!toRaw) throw Object.assign(new Error('请提供指派对象或 none'), { status: 400 })
+      return runPz(['task', 'assign', id, '--to', toRaw], 20_000)
+    },
+
+    async reEnrichTask(payload = {}) {
+      const id = String(payload.id || '').trim()
+      if (!id) throw Object.assign(new Error('缺少任务 ID'), { status: 400 })
+      return runPz(['task', 're-enrich', id], 45_000)
     },
 
     async setBlock(payload = {}) {
@@ -143,7 +167,11 @@ function createPzService() {
       if (action === 'add') {
         const title = String(payload.title || '').trim()
         if (!title) throw Object.assign(new Error('请输入步骤内容'), { status: 400 })
-        return runPz(['task', 'step', 'add', id, title], 20_000)
+        const args = ['task', 'step', 'add', id, title]
+        if (payload.hours !== undefined && payload.hours !== null && payload.hours !== '') {
+          args.push('--hours', String(payload.hours))
+        }
+        return runPz(args, 20_000)
       }
       const n = String(payload.n || '').trim()
       if (!n) throw Object.assign(new Error('缺少步骤序号'), { status: 400 })
@@ -154,6 +182,162 @@ function createPzService() {
       const id = String(payload.id || '').trim()
       if (!id) throw Object.assign(new Error('缺少任务 ID'), { status: 400 })
       return runPz(['task', 'rm', id, '--yes'], 20_000)
+    },
+
+    // --- Team ---
+    async listTeamMilestones() {
+      return runPz(['team', 'milestones'], 20_000)
+    },
+
+    // --- OKR & Milestones ---
+    async listOkrs(options = {}) {
+      const args = ['okr', 'list']
+      if (options.archived) args.push('--archived')
+      return runPz(args, 20_000)
+    },
+
+    async addOkr(payload = {}) {
+      const name = String(payload.name || '').trim()
+      if (!name) throw Object.assign(new Error('请提供 OKR 名称'), { status: 400 })
+      const args = ['okr', 'add', '--name', name]
+      if (payload.weight !== undefined && payload.weight !== '') args.push('--weight', String(payload.weight))
+      if (payload.description) args.push('--description', String(payload.description))
+      if (payload.color) args.push('--color', String(payload.color))
+      return runPz(args, 20_000)
+    },
+
+    async editOkr(payload = {}) {
+      const id = String(payload.id || '').trim()
+      if (!id) throw Object.assign(new Error('缺少 OKR ID'), { status: 400 })
+      const args = ['okr', 'edit', id]
+      if (payload.name !== undefined) args.push('--name', String(payload.name))
+      if (payload.weight !== undefined) args.push('--weight', String(payload.weight))
+      if (payload.description !== undefined) args.push('--description', String(payload.description))
+      if (payload.color !== undefined) args.push('--color', String(payload.color))
+      return runPz(args, 20_000)
+    },
+
+    async archiveOkr(payload = {}) {
+      const id = String(payload.id || '').trim()
+      if (!id) throw Object.assign(new Error('缺少 OKR ID'), { status: 400 })
+      return runPz(['okr', 'archive', id], 20_000)
+    },
+
+    async restoreOkr(payload = {}) {
+      const id = String(payload.id || '').trim()
+      if (!id) throw Object.assign(new Error('缺少 OKR ID'), { status: 400 })
+      return runPz(['okr', 'restore', id], 20_000)
+    },
+
+    async okrAdvice() {
+      return runPz(['okr', 'advice'], 30_000)
+    },
+
+    async listMilestones(options = {}) {
+      const args = ['okr', 'milestone', 'list']
+      if (options.year) args.push('--year', String(options.year))
+      return runPz(args, 20_000)
+    },
+
+    async addMilestone(payload = {}) {
+      const okr = String(payload.okr || '').trim()
+      const quarter = String(payload.quarter || '').trim()
+      const title = String(payload.title || '').trim()
+      if (!okr || !quarter || !title) throw Object.assign(new Error('新增里程碑需要 okr、quarter、title'), { status: 400 })
+      const args = ['okr', 'milestone', 'add', '--okr', okr, '--quarter', quarter, '--title', title]
+      if (payload.year) args.push('--year', String(payload.year))
+      return runPz(args, 20_000)
+    },
+
+    async editMilestone(payload = {}) {
+      const id = String(payload.id || '').trim()
+      const title = String(payload.title || '').trim()
+      if (!id || !title) throw Object.assign(new Error('编辑里程碑需要 id 和 title'), { status: 400 })
+      const args = ['okr', 'milestone', 'edit', id, '--title', title]
+      if (payload.year) args.push('--year', String(payload.year))
+      return runPz(args, 20_000)
+    },
+
+    async setMilestoneStatus(payload = {}) {
+      const id = String(payload.id || '').trim()
+      const status = String(payload.status || '').trim()
+      if (!id || !['pending', 'in-progress', 'done'].includes(status)) {
+        throw Object.assign(new Error('里程碑状态只能是 pending / in-progress / done'), { status: 400 })
+      }
+      const args = ['okr', 'milestone', 'status', id, status]
+      if (payload.year) args.push('--year', String(payload.year))
+      return runPz(args, 20_000)
+    },
+
+    // --- Reports ---
+    async reportFocus() {
+      return runPz(['report', 'focus'], 25_000)
+    },
+
+    async reportPlan(options = {}) {
+      const args = ['report', 'plan']
+      if (options.force) args.push('--force')
+      return runPz(args, 25_000)
+    },
+
+    async reportRecap(options = {}) {
+      const args = ['report', 'recap']
+      if (options.weeks) args.push('--weeks', String(options.weeks))
+      else if (options.week !== undefined) args.push('--week', String(options.week))
+      if (options.brief) args.push('--brief')
+      if (options.force) args.push('--force')
+      return runPz(args, 25_000)
+    },
+
+    async reportProgress(options = {}) {
+      const args = ['report', 'progress']
+      if (options.weeks) args.push('--weeks', String(options.weeks))
+      return runPz(args, 20_000)
+    },
+
+    // --- Calendar (Read-only) ---
+    async calendarEvents(options = {}) {
+      const args = ['calendar', 'events']
+      if (options.from && options.to) {
+        args.push('--from', String(options.from), '--to', String(options.to))
+      }
+      return runPz(args, 20_000)
+    },
+
+    async calendarConnections() {
+      return runPz(['calendar', 'connections'], 15_000)
+    },
+
+    // --- Digest ---
+    async digestStatus() {
+      return runPz(['digest', 'status'], 15_000)
+    },
+
+    async digestSnapshot() {
+      return runPz(['digest', 'snapshot'], 20_000)
+    },
+
+    async digestSend() {
+      return runPz(['digest', 'send', '--yes'], 20_000)
+    },
+
+    // --- Repos & Plans ---
+    async listRepos() {
+      return runPz(['repo', 'list'], 20_000)
+    },
+
+    async listPlans(options = {}) {
+      const args = ['plan', 'list']
+      if (options.repo) args.push('--repo', String(options.repo))
+      if (options.since) args.push('--since', String(options.since))
+      if (options.limit) args.push('--limit', String(options.limit))
+      return runPz(args, 20_000)
+    },
+
+    async repoInsight(payload = {}) {
+      const repo = String(payload.repo || '').trim()
+      if (!repo) throw Object.assign(new Error('缺少仓库名 owner/name'), { status: 400 })
+      return runPz(['repo', 'insight', repo], 20_000)
     },
   }
 }
