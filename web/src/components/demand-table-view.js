@@ -723,26 +723,32 @@
 
                 // Inline Status Select
                 h('td', { className: 'py-2.5 px-2 align-top' },
-                  h('select', {
+                  h(window.KorinSelect, {
                     value: r.status,
-                    onChange: function (e) { onUpdateItem(r.id, { status: e.target.value }); },
+                    options: STATUS_OPTIONS.map(function (opt) {
+                      var sMeta = getStatusStyle(opt);
+                      return { value: opt, label: trStatus(opt), dot: sMeta.color };
+                    }),
+                    onChange: function (val) { onUpdateItem(r.id, { status: val }); },
+                    menuMinWidth: 130,
                     className: 'h-[24px] rounded-full border px-2 text-[11px] font-semibold outline-none cursor-pointer',
                     style: { backgroundColor: stStyle.bg, color: stStyle.color, borderColor: stStyle.border }
-                  },
-                    STATUS_OPTIONS.map(function (opt) { return h('option', { key: opt, value: opt }, trStatus(opt)); })
-                  )
+                  })
                 ),
 
                 // Inline Priority Select
                 h('td', { className: 'py-2.5 px-2 text-center align-top' },
-                  h('select', {
+                  h(window.KorinSelect, {
                     value: r.priority,
-                    onChange: function (e) { onUpdateItem(r.id, { priority: e.target.value }); },
+                    options: PRIORITY_OPTIONS.map(function (p) {
+                      var pm = getPriorityStyle(p);
+                      return { value: p, label: p, dot: pm.color };
+                    }),
+                    onChange: function (val) { onUpdateItem(r.id, { priority: val }); },
+                    menuMinWidth: 88,
                     className: 'h-[22px] rounded-[6px] border-0 px-1.5 text-[11px] font-bold outline-none cursor-pointer',
                     style: { backgroundColor: pStyle.bg, color: pStyle.color }
-                  },
-                    PRIORITY_OPTIONS.map(function (p) { return h('option', { key: p, value: p }, p); })
-                  )
+                  })
                 ),
 
                 // Version
@@ -756,17 +762,17 @@
                 h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
                   (function () {
                     var sysMeta = getSystemMeta(r.system);
-                    return h('select', {
+                    return h(window.KorinSelect, {
                       value: r.system,
                       title: sysMeta.fullName,
-                      onChange: function (e) { onUpdateItem(r.id, { system: e.target.value }); },
+                      options: SYSTEM_CHOICES.map(function (opt) {
+                        return { value: opt.id, label: opt.label, dot: opt.color };
+                      }),
+                      onChange: function (val) { onUpdateItem(r.id, { system: val }); },
+                      menuMinWidth: 112,
                       className: 'h-[23px] rounded-full border px-2 text-[11px] font-semibold outline-none cursor-pointer',
                       style: { backgroundColor: sysMeta.bg, color: sysMeta.color, borderColor: sysMeta.border }
-                    },
-                      SYSTEM_CHOICES.map(function (opt) {
-                        return h('option', { key: opt.id, value: opt.id }, opt.label);
-                      })
-                    );
+                    });
                   })()
                 ),
 
@@ -1244,61 +1250,50 @@
                 h('div', { className: 'space-y-2.5' },
                   h('div', null,
                     h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Version'),
-                    h('select', {
+                    h(window.KorinSelect, {
                       value: filterVersion,
-                      onChange: function (e) { setFilterVersion(e.target.value); },
-                      className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
-                    },
-                      h('option', { value: '' }, 'All versions'),
-                      h('option', { value: '__none__' }, 'Unscheduled'),
-                      versionOptions.map(function (v) { return h('option', { key: v, value: v }, v); })
-                    )
+                      options: [{ value: '', label: 'All versions' }, { value: '__none__', label: 'Unscheduled' }].concat(versionOptions.map(function (v) { return { value: v, label: v }; })),
+                      onChange: setFilterVersion,
+                      className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none cursor-pointer'
+                    })
                   ),
                   h('div', null,
                     h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Milestone'),
-                    h('select', {
+                    h(window.KorinSelect, {
                       value: filterMilestone,
-                      onChange: function (e) { setFilterMilestone(e.target.value); },
-                      className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
-                    },
-                      h('option', { value: '' }, 'All milestones'),
-                      milestoneOptions.map(function (m) { return h('option', { key: m, value: m }, m); })
-                    )
+                      options: [{ value: '', label: 'All milestones' }].concat(milestoneOptions.map(function (m) { return { value: m, label: m }; })),
+                      onChange: setFilterMilestone,
+                      className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none cursor-pointer'
+                    })
                   ),
                   h('div', { className: 'grid grid-cols-2 gap-2' },
                     h('div', null,
                       h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Quarter'),
-                      h('select', {
+                      h(window.KorinSelect, {
                         value: filterQuarter,
-                        onChange: function (e) { setFilterQuarter(e.target.value); },
-                        className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] text-[#0F172A] outline-none'
-                      },
-                        h('option', { value: '' }, 'All quarters'),
-                        quarterOptions.map(function (q) { return h('option', { key: q, value: q }, q); })
-                      )
+                        options: [{ value: '', label: 'All quarters' }].concat(quarterOptions.map(function (q) { return { value: q, label: q }; })),
+                        onChange: setFilterQuarter,
+                        className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] text-[#0F172A] outline-none cursor-pointer'
+                      })
                     ),
                     h('div', null,
                       h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Status'),
-                      h('select', {
+                      h(window.KorinSelect, {
                         value: filterStatus,
-                        onChange: function (e) { setFilterStatus(e.target.value); },
-                        className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] text-[#0F172A] outline-none'
-                      },
-                        h('option', { value: '' }, 'All statuses'),
-                        STATUS_OPTIONS.map(function (s) { return h('option', { key: s, value: s }, trStatus(s)); })
-                      )
+                        options: [{ value: '', label: 'All statuses' }].concat(STATUS_OPTIONS.map(function (s) { return { value: s, label: trStatus(s), dot: getStatusStyle(s).color }; })),
+                        onChange: setFilterStatus,
+                        className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] text-[#0F172A] outline-none cursor-pointer'
+                      })
                     )
                   ),
                   h('div', null,
                     h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Stakeholder'),
-                    h('select', {
+                    h(window.KorinSelect, {
                       value: filterBusinessSide,
-                      onChange: function (e) { setFilterBusinessSide(e.target.value); },
-                      className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none'
-                    },
-                      h('option', { value: '' }, 'All stakeholders'),
-                      BUSINESS_SIDE_OPTIONS.map(function (b) { return h('option', { key: b, value: b }, b); })
-                    )
+                      options: [{ value: '', label: 'All stakeholders' }].concat(BUSINESS_SIDE_OPTIONS.map(function (b) { return { value: b, label: b }; })),
+                      onChange: setFilterBusinessSide,
+                      className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[12px] text-[#0F172A] outline-none cursor-pointer'
+                    })
                   ),
                   h('label', { className: 'flex items-center justify-between rounded-[9px] border border-[#E5ECF6] bg-[#F8FAFD] px-3 py-2 cursor-pointer' },
                     h('span', { className: 'text-[12px] font-medium text-[#334155]' }, 'Blockers only'),

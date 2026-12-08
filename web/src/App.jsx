@@ -642,12 +642,49 @@ function AppleWorkstation() {
     var updateMap = {};
     var toCreate = [];
     var taskActions = [];
+    var mergedDupCount = 0;
+    var normTitleKey = function (t) { return String(t || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
+    var existingByTitle = {};
+    (items || []).forEach(function (it) {
+      if (!it || !it.title) return;
+      var st = String((it.demand_fields && it.demand_fields.status) || it.status || '').trim();
+      if (st === '已取消') return;
+      var key = normTitleKey(it.title);
+      if (!key) return;
+      if (!existingByTitle[key]) existingByTitle[key] = [];
+      existingByTitle[key].push(it);
+    });
+    var seenCreateTitles = {};
     list.forEach(function (act) {
       if (!act) return;
       if (act.type === 'update_demand' && act.demandId && act.changes) {
-        updateMap[String(act.demandId)] = act.changes;
+        updateMap[String(act.demandId)] = _objectSpread({}, updateMap[String(act.demandId)] || {}, act.changes);
       } else if (act.type === 'create_demand' && act.demand && act.demand.title) {
-        toCreate.push(act.demand);
+        var tKey = normTitleKey(act.demand.title);
+        var candidates = existingByTitle[tKey] || [];
+        var targetSys = String(act.demand.system || '').trim();
+        var matchedExisting = candidates.find(function (c) { return targetSys && String(c.tags || (c.demand_fields && c.demand_fields.system) || '').trim() === targetSys; }) || candidates[0];
+        if (matchedExisting) {
+          // 防重兜底：库里已存在同名未取消需求时，自动转为更新该需求，不再重复新建
+          var d = act.demand;
+          var patch = {};
+          if (d.system) patch.system = d.system;
+          if (d.status) patch.status = d.status;
+          if (d.priority) patch.priority = d.priority;
+          if (d.version) patch.version = d.version;
+          if (Array.isArray(d.modules) && d.modules.length) patch.modules = d.modules;
+          if (d.milestone) patch.milestone = d.milestone;
+          if (d.quarter) patch.quarter = d.quarter;
+          if (d.acceptance_date) patch.acceptance_date = d.acceptance_date;
+          if (d.planned_launch_date) patch.planned_launch_date = d.planned_launch_date;
+          if (d.remark) patch.remark = d.remark;
+          if (Array.isArray(d.business_side) && d.business_side.length) patch.business_side = d.business_side;
+          updateMap[String(matchedExisting.id)] = _objectSpread({}, updateMap[String(matchedExisting.id)] || {}, patch);
+          mergedDupCount += 1;
+        } else if (!seenCreateTitles[tKey]) {
+          seenCreateTitles[tKey] = true;
+          toCreate.push(act.demand);
+        }
       } else if (act.type && act.type !== 'update_demand' && act.type !== 'create_demand') {
         taskActions.push(act);
       }
@@ -741,7 +778,7 @@ function AppleWorkstation() {
       saveAllImmediate(finalItems, adminSpecialShells, versionRecords);
     }
     var parts = [];
-    if (updatedCount) parts.push('更新 ' + updatedCount + ' 条需求');
+    if (updatedCount) parts.push('更新 ' + updatedCount + ' 条需求' + (mergedDupCount ? '（已自动合并同名防重）' : ''));
     if (createdItems.length) parts.push('新建 ' + createdItems.length + ' 条需求');
 
     if (!taskActions.length) {
@@ -5218,11 +5255,37 @@ function AppleWorkstation() {
         rawRec.linked_demand_ids.forEach(function (id) { linkedIdSet.add(String(id)); });
       }
 
+      var foundReal = false;
       var nextVersions = (versionRecords || []).map(function (record) {
         if (!rawRec || record.id !== rawRec.id) return record;
+        foundReal = true;
         var nextFields = _objectSpread(_objectSpread({}, record.fields || {}), {}, { status: nextStatus });
         return _objectSpread(_objectSpread({}, record), {}, { status: nextStatus, updated_at: today, fields: nextFields });
       });
+      if (!foundReal && targetVerNo) {
+        var vSys = String(versionOrView.system || '智链平台').trim();
+        var fullName = String(versionOrView.displayName || targetVerNo).trim();
+        var newVerRec = {
+          id: 'ver-' + Date.now(),
+          version_no: fullName,
+          system: vSys,
+          status: nextStatus,
+          planned_launch_time: versionOrView.launchDate || '',
+          actual_launch_time: versionOrView.launchDate || '',
+          linked_demand_ids: Array.from(linkedIdSet),
+          updated_at: today,
+          fields: {
+            version_no: fullName,
+            system: vSys,
+            status: nextStatus,
+            acceptance_date: versionOrView.acceptanceDate || '',
+            dev_test_time: versionOrView.acceptanceDate || '',
+            planned_launch_time: versionOrView.launchDate || '',
+            actual_launch_time: versionOrView.launchDate || ''
+          }
+        };
+        nextVersions = [newVerRec].concat(nextVersions);
+      }
 
       // 版本状态切换时，同步更新该版本下所有关联需求的状态（绝不改动上线日）
       var nextItems = (items || []).map(function (it) {

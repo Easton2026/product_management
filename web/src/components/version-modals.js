@@ -419,13 +419,14 @@
               ),
               h('div', null,
                 h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, 'Status'),
-                h('select', {
+                h(window.KorinSelect, {
                   value: status,
-                  onChange: function (e) { setStatus(e.target.value); },
+                  options: VERSION_STATUS_OPTIONS.map(function (st) {
+                    return { value: st, label: trStatus(st), dot: getStatusStyle(st).color };
+                  }),
+                  onChange: setStatus,
                   className: 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] font-semibold text-[#0F172A] outline-none cursor-pointer'
-                },
-                  VERSION_STATUS_OPTIONS.map(function (st) { return h('option', { key: st, value: st }, trStatus(st)); })
-                )
+                })
               )
             ),
 

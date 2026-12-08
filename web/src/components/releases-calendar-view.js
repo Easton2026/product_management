@@ -363,9 +363,10 @@
         var rels = b.demands.map(function (d) { return d.releaseDate; }).filter(Boolean).sort();
         var accs = b.demands.map(function (d) { return d.acceptanceDate; }).filter(Boolean).sort();
         var allDone = b.demands.length > 0 && b.demands.every(function (d) { return d.status === '已上线'; });
-        var anyTesting = b.demands.some(function (d) { return d.status === '测试中' || d.status === '验收中'; });
+        var anyUat = b.demands.some(function (d) { return d.status === '验收中'; });
+        var anyTesting = b.demands.some(function (d) { return d.status === '测试中'; });
         var anyDev = b.demands.some(function (d) { return d.status === '研发中'; });
-        var derivedStatus = allDone ? '已上线' : anyTesting ? '测试中' : anyDev ? '研发中' : '规划中';
+        var derivedStatus = allDone ? '已上线' : anyUat ? '验收中' : anyTesting ? '测试中' : anyDev ? '研发中' : '规划中';
 
         map[key] = {
           versionKey: key,
@@ -891,20 +892,22 @@
                       }, 'Edit')
                     ),
 
-                    // Status selector
+                    // Status selector (KorinSelect popover below trigger)
                     h('div', { className: 'flex items-center justify-between gap-2' },
-                      h('select', {
+                      h(window.KorinSelect, {
                         value: v.status,
-                        onChange: function (e) {
-                          var nextSt = e.target.value;
+                        options: STATUS_OPTIONS.map(function (opt) {
+                          var sMeta = getStatusStyle(opt);
+                          return { value: opt, label: trStatus(opt), dot: sMeta.dot || sMeta.color };
+                        }),
+                        onChange: function (nextSt) {
                           onUpdateVersionStatus(v, nextSt);
                           showToast('Updated ' + v.displayName + (v.totalCount ? (' & ' + v.totalCount + ' specs') : '') + ' to ' + trStatus(nextSt));
                         },
-                        className: 'h-[24px] rounded-full border px-2.5 text-[11px] font-semibold outline-none cursor-pointer',
+                        menuMinWidth: 140,
+                        className: 'h-[25px] rounded-full border px-2.5 text-[11px] font-semibold outline-none cursor-pointer',
                         style: { backgroundColor: stStyle.bg, color: stStyle.color, borderColor: stStyle.border }
-                      },
-                        STATUS_OPTIONS.map(function (opt) { return h('option', { key: opt, value: opt }, trStatus(opt)); })
-                      ),
+                      }),
                       h('span', { className: 'text-[11px] font-semibold text-[#0022AB] tabular-nums' },
                         v.doneCount + ' / ' + v.totalCount + ' Live (' + v.pct + '%)'
                       )

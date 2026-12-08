@@ -447,15 +447,14 @@
               ),
               h('div', null,
                 h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, 'Status'),
-                h('select', {
+                h(window.KorinSelect, {
                   value: status,
-                  onChange: function (e) { setStatus(e.target.value); },
+                  options: STATUS_OPTIONS.map(function (st) {
+                    return { value: st, label: (window.KorinLabels ? window.KorinLabels.status(st) : st) };
+                  }),
+                  onChange: setStatus,
                   className: 'h-[36px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] font-semibold text-[#0F172A] outline-none cursor-pointer'
-                },
-                  STATUS_OPTIONS.map(function (st) {
-                    return h('option', { key: st, value: st }, (window.KorinLabels ? window.KorinLabels.status(st) : st));
-                  })
-                )
+                })
               )
             ),
 
@@ -493,34 +492,29 @@
             h('div', { className: 'space-y-3' },
               h('div', null,
                 h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, 'Milestone (Optional)'),
-                h('select', {
+                h(window.KorinSelect, {
                   value: milestone,
-                  onChange: function (e) { handleSelectMilestone(e.target.value); },
+                  options: [{ value: '', label: 'None' }].concat(milestoneList.map(function (m) {
+                    return { value: m.name, label: cleanMilestoneLabel(m.name) + (m.quarter ? (' · ' + m.quarter) : '') };
+                  })),
+                  onChange: handleSelectMilestone,
                   className: 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] outline-none cursor-pointer'
-                },
-                  h('option', { value: '' }, 'None'),
-                  milestoneList.map(function (m) {
-                    return h('option', { key: m.name, value: m.name },
-                      cleanMilestoneLabel(m.name) + (m.quarter ? (' · ' + m.quarter) : '')
-                    );
-                  })
-                )
+                })
               ),
 
               h('div', null,
                 h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, 'Version (Optional)'),
-                h('select', {
+                h(window.KorinSelect, {
                   value: versionId,
-                  onChange: function (e) { handleSelectVersion(e.target.value); },
+                  options: [{ value: '', label: 'Unscheduled (Backlog Pool)' }].concat(versionOptions.map(function (v) {
+                    return {
+                      value: v.id,
+                      label: v.versionNo + ' · ' + getSystemShort(v.system) + ' · ' + (window.KorinLabels ? window.KorinLabels.status(v.status) : v.status)
+                    };
+                  })),
+                  onChange: handleSelectVersion,
                   className: 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] outline-none cursor-pointer'
-                },
-                  h('option', { value: '' }, 'Unscheduled (Backlog Pool)'),
-                  versionOptions.map(function (v) {
-                    return h('option', { key: v.id, value: v.id },
-                      v.versionNo + ' · ' + getSystemShort(v.system) + ' · ' + (window.KorinLabels ? window.KorinLabels.status(v.status) : v.status)
-                    );
-                  })
-                )
+                })
               )
             ),
 

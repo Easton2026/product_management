@@ -1127,19 +1127,23 @@
                   h('div', { className: 'grid grid-cols-2 gap-2' },
                     h('div', null,
                       h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Status'),
-                      h('select', {
+                      h(window.KorinSelect, {
                         value: status,
-                        onChange: function (e) { saveFieldPatch({ status: e.target.value }, { status: e.target.value }, 'Status updated'); },
-                        className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] font-semibold text-[#0F172A] outline-none'
-                      }, STATUS_OPTIONS.map(function (opt) { return h('option', { key: opt, value: opt }, (window.KorinLabels ? window.KorinLabels.status(opt) : opt)); }))
+                        options: STATUS_OPTIONS.map(function (opt) {
+                          return { value: opt, label: (window.KorinLabels ? window.KorinLabels.status(opt) : opt), dot: getStatusPillStyle(opt).color };
+                        }),
+                        onChange: function (val) { saveFieldPatch({ status: val }, { status: val }, 'Status updated'); },
+                        className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] font-semibold text-[#0F172A] outline-none cursor-pointer'
+                      })
                     ),
                     h('div', null,
                       h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Priority'),
-                      h('select', {
+                      h(window.KorinSelect, {
                         value: priority,
-                        onChange: function (e) { saveFieldPatch({ priority: e.target.value }, {}, 'Priority updated'); },
-                        className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] font-semibold text-[#0F172A] outline-none'
-                      }, PRIORITY_OPTIONS.map(function (p) { return h('option', { key: p, value: p }, p); }))
+                        options: PRIORITY_OPTIONS.map(function (p) { return { value: p, label: p }; }),
+                        onChange: function (val) { saveFieldPatch({ priority: val }, {}, 'Priority updated'); },
+                        className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] font-semibold text-[#0F172A] outline-none cursor-pointer'
+                      })
                     )
                   ),
 
@@ -1147,11 +1151,12 @@
                   h('div', { className: 'grid grid-cols-2 gap-2' },
                     h('div', null,
                       h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'System'),
-                      h('select', {
+                      h(window.KorinSelect, {
                         value: system,
-                        onChange: function (e) { saveFieldPatch({ system: e.target.value }, { tags: e.target.value }, 'System updated'); },
-                        className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] font-semibold text-[#0F172A] outline-none'
-                      }, SYSTEM_OPTIONS.map(function (s) { return h('option', { key: s, value: s }, (window.KorinLabels ? window.KorinLabels.system(s) : s)); }))
+                        options: SYSTEM_OPTIONS.map(function (s) { return { value: s, label: (window.KorinLabels ? window.KorinLabels.system(s) : s) }; }),
+                        onChange: function (val) { saveFieldPatch({ system: val }, { tags: val }, 'System updated'); },
+                        className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] font-semibold text-[#0F172A] outline-none cursor-pointer'
+                      })
                     ),
                     h('div', null,
                       h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'Quarter' + (derivedQuarter ? ' (from UAT)' : '')),
@@ -1194,21 +1199,20 @@
                         className: 'text-[10.5px] font-medium text-[#0022AB] hover:underline'
                       }, 'Manage')
                     ),
-                    h('select', {
+                    h(window.KorinSelect, {
                       value: milestoneInput,
-                      onChange: function (e) {
-                        var nextVal = e.target.value;
+                      options: [{ value: '', label: 'No Milestone' }].concat(
+                        (milestoneSuggestions.indexOf(milestoneInput) < 0 && milestoneInput
+                          ? [milestoneInput].concat(milestoneSuggestions)
+                          : milestoneSuggestions
+                        ).map(function (m) { return { value: m, label: m }; })
+                      ),
+                      onChange: function (nextVal) {
                         setMilestoneInput(nextVal);
                         saveFieldPatch({}, { special: nextVal }, 'Milestone updated');
                       },
                       className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] text-[#0F172A] outline-none cursor-pointer'
-                    },
-                      h('option', { value: '' }, 'No Milestone'),
-                      (milestoneSuggestions.indexOf(milestoneInput) < 0 && milestoneInput
-                        ? [milestoneInput].concat(milestoneSuggestions)
-                        : milestoneSuggestions
-                      ).map(function (m) { return h('option', { key: m, value: m }, m); })
-                    )
+                    })
                   ),
 
                   // Product Modules
@@ -1228,16 +1232,15 @@
                             );
                           })
                     ),
-                    h('select', {
+                    h(window.KorinSelect, {
                       value: '',
-                      onChange: function (e) { handleSelectModule(e.target.value); },
-                      className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[11.5px] text-[#334155] outline-none cursor-pointer'
-                    },
-                      h('option', { value: '' }, 'Add module...'),
-                      moduleOptions
+                      placeholder: 'Add module...',
+                      options: moduleOptions
                         .filter(function (opt) { return modules.indexOf(opt) < 0; })
-                        .map(function (opt) { return h('option', { key: opt, value: opt }, opt); })
-                    )
+                        .map(function (opt) { return { value: opt, label: opt }; }),
+                      onChange: function (val) { if (val) handleSelectModule(val); },
+                      className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[11.5px] text-[#334155] outline-none cursor-pointer'
+                    })
                   ),
 
                   // Stakeholders

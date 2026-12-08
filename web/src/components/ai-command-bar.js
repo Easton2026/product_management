@@ -274,9 +274,13 @@
       for (var i = 0; i < messages.length; i += 1) {
         if (messages[i].role === 'user') {
           var next = messages[i + 1];
+          var replyStr = next && next.role === 'assistant' ? String(next.text || '') : '';
+          if (next && next.role === 'assistant' && next.actionStatus === 'done') {
+            replyStr += '\n[系统状态：本轮变更已确认执行并写入数据库；若用户后续要求修改上述需求的优先级/里程碑/模块/版本等字段，必须使用 update_demand 更新已有需求，严禁再次使用 create_demand 重复新建]';
+          }
           pairs.push({
             instruction: messages[i].text,
-            reply: next && next.role === 'assistant' ? next.text : ''
+            reply: replyStr
           });
         }
       }
