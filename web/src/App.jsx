@@ -223,6 +223,14 @@ function AppleWorkstation() {
     _useStateMetaDictOpen2 = _slicedToArray(_useStateMetaDictOpen, 2),
     metaDictOpen = _useStateMetaDictOpen2[0],
     setMetaDictOpen = _useStateMetaDictOpen2[1];
+  var _useStateOnboardingOpen = useState(false),
+    _useStateOnboardingOpen2 = _slicedToArray(_useStateOnboardingOpen, 2),
+    onboardingOpen = _useStateOnboardingOpen2[0],
+    setOnboardingOpen = _useStateOnboardingOpen2[1];
+  var _useStateMetaDictLoaded = useState(false),
+    _useStateMetaDictLoaded2 = _slicedToArray(_useStateMetaDictLoaded, 2),
+    metaDictLoaded = _useStateMetaDictLoaded2[0],
+    setMetaDictLoaded = _useStateMetaDictLoaded2[1];
   var _useStateAiCommandOpen = useState(false),
     _useStateAiCommandOpen2 = _slicedToArray(_useStateAiCommandOpen, 2),
     aiCommandOpen = _useStateAiCommandOpen2[0],
@@ -313,6 +321,9 @@ function AppleWorkstation() {
     var api = window.CoreStudioDesktopApi;
     if (api && api.loadMetaDict) {
       api.loadMetaDict().then(function (data) {
+        if (data && Array.isArray(data.systems) && data.systems.length && window.KorinSystems) {
+          window.KorinSystems.setSystems(data.systems);
+        }
         if (data && Array.isArray(data.modules)) {
           setMetaDict(function (prev) {
             var nextBySys = (data.modulesBySystem && typeof data.modulesBySystem === 'object')
@@ -333,14 +344,31 @@ function AppleWorkstation() {
             });
           });
         }
-      }).catch(function () {});
+        setMetaDictLoaded(true);
+      }).catch(function () { setMetaDictLoaded(true); });
     }
   }, []);
+  useEffect(function () {
+    if (!metaDictLoaded) return;
+    if (metaDict && metaDict.systemsConfigured === false) {
+      var hasAnyDemand = (items || []).some(function (it) { return it && !isQuickNoteItem(it) && isDemandCategory(it.tags); });
+      var hasAnyVer = (versionRecords || []).length > 0;
+      if (!hasAnyDemand && !hasAnyVer) {
+        setOnboardingOpen(true);
+      }
+    }
+  }, [metaDictLoaded, metaDict && metaDict.systemsConfigured]);
   var handleSaveMetaDict = function handleSaveMetaDict(nextDict) {
+    if (nextDict && Array.isArray(nextDict.systems) && nextDict.systems.length && window.KorinSystems) {
+      window.KorinSystems.setSystems(nextDict.systems);
+    }
     setMetaDict(nextDict);
     var api = window.CoreStudioDesktopApi;
     if (api && api.saveMetaDict) {
       return api.saveMetaDict(nextDict).then(function (saved) {
+        if (saved && Array.isArray(saved.systems) && saved.systems.length && window.KorinSystems) {
+          window.KorinSystems.setSystems(saved.systems);
+        }
         if (saved && Array.isArray(saved.modules)) {
           setMetaDict(function (prev) {
             return _objectSpread(_objectSpread({}, prev), saved, {
@@ -2006,7 +2034,9 @@ function AppleWorkstation() {
     return value;
   };
   var isDemandCategory = function isDemandCategory(category) {
-    return DEMAND_CATEGORIES.includes(normalizeDemandCategory(category));
+    var norm = normalizeDemandCategory(category);
+    if (window.KorinSystems) return window.KorinSystems.isDemandSystem(norm);
+    return DEMAND_CATEGORIES.includes(norm);
   };
   var isQuickNoteItem = function isQuickNoteItem(item) {
     return !!(item && (item.special_type === '\u968F\u624B\u6742\u8BB0' || item.type === 'quickNote'));
@@ -10006,7 +10036,19 @@ function AppleWorkstation() {
         setDemandCreateOpen(true);
       },
       onOpenTasks: function () { openTopMenuHome('wenyuan'); }
-    }) : currentTab === 'meeting' ? renderMeetingCollabPage() : currentTab === 'wenyuan' ? (window.TaskView ? /*#__PURE__*/React.createElement(window.TaskView, null) : renderDailyAffairPage()) : activeSpecialManage ? renderSpecialManagementPage() : activeMaterialArchiveSystem || currentTab === 'library' ? renderMaterialArchivePage() : activeVersionManageSystem ? renderVersionManagementPage() : activeItemPage ? isMaterialRecord(activeItemPage) ? renderMaterialRecordDetail() : isAffairCatalogTab ? renderAdminItemDetail() : isDemandCategory(activeItemPage.tags) ? renderDemandItemDetail(activeItemPage) :
+    }) : currentTab === 'meeting' ? renderMeetingCollabPage() : currentTab === 'wenyuan' ? (window.TaskView ? /*#__PURE__*/React.createElement(window.TaskView, {
+      items: items,
+      versionRecords: versionRecords,
+      onOpenItem: function (it) { setActiveItemPage(it); },
+      onOpenVersion: function (vNo) {
+        openTopMenuHome('demand');
+        setDemandOverviewMode('versions');
+        setVersionPlatformFilter('');
+        setActiveVersionManageSystem('__all__');
+        setVersionTimelineViewMode('released_list');
+        setFocusReleaseVersion({ versionNo: vNo, ts: Date.now() });
+      }
+    }) : renderDailyAffairPage()) : activeSpecialManage ? renderSpecialManagementPage() : activeMaterialArchiveSystem || currentTab === 'library' ? renderMaterialArchivePage() : activeVersionManageSystem ? renderVersionManagementPage() : activeItemPage ? isMaterialRecord(activeItemPage) ? renderMaterialRecordDetail() : isAffairCatalogTab ? renderAdminItemDetail() : isDemandCategory(activeItemPage.tags) ? renderDemandItemDetail(activeItemPage) :
       /*#__PURE__*/
       /* 事项二级页面 */
       React.createElement("div", {
@@ -10582,6 +10624,28 @@ function AppleWorkstation() {
       return setMetaDictOpen(false);
     },
     onSave: handleSaveMetaDict
+  }), window.OnboardingModal && /*#__PURE__*/React.createElement(window.OnboardingModal, {
+    open: onboardingOpen,
+    onSkip: function onSkip() {
+      setOnboardingOpen(false);
+      handleSaveMetaDict(_objectSpread({}, metaDict, { systemsConfigured: true }));
+    },
+    onComplete: function onComplete(customSystems) {
+      var nextMods = {};
+      var nextMs = {};
+      customSystems.forEach(function (s) {
+        nextMods[s.id] = [];
+        nextMs[s.id] = [{ name: '常规迭代', targetDate: '', quarter: '', description: '' }];
+      });
+      return handleSaveMetaDict(_objectSpread({}, metaDict, {
+        systems: customSystems,
+        systemsConfigured: true,
+        modulesBySystem: nextMods,
+        milestonesBySystem: nextMs
+      })).then(function () {
+        setOnboardingOpen(false);
+      });
+    }
   }));
 }
 function KorinErrorBoundary(props) {

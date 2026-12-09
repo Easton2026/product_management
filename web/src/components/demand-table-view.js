@@ -39,16 +39,21 @@
     });
     return out;
   }
-  var SYSTEM_OPTIONS = [
-    { id: '', label: 'All', fullName: '全部系统' },
-    { id: '智链平台', label: 'IChain', fullName: '智链平台', bg: '#EEF3FE', color: '#0022AB', border: '#D4E1FC' },
-    { id: '业务中台', label: 'Biz', fullName: '业务中台', bg: '#F0FDFA', color: '#0F766E', border: '#CCFBF1' },
-    { id: '技术中台', label: 'Tech', fullName: '技术中台', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' }
-  ];
-  var SYSTEM_CHOICES = SYSTEM_OPTIONS.filter(function (s) { return !!s.id; });
+  function getSystemChoices() {
+    if (window.KorinSystems) return window.KorinSystems.getSystems();
+    return [
+      { id: '智链平台', label: 'IChain', fullName: '智链平台', bg: '#EEF3FE', color: '#0022AB', border: '#D4E1FC' },
+      { id: '业务中台', label: 'Biz', fullName: '业务中台', bg: '#F0FDFA', color: '#0F766E', border: '#CCFBF1' },
+      { id: '技术中台', label: 'Tech', fullName: '技术中台', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' }
+    ];
+  }
+  function getSystemOptions() {
+    return [{ id: '', label: 'All', fullName: 'All Systems' }].concat(getSystemChoices());
+  }
 
   function getSystemMeta(sys) {
-    var found = SYSTEM_CHOICES.find(function (s) { return s.id === sys; });
+    if (window.KorinSystems) return window.KorinSystems.getSystemMeta(sys);
+    var found = getSystemChoices().find(function (s) { return s.id === sys; });
     return found || { id: sys || '业务中台', label: sys || 'Biz', fullName: sys || '业务中台', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' };
   }
 
@@ -287,7 +292,7 @@
         .filter(function (it) {
           if (!it) return false;
           var tag = String(it.tags || '').trim();
-          if (DEMAND_CATS.indexOf(tag) < 0) return false;
+          if (window.KorinSystems ? !window.KorinSystems.isDemandSystem(tag) : (DEMAND_CATS.indexOf(tag) < 0)) return false;
           if (activeSystem && tag !== activeSystem) return false;
           return true;
         })
@@ -779,7 +784,7 @@
                     return h(window.KorinSelect, {
                       value: r.system,
                       title: sysMeta.fullName,
-                      options: SYSTEM_CHOICES.map(function (opt) {
+                      options: getSystemChoices().map(function (opt) {
                         return { value: opt.id, label: opt.label, dot: opt.color };
                       }),
                       onChange: function (val) { onUpdateItem(r.id, { system: val }); },
@@ -1097,7 +1102,7 @@
           h('div', {
             className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5'
           },
-            SYSTEM_OPTIONS.map(function (sys) {
+            getSystemOptions().map(function (sys) {
               var active = activeSystem === sys.id;
               return h('button', {
                 key: sys.id || 'all',
@@ -1145,7 +1150,7 @@
               className: 'absolute right-0 top-[34px] z-40 pt-1.5'
             },
               h('div', {
-                className: 'w-[196px] overflow-hidden rounded-[14px] border border-[#DCE4F2] bg-white p-1.5 shadow-[0_14px_34px_rgba(15,23,42,0.12)]'
+                className: 'w-[230px] overflow-hidden rounded-[14px] border border-[#DCE4F2] bg-white p-1.5 shadow-[0_14px_34px_rgba(15,23,42,0.12)]'
               },
                 h('button', {
                   type: 'button',
@@ -1165,8 +1170,8 @@
                 h('button', {
                   type: 'button',
                   onClick: function () { setMoreMenuOpen(false); onOpenMetaDict(); },
-                  className: 'flex w-full items-center justify-between rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium text-[#334155] hover:bg-[#F8FAFC] hover:text-[#0022AB] transition'
-                }, 'Modules & Milestones')
+                  className: 'flex w-full items-center justify-between whitespace-nowrap rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium text-[#334155] hover:bg-[#F8FAFC] hover:text-[#0022AB] transition'
+                }, 'Systems, Modules & Milestones')
               )
             )
           ),

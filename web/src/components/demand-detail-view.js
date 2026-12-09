@@ -8,7 +8,9 @@
 
   var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   var PRIORITY_OPTIONS = ['P0', 'P1', 'P2', 'P3'];
-  var SYSTEM_OPTIONS = ['业务中台', '智链平台', '技术中台'];
+  function getSystemOptionsList() {
+    return window.KorinSystems ? window.KorinSystems.getSystemIds() : ['业务中台', '智链平台', '技术中台'];
+  }
   var BUSINESS_SIDE_OPTIONS = ['天眼', '控制塔', 'JusGo', 'Juslink 自营', '4PL', '大数据'];
 
   function splitBusinessSides(raw) {
@@ -1153,7 +1155,7 @@
                       h('label', { className: 'mb-1 block text-[11px] font-medium text-[#64748B]' }, 'System'),
                       h(window.KorinSelect, {
                         value: system,
-                        options: SYSTEM_OPTIONS.map(function (s) { return { value: s, label: (window.KorinLabels ? window.KorinLabels.system(s) : s) }; }),
+                        options: getSystemOptionsList().map(function (s) { return { value: s, label: (window.KorinLabels ? window.KorinLabels.system(s) : s) }; }),
                         onChange: function (val) { saveFieldPatch({ system: val }, { tags: val }, 'System updated'); },
                         className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-[#F8FAFD] px-2 text-[12px] font-semibold text-[#0F172A] outline-none cursor-pointer'
                       })

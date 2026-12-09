@@ -7,12 +7,17 @@
   var useEffect = React.useEffect;
   var useRef = React.useRef;
 
-  var SYSTEM_OPTIONS = [
-    { id: '', label: 'All', fullName: '全部系统', dot: '#64748B', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' },
-    { id: '智链平台', label: 'IChain', fullName: '智链平台', dot: '#0022AB', bg: '#EEF3FE', color: '#0022AB', border: '#D4E1FC' },
-    { id: '业务中台', label: 'Biz', fullName: '业务中台', dot: '#0F766E', bg: '#F0FDFA', color: '#0F766E', border: '#CCFBF1' },
-    { id: '技术中台', label: 'Tech', fullName: '技术中台', dot: '#475569', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' }
-  ];
+  function getSystemOptions() {
+    var base = [{ id: '', label: 'All', fullName: 'All Systems', dot: '#64748B', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' }];
+    var list = window.KorinSystems
+      ? window.KorinSystems.getSystems().map(function (s) { return Object.assign({}, s, { dot: s.color }); })
+      : [
+          { id: '智链平台', label: 'IChain', fullName: '智链平台', dot: '#0022AB', bg: '#EEF3FE', color: '#0022AB', border: '#D4E1FC' },
+          { id: '业务中台', label: 'Biz', fullName: '业务中台', dot: '#0F766E', bg: '#F0FDFA', color: '#0F766E', border: '#CCFBF1' },
+          { id: '技术中台', label: 'Tech', fullName: '技术中台', dot: '#475569', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' }
+        ];
+    return base.concat(list);
+  }
 
   var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   var WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -20,7 +25,12 @@
   var trStatus = function (s) { return window.KorinLabels ? window.KorinLabels.status(s) : s; };
 
   function getSystemMeta(sys) {
-    return SYSTEM_OPTIONS.find(function (s) { return s.id === sys; }) || SYSTEM_OPTIONS[2];
+    if (window.KorinSystems) {
+      var m = window.KorinSystems.getSystemMeta(sys);
+      return Object.assign({}, m, { dot: m.color });
+    }
+    var opts = getSystemOptions();
+    return opts.find(function (s) { return s.id === sys; }) || opts[1];
   }
 
   function normalizeVersionStatus(status) {
@@ -259,9 +269,10 @@
 
     // 1. 聚合全部版本（合并手动版本记录 + 需求表里标了版本号的自动聚合版本）
     var allVersions = useMemo(function () {
-      var DEMAND_CATS = ['业务中台', '智链平台', '技术中台'];
       var demandItems = (items || []).filter(function (it) {
-        return it && DEMAND_CATS.indexOf(String(it.tags || '').trim()) >= 0;
+        if (!it) return false;
+        var t = String(it.tags || '').trim();
+        return window.KorinSystems ? window.KorinSystems.isDemandSystem(t) : (['业务中台', '智链平台', '技术中台'].indexOf(t) >= 0);
       });
 
       function toDemandSummaryObj(it) {
@@ -664,7 +675,7 @@
           className: 'inline-flex flex-wrap items-center gap-2 rounded-full border border-[#DCE4F2] bg-white p-1 shadow-[0_2px_10px_rgba(15,23,42,0.045)]'
         },
           h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5' },
-            SYSTEM_OPTIONS.map(function (sys) {
+            getSystemOptions().map(function (sys) {
               var active = activeSystem === sys.id;
               return h('button', {
                 key: sys.id || 'all',

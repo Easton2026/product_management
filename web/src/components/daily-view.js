@@ -9,8 +9,8 @@
   var useRef = React.useRef;
 
   var WEEKDAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  var WEEKDAYS_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
   var MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var MONTHS_FULL_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
   var QUADRANT_SHORT_META = {
     urgent_important: { short: 'Q1', label: 'Urgent & Important', bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' },
@@ -75,6 +75,7 @@
   }
 
   function shortSystemLabel(sys) {
+    if (window.KorinSystems) return window.KorinSystems.getSystemMeta(sys).label;
     if (sys === '智链平台') return 'IChain';
     if (sys === '业务中台') return 'Biz';
     if (sys === '技术中台') return 'Tech';
@@ -84,6 +85,7 @@
   function isDemandItem(item) {
     if (!item) return false;
     var sys = normalizeSystem((item.demand_fields && item.demand_fields.system) || item.tags || '');
+    if (window.KorinSystems) return window.KorinSystems.isDemandSystem(sys);
     return sys === '智链平台' || sys === '业务中台' || sys === '技术中台';
   }
 
@@ -514,7 +516,7 @@
     // Mode 1: Daily Focus Workspace
     // ====================================================
     var dateHeading = WEEKDAYS_EN[now.getDay()] + ', ' + MONTHS_EN[now.getMonth()] + ' ' + now.getDate();
-    var cnSub = now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + WEEKDAYS_CN[now.getDay()] + ' · ' + weekInfo.weekKey;
+    var dateSub = MONTHS_FULL_EN[now.getMonth()] + ' ' + now.getDate() + ', ' + now.getFullYear() + ' · ' + weekInfo.weekKey;
 
     return h('div', { className: 'mx-auto w-full max-w-[1080px] px-5 pt-6 pb-28 space-y-6 animate-fadeIn' },
       // 1. Editorial Header
@@ -525,7 +527,7 @@
             toast && h('span', { className: 'rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-semibold text-[#147A56]' }, toast)
           ),
           h('div', { className: 'mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-[#64748B] tabular-nums' },
-            h('span', null, cnSub),
+            h('span', null, dateSub),
             h('span', { className: 'text-[#CBD5E1]' }, '·'),
             h('span', null, todayFocusTasks.length + ' focus'),
             shippingRadar.length > 0 && h('span', { className: 'text-[#0022AB] font-medium' }, '· ' + shippingRadar.length + ' shipping soon'),

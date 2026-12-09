@@ -111,16 +111,43 @@ function flattenModulesBySystem(bySys) {
   return out;
 }
 
-function normalizeModulesBySystem(rawBySys, legacyFlatModules) {
+const DEFAULT_SYSTEMS = [
+  { id: "智链平台", label: "IChain" },
+  { id: "业务中台", label: "Biz" },
+  { id: "技术中台", label: "Tech" },
+];
+
+function normalizeSystems(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set();
+  const out = [];
+  list.forEach((item) => {
+    const id = typeof item === "string"
+      ? item.trim()
+      : String((item && (item.id || item.name || item.fullName)) || "").trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const label = typeof item === "string"
+      ? id
+      : String((item && (item.label || item.short || item.name || item.id)) || id).trim();
+    out.push({ id, label: label || id });
+  });
+  return out;
+}
+
+function normalizeModulesBySystem(rawBySys, legacyFlatModules, systemIds) {
   const hasExplicit = rawBySys && typeof rawBySys === "object" && !Array.isArray(rawBySys);
   const out = {};
-  SYSTEM_KEYS.forEach((sys) => {
+  const keys = Array.from(new Set([...(Array.isArray(systemIds) && systemIds.length ? systemIds : SYSTEM_KEYS), ...Object.keys(hasExplicit ? rawBySys : {})]));
+  keys.forEach((sys) => {
     if (hasExplicit && Array.isArray(rawBySys[sys])) {
       out[sys] = normalizeModules(rawBySys[sys]);
     } else if (!hasExplicit && sys === "智链平台" && Array.isArray(legacyFlatModules) && legacyFlatModules.length) {
       out[sys] = normalizeModules(legacyFlatModules);
+    } else if (DEFAULT_MODULES_BY_SYSTEM[sys]) {
+      out[sys] = [...DEFAULT_MODULES_BY_SYSTEM[sys]];
     } else {
-      out[sys] = [...(DEFAULT_MODULES_BY_SYSTEM[sys] || [])];
+      out[sys] = [];
     }
   });
   return out;
@@ -183,16 +210,19 @@ function flattenMilestonesBySystem(bySys) {
   return out;
 }
 
-function normalizeMilestonesBySystem(rawBySys, legacyFlatMilestones) {
+function normalizeMilestonesBySystem(rawBySys, legacyFlatMilestones, systemIds) {
   const hasExplicit = rawBySys && typeof rawBySys === "object" && !Array.isArray(rawBySys);
   const out = {};
-  SYSTEM_KEYS.forEach((sys) => {
+  const keys = Array.from(new Set([...(Array.isArray(systemIds) && systemIds.length ? systemIds : SYSTEM_KEYS), ...Object.keys(hasExplicit ? rawBySys : {})]));
+  keys.forEach((sys) => {
     if (hasExplicit && Array.isArray(rawBySys[sys])) {
       out[sys] = normalizeMilestones(rawBySys[sys]);
     } else if (!hasExplicit && sys === "智链平台" && Array.isArray(legacyFlatMilestones) && legacyFlatMilestones.length) {
       out[sys] = normalizeMilestones(legacyFlatMilestones);
+    } else if (DEFAULT_MILESTONES_BY_SYSTEM[sys]) {
+      out[sys] = DEFAULT_MILESTONES_BY_SYSTEM[sys].map((m) => ({ ...m }));
     } else {
-      out[sys] = (DEFAULT_MILESTONES_BY_SYSTEM[sys] || []).map((m) => ({ ...m }));
+      out[sys] = [{ name: "常规迭代", targetDate: "", quarter: "", description: "Regular iteration items" }];
     }
   });
   return out;
@@ -205,9 +235,13 @@ function createMetaDictStore(dataDir) {
 
   function load() {
     if (!fs.existsSync(filePath)) {
-      const modulesBySystem = normalizeModulesBySystem(null, null);
-      const milestonesBySystem = normalizeMilestonesBySystem(null, null);
+      const systems = DEFAULT_SYSTEMS.map((s) => ({ ...s }));
+      const sysIds = systems.map((s) => s.id);
+      const modulesBySystem = normalizeModulesBySystem(null, null, sysIds);
+      const milestonesBySystem = normalizeMilestonesBySystem(null, null, sysIds);
       return {
+        systems,
+        systemsConfigured: false,
         modulesBySystem,
         moduleDescriptions: normalizeModuleDescriptions(null),
         modules: flattenModulesBySystem(modulesBySystem),
@@ -218,10 +252,16 @@ function createMetaDictStore(dataDir) {
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-      const modulesBySystem = normalizeModulesBySystem(parsed.modulesBySystem, parsed.modules);
+      const parsedSystems = normalizeSystems(parsed.systems);
+      const systems = parsedSystems.length ? parsedSystems : DEFAULT_SYSTEMS.map((s) => ({ ...s }));
+      const sysIds = systems.map((s) => s.id);
+      const systemsConfigured = parsed.systemsConfigured !== undefined ? Boolean(parsed.systemsConfigured) : parsedSystems.length > 0;
+      const modulesBySystem = normalizeModulesBySystem(parsed.modulesBySystem, parsed.modules, sysIds);
       const moduleDescriptions = normalizeModuleDescriptions(parsed.moduleDescriptions);
-      const milestonesBySystem = normalizeMilestonesBySystem(parsed.milestonesBySystem, parsed.milestones);
+      const milestonesBySystem = normalizeMilestonesBySystem(parsed.milestonesBySystem, parsed.milestones, sysIds);
       return {
+        systems,
+        systemsConfigured,
         modulesBySystem,
         moduleDescriptions,
         modules: flattenModulesBySystem(modulesBySystem),
@@ -230,9 +270,13 @@ function createMetaDictStore(dataDir) {
         filePath,
       };
     } catch {
-      const modulesBySystem = normalizeModulesBySystem(null, null);
-      const milestonesBySystem = normalizeMilestonesBySystem(null, null);
+      const systems = DEFAULT_SYSTEMS.map((s) => ({ ...s }));
+      const sysIds = systems.map((s) => s.id);
+      const modulesBySystem = normalizeModulesBySystem(null, null, sysIds);
+      const milestonesBySystem = normalizeMilestonesBySystem(null, null, sysIds);
       return {
+        systems,
+        systemsConfigured: false,
         modulesBySystem,
         moduleDescriptions: normalizeModuleDescriptions(null),
         modules: flattenModulesBySystem(modulesBySystem),
@@ -245,28 +289,49 @@ function createMetaDictStore(dataDir) {
 
   function save(input = {}) {
     const current = load();
+    let systems = current.systems;
+    let systemsConfigured = current.systemsConfigured;
+    if (Array.isArray(input.systems)) {
+      const norm = normalizeSystems(input.systems);
+      if (norm.length) {
+        systems = norm;
+        systemsConfigured = true;
+      }
+    }
+    if (input.systemsConfigured !== undefined) {
+      systemsConfigured = Boolean(input.systemsConfigured);
+    }
+    const sysIds = systems.map((s) => s.id);
     let modulesBySystem = current.modulesBySystem;
     if (input.modulesBySystem && typeof input.modulesBySystem === "object") {
-      modulesBySystem = normalizeModulesBySystem(input.modulesBySystem, null);
+      modulesBySystem = normalizeModulesBySystem(input.modulesBySystem, null, sysIds);
     } else if (input.modules !== undefined) {
+      const firstSys = sysIds[0] || "智链平台";
       modulesBySystem = {
         ...current.modulesBySystem,
-        "智链平台": normalizeModules(input.modules),
+        [firstSys]: normalizeModules(input.modules),
       };
+    } else {
+      modulesBySystem = normalizeModulesBySystem(current.modulesBySystem, null, sysIds);
     }
     let milestonesBySystem = current.milestonesBySystem;
     if (input.milestonesBySystem && typeof input.milestonesBySystem === "object") {
-      milestonesBySystem = normalizeMilestonesBySystem(input.milestonesBySystem, null);
+      milestonesBySystem = normalizeMilestonesBySystem(input.milestonesBySystem, null, sysIds);
     } else if (input.milestones !== undefined) {
+      const firstSys = sysIds[0] || "智链平台";
       milestonesBySystem = {
         ...current.milestonesBySystem,
-        "智链平台": normalizeMilestones(input.milestones),
+        [firstSys]: normalizeMilestones(input.milestones),
       };
+    } else {
+      milestonesBySystem = normalizeMilestonesBySystem(current.milestonesBySystem, null, sysIds);
     }
     const moduleDescriptions = input.moduleDescriptions !== undefined
       ? normalizeModuleDescriptions(input.moduleDescriptions)
       : current.moduleDescriptions;
     const next = {
+      systems,
+      systemsConfigured,
       modulesBySystem,
       moduleDescriptions,
       modules: flattenModulesBySystem(modulesBySystem),

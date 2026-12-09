@@ -20,7 +20,7 @@ const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbac
 const { createRoadmapStore } = require('../core/roadmap-store.js')
 const { createWeeklyReviewStore, buildWeeklyReviewPrompts, buildLocalWeeklyFallback, cleanParagraph } = require('../core/weekly-review-store.js')
 const { createPzService } = require('../core/pz-service.js')
-const { createLocalTaskStore, createTaskProgressStore, createTaskAttachmentStore } = require('../core/local-task-store.js')
+const { createLocalTaskStore, createTaskProgressStore, createTaskAttachmentStore, createTaskLinksStore } = require('../core/local-task-store.js')
 
 const PLUGIN_SESSION_ID = `dsh-korin-desk-${randomUUID()}`
 
@@ -169,6 +169,7 @@ export function createKorinDeskHandler(options = {}) {
   const pzService = createPzService()
   const localTaskStore = createLocalTaskStore(dataDir)
   const taskProgressStore = createTaskProgressStore(dataDir)
+  const taskLinksStore = createTaskLinksStore(dataDir)
   const taskAttachmentStore = createTaskAttachmentStore(dataDir)
 
   async function matchMetaWithFallback(body = {}) {
@@ -999,6 +1000,12 @@ export function createKorinDeskHandler(options = {}) {
         if (req.method === 'POST' && subPath === '/api/local-tasks/add') {
           return sendJson(res, 200, await addLocalTaskWithDshAi(await readJsonBody(req)))
         }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/add-sub') {
+          return sendJson(res, 200, localTaskStore.addSubTask(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/local-tasks/adopt-assigned') {
+          return sendJson(res, 200, localTaskStore.adoptAssigned(await readJsonBody(req)))
+        }
         if (req.method === 'POST' && subPath === '/api/local-tasks/toggle') {
           return sendJson(res, 200, localTaskStore.toggle(await readJsonBody(req)))
         }
@@ -1025,6 +1032,12 @@ export function createKorinDeskHandler(options = {}) {
         }
         if (req.method === 'GET' && subPath === '/api/task-progress') {
           return sendJson(res, 200, { ok: true, progressMap: taskProgressStore.listAll() })
+        }
+        if (req.method === 'GET' && subPath === '/api/task-links') {
+          return sendJson(res, 200, { ok: true, linksMap: taskLinksStore.listAll() })
+        }
+        if (req.method === 'POST' && subPath === '/api/task-links/set') {
+          return sendJson(res, 200, taskLinksStore.setLinks(await readJsonBody(req)))
         }
         if (req.method === 'POST' && subPath === '/api/task-progress/add') {
           return sendJson(res, 200, taskProgressStore.add(await readJsonBody(req)))

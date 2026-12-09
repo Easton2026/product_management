@@ -7,11 +7,14 @@
   var useMemo = React.useMemo;
   var useRef = React.useRef;
 
-  var SYSTEM_CHOICES = [
-    { id: '智链平台', label: 'IChain', fullName: '智链平台' },
-    { id: '业务中台', label: 'Biz', fullName: '业务中台' },
-    { id: '技术中台', label: 'Tech', fullName: '技术中台' }
-  ];
+  function getSystemChoices() {
+    if (window.KorinSystems) return window.KorinSystems.getSystems();
+    return [
+      { id: '智链平台', label: 'IChain', fullName: '智链平台' },
+      { id: '业务中台', label: 'Biz', fullName: '业务中台' },
+      { id: '技术中台', label: 'Tech', fullName: '技术中台' }
+    ];
+  }
 
   var PRIORITY_OPTIONS = [
     { id: 'P0', activeBg: '#FFF1F2', activeColor: '#BE123C', activeBorder: '#FECDD3' },
@@ -49,8 +52,9 @@
   }
 
   function getSystemShort(sys) {
-    var found = SYSTEM_CHOICES.find(function (s) { return s.id === sys; });
-    return found ? found.label : 'IChain';
+    if (window.KorinSystems) return window.KorinSystems.getSystemMeta(sys).label;
+    var found = getSystemChoices().find(function (s) { return s.id === sys; });
+    return found ? found.label : (sys || 'IChain');
   }
 
   function cleanModuleLabel(name) {
@@ -413,7 +417,7 @@
             h('div', null,
               h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, 'System'),
               h('div', { className: 'inline-flex w-full rounded-full border border-[#DCE4F2] bg-white p-1' },
-                SYSTEM_CHOICES.map(function (s) {
+                getSystemChoices().map(function (s) {
                   var active = system === s.id;
                   return h('button', {
                     key: s.id,

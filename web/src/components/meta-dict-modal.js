@@ -5,16 +5,19 @@
   var useState = React.useState;
   var useEffect = React.useEffect;
 
-  var SYSTEM_TABS = [
-    { id: '智链平台', label: 'IChain', fullName: '智链平台' },
-    { id: '业务中台', label: 'Biz', fullName: '业务中台' },
-    { id: '技术中台', label: 'Tech', fullName: '技术中台' }
-  ];
+  function getFallbackSystems() {
+    if (window.KorinSystems) return window.KorinSystems.getSystems();
+    return [
+      { id: '智链平台', label: 'IChain', fullName: '智链平台' },
+      { id: '业务中台', label: 'Biz', fullName: '业务中台' },
+      { id: '技术中台', label: 'Tech', fullName: '技术中台' }
+    ];
+  }
 
-  function flattenBySys(bySys) {
+  function flattenBySys(bySys, sysList) {
     var seen = {};
     var out = [];
-    SYSTEM_TABS.forEach(function (s) {
+    (sysList || getFallbackSystems()).forEach(function (s) {
       (Array.isArray(bySys && bySys[s.id]) ? bySys[s.id] : []).forEach(function (m) {
         var t = String(m || '').trim();
         if (t && !seen[t]) { seen[t] = true; out.push(t); }
@@ -36,10 +39,10 @@
     }).filter(function (m) { return Boolean(m.name); });
   }
 
-  function flattenMilestonesBySys(bySys) {
+  function flattenMilestonesBySys(bySys, sysList) {
     var seen = {};
     var out = [];
-    SYSTEM_TABS.forEach(function (s) {
+    (sysList || getFallbackSystems()).forEach(function (s) {
       normalizeMsList(bySys && bySys[s.id]).forEach(function (m) {
         if (!seen[m.name]) { seen[m.name] = true; out.push(m); }
       });
@@ -49,23 +52,32 @@
 
   function MetaDictModal(props) {
     var open = Boolean(props && props.open);
-    var dict = props.metaDict || { modules: [], modulesBySystem: {}, moduleDescriptions: {}, milestones: [], milestonesBySystem: {} };
+    var dict = props.metaDict || { systems: [], modules: [], modulesBySystem: {}, moduleDescriptions: {}, milestones: [], milestonesBySystem: {} };
     var onClose = props.onClose || function () {};
     var onSave = props.onSave || function () {};
 
-    var _tab = useState('modules'); // 'modules' | 'milestones'
+    var _tab = useState('modules'); // 'systems' | 'modules' | 'milestones'
     var tab = _tab[0], setTab = _tab[1];
 
-    var _activeSys = useState('业务中台');
+    var _systems = useState(getFallbackSystems);
+    var systems = _systems[0], setSystems = _systems[1];
+
+    var _newSysName = useState('');
+    var newSysName = _newSysName[0], setNewSysName = _newSysName[1];
+
+    var _newSysLabel = useState('');
+    var newSysLabel = _newSysLabel[0], setNewSysLabel = _newSysLabel[1];
+
+    var _activeSys = useState(function () { return getFallbackSystems()[0].id; });
     var activeSys = _activeSys[0], setActiveSys = _activeSys[1];
 
-    var _modulesBySys = useState({ '智链平台': [], '业务中台': [], '技术中台': [] });
+    var _modulesBySys = useState({});
     var modulesBySys = _modulesBySys[0], setModulesBySys = _modulesBySys[1];
 
     var _modDescs = useState({});
     var modDescs = _modDescs[0], setModDescs = _modDescs[1];
 
-    var _milestonesBySys = useState({ '智链平台': [], '业务中台': [], '技术中台': [] });
+    var _milestonesBySys = useState({});
     var milestonesBySys = _milestonesBySys[0], setMilestonesBySys = _milestonesBySys[1];
 
     var _newMod = useState('');
@@ -91,21 +103,35 @@
 
     useEffect(function () {
       if (!open) return;
-      var src = dict.modulesBySystem || {};
-      setModulesBySys({
-        '智链平台': Array.isArray(src['智链平台']) ? src['智链平台'].slice() : (Array.isArray(dict.modules) ? dict.modules.slice() : []),
-        '业务中台': Array.isArray(src['业务中台']) ? src['业务中台'].slice() : [],
-        '技术中台': Array.isArray(src['技术中台']) ? src['技术中台'].slice() : []
+      var rawSys = Array.isArray(dict.systems) && dict.systems.length ? dict.systems : getFallbackSystems();
+      var initSys = rawSys.map(function (s) {
+        var id = typeof s === 'string' ? s.trim() : String((s && (s.id || s.name)) || '').trim();
+        var label = typeof s === 'string' ? id : String((s && (s.label || s.short || s.id)) || id).trim();
+        return { id: id, label: label || id, fullName: id };
+      }).filter(function (s) { return Boolean(s.id); });
+      if (!initSys.length) initSys = getFallbackSystems();
+      setSystems(initSys);
+      setActiveSys(function (prev) {
+        return initSys.some(function (s) { return s.id === prev; }) ? prev : initSys[0].id;
       });
+
+      var src = dict.modulesBySystem || {};
+      var nextModBySys = {};
+      initSys.forEach(function (s, idx) {
+        nextModBySys[s.id] = Array.isArray(src[s.id]) ? src[s.id].slice() : (idx === 0 && Array.isArray(dict.modules) && !Object.keys(src).length ? dict.modules.slice() : []);
+      });
+      setModulesBySys(nextModBySys);
       setModDescs(Object.assign({}, dict.moduleDescriptions || {}));
 
       var msSrc = dict.milestonesBySystem || {};
-      setMilestonesBySys({
-        '智链平台': Array.isArray(msSrc['智链平台']) ? normalizeMsList(msSrc['智链平台']) : normalizeMsList(dict.milestones),
-        '业务中台': Array.isArray(msSrc['业务中台']) ? normalizeMsList(msSrc['业务中台']) : [],
-        '技术中台': Array.isArray(msSrc['技术中台']) ? normalizeMsList(msSrc['技术中台']) : []
+      var nextMsBySys = {};
+      initSys.forEach(function (s, idx) {
+        nextMsBySys[s.id] = Array.isArray(msSrc[s.id]) ? normalizeMsList(msSrc[s.id]) : (idx === 0 && !Object.keys(msSrc).length ? normalizeMsList(dict.milestones) : []);
       });
+      setMilestonesBySys(nextMsBySys);
 
+      setNewSysName('');
+      setNewSysLabel('');
       setNewMod('');
       setNewModDesc('');
       setMsName(''); setMsQuarter(''); setMsDate(''); setMsDesc('');
@@ -122,10 +148,40 @@
 
     var curModules = Array.isArray(modulesBySys[activeSys]) ? modulesBySys[activeSys] : [];
     var curMilestones = Array.isArray(milestonesBySys[activeSys]) ? milestonesBySys[activeSys] : [];
-    var totalModulesCount = flattenBySys(modulesBySys).length;
-    var totalMilestonesCount = SYSTEM_TABS.reduce(function (sum, s) {
+    var totalModulesCount = flattenBySys(modulesBySys, systems).length;
+    var totalMilestonesCount = systems.reduce(function (sum, s) {
       return sum + (Array.isArray(milestonesBySys[s.id]) ? milestonesBySys[s.id].length : 0);
     }, 0);
+
+    function addSystem(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      var name = newSysName.trim();
+      if (!name) return;
+      var label = newSysLabel.trim() || name;
+      if (systems.some(function (s) { return s.id === name; })) return;
+      setSystems(function (prev) { return prev.concat([{ id: name, label: label, fullName: name }]); });
+      setModulesBySys(function (prev) {
+        var next = Object.assign({}, prev);
+        if (!Array.isArray(next[name])) next[name] = [];
+        return next;
+      });
+      setMilestonesBySys(function (prev) {
+        var next = Object.assign({}, prev);
+        if (!Array.isArray(next[name])) next[name] = [{ name: '常规迭代', targetDate: '', quarter: '', description: '' }];
+        return next;
+      });
+      setNewSysName('');
+      setNewSysLabel('');
+    }
+
+    function removeSystem(sysId) {
+      if (systems.length <= 1) return;
+      var remaining = systems.filter(function (s) { return s.id !== sysId; });
+      setSystems(remaining);
+      if (activeSys === sysId && remaining[0]) {
+        setActiveSys(remaining[0].id);
+      }
+    }
 
     function addModule(e) {
       if (e && e.preventDefault) e.preventDefault();
@@ -190,11 +246,13 @@
     function handleSave() {
       setSaving(true);
       Promise.resolve(onSave({
+        systems: systems.map(function (s) { return { id: s.id, label: s.label }; }),
+        systemsConfigured: true,
         modulesBySystem: modulesBySys,
         moduleDescriptions: modDescs,
-        modules: flattenBySys(modulesBySys),
+        modules: flattenBySys(modulesBySys, systems),
         milestonesBySystem: milestonesBySys,
-        milestones: flattenMilestonesBySys(milestonesBySys)
+        milestones: flattenMilestonesBySys(milestonesBySys, systems)
       }))
         .finally(function () {
           setSaving(false);
@@ -212,8 +270,8 @@
       },
         h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-6 py-4' },
           h('div', null,
-            h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, 'Modules & Milestones'),
-            h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, 'Managed per system; used by spec forms and AI auto-matching')
+            h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, 'Systems, Modules & Milestones'),
+            h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' }, 'Manage your product systems, per-system modules and milestones')
           ),
           h('button', {
             type: 'button',
@@ -223,22 +281,28 @@
         ),
 
         h('div', { className: 'flex flex-wrap items-center justify-between gap-2 border-b border-[#EEF2F8] bg-[#F8FAFD] px-6 py-2.5' },
-          h('div', { className: 'flex items-center gap-2' },
+          h('div', { className: 'flex items-center gap-1.5' },
+            h('button', {
+              type: 'button',
+              onClick: function () { setTab('systems'); },
+              className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition-all cursor-pointer ' +
+                (tab === 'systems' ? 'bg-[#0022AB] text-white shadow-[0_2px_8px_rgba(0,34,171,0.2)]' : 'text-[#64748B] hover:text-[#0F172A]')
+            }, 'Systems (' + systems.length + ')'),
             h('button', {
               type: 'button',
               onClick: function () { setTab('modules'); },
-              className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition-all ' +
+              className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition-all cursor-pointer ' +
                 (tab === 'modules' ? 'bg-[#0022AB] text-white shadow-[0_2px_8px_rgba(0,34,171,0.2)]' : 'text-[#64748B] hover:text-[#0F172A]')
             }, 'Modules (' + totalModulesCount + ')'),
             h('button', {
               type: 'button',
               onClick: function () { setTab('milestones'); },
-              className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition-all ' +
+              className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition-all cursor-pointer ' +
                 (tab === 'milestones' ? 'bg-[#0022AB] text-white shadow-[0_2px_8px_rgba(0,34,171,0.2)]' : 'text-[#64748B] hover:text-[#0F172A]')
             }, 'Milestones (' + totalMilestonesCount + ')')
           ),
-          h('div', { className: 'inline-flex rounded-full border border-[#DCE4F2] bg-white p-0.5' },
-            SYSTEM_TABS.map(function (s) {
+          tab !== 'systems' && h('div', { className: 'inline-flex flex-wrap rounded-full border border-[#DCE4F2] bg-white p-0.5' },
+            systems.map(function (s) {
               var active = activeSys === s.id;
               var cnt = tab === 'modules'
                 ? (Array.isArray(modulesBySys[s.id]) ? modulesBySys[s.id].length : 0)
@@ -248,7 +312,7 @@
                 type: 'button',
                 title: s.fullName,
                 onClick: function () { setActiveSys(s.id); },
-                className: 'rounded-full px-3 py-1 text-[11.5px] font-semibold transition-all ' +
+                className: 'rounded-full px-3 py-1 text-[11.5px] font-semibold transition-all cursor-pointer ' +
                   (active ? 'bg-[#0F172A] text-white shadow-sm' : 'text-[#64748B] hover:text-[#0F172A]')
               }, s.label + ' (' + cnt + ')');
             })
@@ -256,7 +320,57 @@
         ),
 
         h('div', { className: 'flex-1 overflow-y-auto p-6 space-y-4' },
-          tab === 'modules'
+          tab === 'systems'
+            ? h(React.Fragment, null,
+                h('form', { onSubmit: addSystem, className: 'rounded-[12px] border border-[#E2E8F4] bg-[#FAFBFD] p-3 space-y-2' },
+                  h('div', { className: 'flex flex-wrap gap-2' },
+                    h('input', {
+                      type: 'text',
+                      value: newSysName,
+                      onChange: function (e) { setNewSysName(e.target.value); },
+                      placeholder: 'New system name (e.g. Sky, Control Tower)...',
+                      className: 'h-[34px] min-w-[200px] flex-1 rounded-[9px] border border-[#D4DFEE] bg-white px-3 text-[12.5px] outline-none'
+                    }),
+                    h('input', {
+                      type: 'text',
+                      value: newSysLabel,
+                      onChange: function (e) { setNewSysLabel(e.target.value); },
+                      placeholder: 'Short tag (optional)',
+                      className: 'h-[34px] w-[140px] rounded-[9px] border border-[#D4DFEE] bg-white px-3 text-[12px] outline-none'
+                    }),
+                    h('button', {
+                      type: 'submit',
+                      className: 'h-[34px] shrink-0 rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white hover:bg-[#00187A] cursor-pointer'
+                    }, '+ Add System')
+                  )
+                ),
+                h('div', { className: 'space-y-2' },
+                  systems.map(function (s) {
+                    var modCount = Array.isArray(modulesBySys[s.id]) ? modulesBySys[s.id].length : 0;
+                    var msCount = Array.isArray(milestonesBySys[s.id]) ? milestonesBySys[s.id].length : 0;
+                    return h('div', {
+                      key: s.id,
+                      className: 'flex items-center justify-between gap-3 rounded-[12px] border border-[#E6ECF5] bg-white px-4 py-3'
+                    },
+                      h('div', { className: 'min-w-0 flex-1' },
+                        h('div', { className: 'flex items-center gap-2' },
+                          h('span', { className: 'text-[13px] font-bold text-[#0F172A]' }, s.id),
+                          s.label !== s.id && h('span', { className: 'rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]' }, s.label)
+                        ),
+                        h('div', { className: 'mt-0.5 text-[11px] text-[#64748B]' }, modCount + ' module(s) · ' + msCount + ' milestone(s)')
+                      ),
+                      systems.length > 1
+                        ? h('button', {
+                            type: 'button',
+                            onClick: function () { removeSystem(s.id); },
+                            className: 'text-[11.5px] font-medium text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
+                          }, 'Remove')
+                        : h('span', { className: 'text-[11px] text-[#CBD5E1]' }, 'Default')
+                    );
+                  })
+                )
+              )
+            : tab === 'modules'
             ? h(React.Fragment, null,
                 h('form', { onSubmit: addModule, className: 'rounded-[12px] border border-[#E2E8F4] bg-[#FAFBFD] p-3 space-y-2' },
                   h('div', { className: 'flex gap-2' },

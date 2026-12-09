@@ -9,16 +9,21 @@
 
   var PAGE_SIZE = 10;
 
-  var SYSTEM_CHOICES = [
-    { id: '智链平台', label: 'IChain', fullName: '智链平台', bg: '#EEF3FE', color: '#0022AB', border: '#D4E1FC' },
-    { id: '业务中台', label: 'Biz', fullName: '业务中台', bg: '#F0FDFA', color: '#0F766E', border: '#CCFBF1' },
-    { id: '技术中台', label: 'Tech', fullName: '技术中台', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' }
-  ];
+  function getSystemChoices() {
+    if (window.KorinSystems) return window.KorinSystems.getSystems();
+    return [
+      { id: '智链平台', label: 'IChain', fullName: '智链平台', bg: '#EEF3FE', color: '#0022AB', border: '#D4E1FC' },
+      { id: '业务中台', label: 'Biz', fullName: '业务中台', bg: '#F0FDFA', color: '#0F766E', border: '#CCFBF1' },
+      { id: '技术中台', label: 'Tech', fullName: '技术中台', bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' }
+    ];
+  }
 
   var VERSION_STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
 
   function getSystemMeta(sys) {
-    return SYSTEM_CHOICES.find(function (s) { return s.id === sys; }) || SYSTEM_CHOICES[0];
+    if (window.KorinSystems) return window.KorinSystems.getSystemMeta(sys);
+    var list = getSystemChoices();
+    return list.find(function (s) { return s.id === sys; }) || list[0];
   }
 
   function normalizeStatus(status) {
@@ -237,7 +242,8 @@
       var excludedCount = 0;
 
       (items || []).forEach(function (it) {
-        if (!it || DEMAND_CATS.indexOf(String(it.tags || '').trim()) < 0) return;
+        var tagStr = it ? String(it.tags || '').trim() : '';
+        if (!it || (window.KorinSystems ? !window.KorinSystems.isDemandSystem(tagStr) : (DEMAND_CATS.indexOf(tagStr) < 0))) return;
         var did = String(it.id);
         var f = it.demand_fields || {};
         var normStatus = normalizeStatus(it.status || f.status);
@@ -392,7 +398,7 @@
             h('div', null,
               h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, 'System'),
               h('div', { className: 'inline-flex w-full rounded-full border border-[#DCE4F2] bg-white p-1' },
-                SYSTEM_CHOICES.map(function (s) {
+                getSystemChoices().map(function (s) {
                   var active = system === s.id;
                   return h('button', {
                     key: s.id,

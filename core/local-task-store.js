@@ -105,6 +105,7 @@ function createLocalTaskStore(dataDir) {
       urgency: quadrant === 'urgent_important' || quadrant === 'urgent_not_important' ? 4 : 3,
       importance: quadrant === 'urgent_important' || quadrant === 'important_not_urgent' ? 4 : 3,
       quadrant,
+      parentId: payload.parentId ? String(payload.parentId).trim() : '',
       steps,
       deadline,
       stakeholders: splitList(payload.stakeholders),
@@ -148,6 +149,73 @@ function createLocalTaskStore(dataDir) {
     return mutate(payload.id, (t) => ({ ...t, quadrant: q }))
   }
 
+  function adoptAssigned(payload = {}) {
+    const src = payload && payload.task ? payload.task : payload
+    const srcId = String((src && (src.id || src.sourceAssignedId)) || '').trim()
+    if (!srcId) throw Object.assign(new Error('缺少原始指派任务 ID'), { status: 400 })
+    const all = readAll()
+    const existing = all.find(t => String(t.sourceAssignedId || '') === srcId)
+    if (existing) {
+      return { ok: true, data: existing, tasks: all, alreadyExisted: true }
+    }
+    const now = new Date().toISOString()
+    const quadrant = QUADRANT_SHORT_TO_KEY[String(src.quadrant || '').toLowerCase()] || 'important_not_urgent'
+    const rawSteps = Array.isArray(src.steps) ? src.steps : []
+    const steps = rawSteps.map((s, idx) => ({
+      id: 'st_' + Date.now().toString(36) + '_' + idx + '_' + crypto.randomBytes(2).toString('hex'),
+      title: String((s && (s.title || s.text)) || s || '').trim(),
+      done: Boolean(s && (s.done || s.completed)),
+      completed: Boolean(s && (s.done || s.completed)),
+      deadline: s && s.deadline ? String(s.deadline).slice(0, 10) : '',
+      sortOrder: idx,
+    })).filter(s => s.title)
+
+    const task = {
+      id: 'lt_asg_' + Date.now().toString(36) + '_' + crypto.randomBytes(2).toString('hex'),
+      source: 'local',
+      sourceAssignedId: srcId,
+      originalAssigned: {
+        id: srcId,
+        title: String(src.title || '').trim(),
+        description: String(src.description || '').trim(),
+        quadrant: src.quadrant || 'important_not_urgent',
+        deadline: src.deadline ? String(src.deadline).slice(0, 10) : null,
+        assignedAt: src.assignedAt || src.createdAt || null,
+        assignedBy: src.assignedBy || src.assignerName || src.creatorName || '',
+        steps: rawSteps.map((s, idx) => ({
+          title: String((s && (s.title || s.text)) || s || '').trim(),
+          done: Boolean(s && (s.done || s.completed)),
+          estimatedHours: Number(s && s.estimatedHours) || 0,
+          sortOrder: idx,
+        })).filter(s => s.title),
+      },
+      title: String(src.title || '未命名任务').trim(),
+      description: String(src.description || '').trim(),
+      status: src.status === 'done' ? 'done' : 'todo',
+      meetingStage: [0, 1, 2].includes(Number(src.meetingStage)) ? Number(src.meetingStage) : 0,
+      materialsPending: [0, 1].includes(Number(src.materialsPending)) ? Number(src.materialsPending) : 0,
+      priorityScore: Number(src.priorityScore) || 0,
+      urgency: quadrant === 'urgent_important' || quadrant === 'urgent_not_important' ? 4 : 3,
+      importance: quadrant === 'urgent_important' || quadrant === 'important_not_urgent' ? 4 : 3,
+      quadrant,
+      parentId: payload.parentId ? String(payload.parentId).trim() : '',
+      steps,
+      deadline: src.deadline ? String(src.deadline).slice(0, 10) : null,
+      stakeholders: splitList(src.stakeholders),
+      tags: splitList(src.tags),
+      blockedReasons: Array.isArray(src.blockedReasons) ? src.blockedReasons.slice() : [],
+      linkedVersionId: '',
+      linkedVersionNo: '',
+      linkedDemandIds: [],
+      completedAt: src.status === 'done' ? now : null,
+      createdAt: now,
+      updatedAt: now,
+    }
+    all.unshift(task)
+    writeAll(all)
+    return { ok: true, data: task, tasks: all, alreadyExisted: false }
+  }
+
   function edit(payload = {}) {
     return mutate(payload.id, (t) => {
       const next = { ...t }
@@ -156,6 +224,13 @@ function createLocalTaskStore(dataDir) {
       if (payload.deadline !== undefined) next.deadline = payload.deadline ? String(payload.deadline).slice(0, 10) : null
       if (payload.tags !== undefined) next.tags = splitList(payload.tags)
       if (payload.stakeholders !== undefined) next.stakeholders = splitList(payload.stakeholders)
+      if (payload.linkedVersionId !== undefined) next.linkedVersionId = String(payload.linkedVersionId || '').trim()
+      if (payload.linkedVersionNo !== undefined) next.linkedVersionNo = String(payload.linkedVersionNo || '').trim()
+      if (payload.linkedDemandIds !== undefined) {
+        next.linkedDemandIds = Array.isArray(payload.linkedDemandIds)
+          ? Array.from(new Set(payload.linkedDemandIds.map(x => String(x || '').trim()).filter(Boolean)))
+          : []
+      }
       return next
     })
   }
@@ -184,19 +259,24 @@ function createLocalTaskStore(dataDir) {
       const steps = Array.isArray(t.steps) ? t.steps.map(s => ({ ...s })) : []
       if (action === 'add') {
         const title = String(payload.title || '').trim()
-        if (!title) throw Object.assign(new Error('请输入步骤内容'), { status: 400 })
+        if (!title) throw Object.assign(new Error('请输入子任务内容'), { status: 400 })
         steps.push({
           id: 'st_' + Date.now().toString(36) + '_' + crypto.randomBytes(2).toString('hex'),
           title,
           done: false,
           completed: false,
+          deadline: payload.deadline ? String(payload.deadline).slice(0, 10) : '',
           sortOrder: steps.length,
         })
       } else {
         const idx = Number(payload.n) - 1
-        if (idx < 0 || idx >= steps.length) throw Object.assign(new Error('步骤序号无效'), { status: 400 })
+        if (idx < 0 || idx >= steps.length) throw Object.assign(new Error('子任务序号无效'), { status: 400 })
         if (action === 'done') { steps[idx].done = true; steps[idx].completed = true }
         else if (action === 'undo') { steps[idx].done = false; steps[idx].completed = false }
+        else if (action === 'edit') {
+          if (payload.title !== undefined && String(payload.title).trim()) steps[idx].title = String(payload.title).trim()
+          if (payload.deadline !== undefined) steps[idx].deadline = payload.deadline ? String(payload.deadline).slice(0, 10) : ''
+        }
         else if (action === 'rm') { steps.splice(idx, 1) }
       }
       return { ...t, steps }
@@ -211,10 +291,51 @@ function createLocalTaskStore(dataDir) {
     return { ok: true, tasks: next }
   }
 
+  function addSubTask(payload = {}) {
+    const parentId = String(payload.parentId || '').trim()
+    const title = String(payload.title || payload.text || '').trim()
+    if (!parentId) throw Object.assign(new Error('缺少父任务 ID'), { status: 400 })
+    if (!title) throw Object.assign(new Error('请输入子任务标题'), { status: 400 })
+    const all = readAll()
+    const parent = all.find(t => String(t.id) === parentId)
+    const quadrant = QUADRANT_SHORT_TO_KEY[String(payload.quadrant || (parent && parent.quadrant) || '').toLowerCase()] || 'important_not_urgent'
+    const now = new Date().toISOString()
+    const child = {
+      id: 'lt_sub_' + Date.now().toString(36) + '_' + crypto.randomBytes(2).toString('hex'),
+      source: 'local',
+      parentId,
+      title,
+      description: String(payload.description || '').trim(),
+      status: 'todo',
+      meetingStage: 0,
+      materialsPending: 0,
+      priorityScore: 0,
+      urgency: quadrant === 'urgent_important' || quadrant === 'urgent_not_important' ? 4 : 3,
+      importance: quadrant === 'urgent_important' || quadrant === 'important_not_urgent' ? 4 : 3,
+      quadrant,
+      steps: [],
+      deadline: payload.deadline ? String(payload.deadline).slice(0, 10) : null,
+      stakeholders: [],
+      tags: [],
+      blockedReasons: [],
+      linkedVersionId: '',
+      linkedVersionNo: '',
+      linkedDemandIds: [],
+      completedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    }
+    all.unshift(child)
+    writeAll(all)
+    return { ok: true, data: child, tasks: all }
+  }
+
   return {
     filePath,
     list,
     add,
+    addSubTask,
+    adoptAssigned,
     toggle,
     move,
     edit,
@@ -421,8 +542,88 @@ function createTaskAttachmentStore(dataDir) {
   }
 }
 
+function createTaskLinksStore(dataDir) {
+  const filePath = path.join(dataDir, 'task-links.json')
+
+  function readMap() {
+    ensureDir(dataDir)
+    if (!fs.existsSync(filePath)) return {}
+    try {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+
+  function writeMap(map) {
+    ensureDir(dataDir)
+    fs.writeFileSync(filePath, JSON.stringify(map, null, 2), 'utf8')
+    return map
+  }
+
+  function listAll() {
+    return readMap()
+  }
+
+  function normalizeVersions(list, fallbackId, fallbackNo) {
+    const out = []
+    const seen = new Set()
+    const pushOne = (id, versionNo) => {
+      const cid = String(id || '').trim()
+      const cno = String(versionNo || '').trim()
+      const key = cid || cno
+      if (!key || seen.has(key)) return
+      seen.add(key)
+      out.push({ id: cid, versionNo: cno || cid })
+    }
+    if (Array.isArray(list)) {
+      list.forEach((v) => {
+        if (!v) return
+        if (typeof v === 'string') pushOne(v, v)
+        else pushOne(v.id, v.versionNo || v.version_no)
+      })
+    } else if (fallbackId || fallbackNo) {
+      pushOne(fallbackId, fallbackNo)
+    }
+    return out
+  }
+
+  function setLinks(payload = {}) {
+    const taskId = String(payload.taskId || '').trim()
+    if (!taskId) throw Object.assign(new Error('缺少任务 ID'), { status: 400 })
+    const map = readMap()
+    const prev = map[taskId] || {}
+    const linkedVersions = payload.linkedVersions !== undefined
+      ? normalizeVersions(payload.linkedVersions)
+      : (payload.linkedVersionId !== undefined || payload.linkedVersionNo !== undefined
+          ? normalizeVersions(null, payload.linkedVersionId, payload.linkedVersionNo)
+          : normalizeVersions(prev.linkedVersions, prev.linkedVersionId, prev.linkedVersionNo))
+    const firstVer = linkedVersions[0] || { id: '', versionNo: '' }
+    const next = {
+      linkedVersions,
+      linkedVersionId: firstVer.id,
+      linkedVersionNo: firstVer.versionNo,
+      linkedDemandIds: payload.linkedDemandIds !== undefined
+        ? (Array.isArray(payload.linkedDemandIds) ? Array.from(new Set(payload.linkedDemandIds.map(x => String(x || '').trim()).filter(Boolean))) : [])
+        : (Array.isArray(prev.linkedDemandIds) ? prev.linkedDemandIds : []),
+      updatedAt: new Date().toISOString(),
+    }
+    if (!next.linkedVersions.length && !next.linkedDemandIds.length) {
+      delete map[taskId]
+    } else {
+      map[taskId] = next
+    }
+    writeMap(map)
+    return { ok: true, links: next, linksMap: map }
+  }
+
+  return { filePath, listAll, setLinks }
+}
+
 module.exports = {
   createLocalTaskStore,
   createTaskProgressStore,
   createTaskAttachmentStore,
+  createTaskLinksStore,
 }
