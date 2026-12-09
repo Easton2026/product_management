@@ -145,10 +145,8 @@
 
   function extractRemark(item) {
     var fields = item && item.demand_fields || {};
-    if (fields.wecom_remark) return String(fields.wecom_remark).trim();
-    var log = String(item && item.current_log || '');
-    var m = log.match(/【卡点\/备注】([^\n]+)/);
-    return m ? m[1].trim() : '';
+    var remark = String(fields.wecom_remark || fields.blocker || '').trim();
+    return remark && remark !== '—' ? remark : '';
   }
 
   function splitModules(text) {
@@ -341,7 +339,12 @@
             remark: remark,
             hasBlocker: Boolean(remark),
             parentId: String(f.parent_id || '').trim(),
-            subOrder: Number(f.sub_order || 0)
+            subOrder: Number(f.sub_order || 0),
+            updatedAt: String(it.updated_at || it.created_at || f.updated_at || f.created_at || '').trim(),
+            idTs: (function () {
+              var m = String(it.id || '').match(/(\d{10,13})/);
+              return m ? Number(m[1]) : 0;
+            })()
           };
         });
     }, [items, versionRecords, activeSystem]);
@@ -416,6 +419,17 @@
           if (hay.indexOf(kw) < 0) return false;
         }
         return true;
+      }).sort(function (a, b) {
+        var aHasVer = a.version ? 0 : 1;
+        var bHasVer = b.version ? 0 : 1;
+        if (aHasVer !== bHasVer) return aHasVer - bHasVer;
+        if (a.updatedAt !== b.updatedAt) {
+          if (!a.updatedAt) return 1;
+          if (!b.updatedAt) return -1;
+          return b.updatedAt.localeCompare(a.updatedAt);
+        }
+        if (a.idTs !== b.idTs) return b.idTs - a.idTs;
+        return a.title.localeCompare(b.title);
       });
     }, [demandRows, subView, filterVersion, filterMilestone, filterQuarter, filterStatus, filterBusinessSide, onlyBlockers, query]);
 

@@ -142,22 +142,9 @@
 
   function extractDemandBlockers(item) {
     var df = (item && item.demand_fields) || {};
-    var out = [];
     var explicitRemark = cleanHtmlText(df.wecom_remark || df.blocker || '');
-    if (explicitRemark) out.push(explicitRemark.slice(0, 140));
-    var logs = Array.isArray(item && item.logs) ? item.logs : [];
-    logs.forEach(function (l) {
-      if (!l) return;
-      var tag = String(l.tag || l.type || l.category || '').trim();
-      var text = cleanHtmlText(l.log || l.content || l.text || '');
-      if (!text) return;
-      if (tag === '卡点' || text.indexOf('【卡点/备注】') >= 0) {
-        var idx = text.indexOf('【卡点/备注】');
-        var cleanBlocker = idx >= 0 ? text.slice(idx + '【卡点/备注】'.length).trim() : text;
-        if (cleanBlocker && out.indexOf(cleanBlocker.slice(0, 140)) < 0) out.push(cleanBlocker.slice(0, 140));
-      }
-    });
-    return out.slice(0, 2);
+    if (!explicitRemark || explicitRemark === '—') return [];
+    return [explicitRemark.slice(0, 140)];
   }
 
   function extractLiveWeeklyData(items, versionRecords, dailyAffairs, dailySpecials, weekMeta, pzTasks) {

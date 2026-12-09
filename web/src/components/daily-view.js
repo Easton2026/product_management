@@ -105,20 +105,7 @@
     if (!item) return '';
     var df = item.demand_fields || {};
     var remark = cleanText(df.wecom_remark || df.blocker || '');
-    if (remark) return remark;
-    var logs = Array.isArray(item.logs) ? item.logs : [];
-    for (var i = 0; i < logs.length; i++) {
-      var l = logs[i];
-      if (!l) continue;
-      var tag = String(l.tag || l.type || l.category || '').trim();
-      var text = cleanText(l.log || l.content || l.text || '');
-      if (tag === '卡点' || text.indexOf('【卡点/备注】') >= 0) {
-        var idx = text.indexOf('【卡点/备注】');
-        var body = idx >= 0 ? text.slice(idx + '【卡点/备注】'.length).trim() : text;
-        if (body) return body;
-      }
-    }
-    return '';
+    return remark && remark !== '—' ? remark : '';
   }
 
   function isLocalTaskId(id) {

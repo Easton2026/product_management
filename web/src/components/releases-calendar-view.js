@@ -267,7 +267,7 @@
       function toDemandSummaryObj(it) {
         var f = it.demand_fields || {};
         var detail = String(f.detail_spec || f.detail || f.description || it.current_log || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        var remark = String(f.wecom_remark || f.remark || '').trim();
+        var remark = String(f.wecom_remark || f.blocker || '').trim();
         var businessSides = splitBusinessSides(f.business_side || '');
         return {
           id: String(it.id),
