@@ -123,7 +123,7 @@
             type: 'button',
             onClick: onSkip,
             className: 'text-[12px] font-medium text-[#64748B] hover:text-[#0F172A] transition cursor-pointer'
-          }, 'Use defaults for now'),
+          }, 'Skip for now'),
           h('button', {
             type: 'submit',
             disabled: saving,

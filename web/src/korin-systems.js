@@ -8,18 +8,12 @@
     { bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' }
   ];
 
-  var DEFAULT_SYSTEMS = [
-    { id: '智链平台', label: 'IChain' },
-    { id: '业务中台', label: 'Biz' },
-    { id: '技术中台', label: 'Tech' }
-  ];
-
   var LEGACY_IDS = ['智链平台', '业务中台', '技术中台'];
 
-  var activeSystems = decorateList(DEFAULT_SYSTEMS);
+  var activeSystems = [];
 
   function decorateList(rawList) {
-    var list = Array.isArray(rawList) && rawList.length ? rawList : DEFAULT_SYSTEMS;
+    var list = Array.isArray(rawList) ? rawList : [];
     var seen = {};
     var out = [];
     list.forEach(function (item) {
@@ -41,7 +35,7 @@
         border: pal.border
       });
     });
-    return out.length ? out : decorateList(DEFAULT_SYSTEMS);
+    return out;
   }
 
   function getSystems() {
@@ -53,14 +47,23 @@
   }
 
   function getDefaultSystem() {
-    return activeSystems[0] ? activeSystems[0].id : '智链平台';
+    return activeSystems[0] ? activeSystems[0].id : '';
   }
 
   function getSystemMeta(sys) {
     var key = String(sys || '').trim();
     var found = activeSystems.find(function (s) { return s.id === key || s.label === key; });
     if (found) return found;
-    if (!key) return activeSystems[0];
+    if (!key) {
+      return activeSystems[0] || {
+        id: '',
+        label: '',
+        fullName: '',
+        bg: '#F1F5F9',
+        color: '#475569',
+        border: '#E2E8F0'
+      };
+    }
     var pal = PALETTE[Math.abs(key.charCodeAt(0) || 0) % PALETTE.length];
     return {
       id: key,
@@ -81,7 +84,7 @@
   }
 
   function setSystems(rawList) {
-    if (!Array.isArray(rawList) || !rawList.length) return activeSystems;
+    if (!Array.isArray(rawList)) return activeSystems;
     activeSystems = decorateList(rawList);
     if (window.KorinLabels) {
       window.KorinLabels.system = function (s) {

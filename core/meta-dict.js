@@ -138,7 +138,8 @@ function normalizeSystems(raw) {
 function normalizeModulesBySystem(rawBySys, legacyFlatModules, systemIds) {
   const hasExplicit = rawBySys && typeof rawBySys === "object" && !Array.isArray(rawBySys);
   const out = {};
-  const keys = Array.from(new Set([...(Array.isArray(systemIds) && systemIds.length ? systemIds : SYSTEM_KEYS), ...Object.keys(hasExplicit ? rawBySys : {})]));
+  const baseIds = Array.isArray(systemIds) ? systemIds : [];
+  const keys = Array.from(new Set([...baseIds, ...Object.keys(hasExplicit ? rawBySys : {})]));
   keys.forEach((sys) => {
     if (hasExplicit && Array.isArray(rawBySys[sys])) {
       out[sys] = normalizeModules(rawBySys[sys]);
@@ -213,7 +214,8 @@ function flattenMilestonesBySystem(bySys) {
 function normalizeMilestonesBySystem(rawBySys, legacyFlatMilestones, systemIds) {
   const hasExplicit = rawBySys && typeof rawBySys === "object" && !Array.isArray(rawBySys);
   const out = {};
-  const keys = Array.from(new Set([...(Array.isArray(systemIds) && systemIds.length ? systemIds : SYSTEM_KEYS), ...Object.keys(hasExplicit ? rawBySys : {})]));
+  const baseIds = Array.isArray(systemIds) ? systemIds : [];
+  const keys = Array.from(new Set([...baseIds, ...Object.keys(hasExplicit ? rawBySys : {})]));
   keys.forEach((sys) => {
     if (hasExplicit && Array.isArray(rawBySys[sys])) {
       out[sys] = normalizeMilestones(rawBySys[sys]);
@@ -235,27 +237,30 @@ function createMetaDictStore(dataDir) {
 
   function load() {
     if (!fs.existsSync(filePath)) {
-      const systems = DEFAULT_SYSTEMS.map((s) => ({ ...s }));
-      const sysIds = systems.map((s) => s.id);
-      const modulesBySystem = normalizeModulesBySystem(null, null, sysIds);
-      const milestonesBySystem = normalizeMilestonesBySystem(null, null, sysIds);
       return {
-        systems,
+        systems: [],
         systemsConfigured: false,
-        modulesBySystem,
-        moduleDescriptions: normalizeModuleDescriptions(null),
-        modules: flattenModulesBySystem(modulesBySystem),
-        milestonesBySystem,
-        milestones: flattenMilestonesBySystem(milestonesBySystem),
+        modulesBySystem: {},
+        moduleDescriptions: {},
+        modules: [],
+        milestonesBySystem: {},
+        milestones: [],
         filePath,
       };
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      const hasLegacyContent = Boolean(
+        (parsed.modulesBySystem && Object.keys(parsed.modulesBySystem).length) ||
+        (parsed.milestonesBySystem && Object.keys(parsed.milestonesBySystem).length) ||
+        (Array.isArray(parsed.modules) && parsed.modules.length)
+      );
       const parsedSystems = normalizeSystems(parsed.systems);
-      const systems = parsedSystems.length ? parsedSystems : DEFAULT_SYSTEMS.map((s) => ({ ...s }));
+      const systems = parsedSystems.length
+        ? parsedSystems
+        : (parsed.systems === undefined && hasLegacyContent ? DEFAULT_SYSTEMS.map((s) => ({ ...s })) : []);
       const sysIds = systems.map((s) => s.id);
-      const systemsConfigured = parsed.systemsConfigured !== undefined ? Boolean(parsed.systemsConfigured) : parsedSystems.length > 0;
+      const systemsConfigured = parsed.systemsConfigured !== undefined ? Boolean(parsed.systemsConfigured) : systems.length > 0;
       const modulesBySystem = normalizeModulesBySystem(parsed.modulesBySystem, parsed.modules, sysIds);
       const moduleDescriptions = normalizeModuleDescriptions(parsed.moduleDescriptions);
       const milestonesBySystem = normalizeMilestonesBySystem(parsed.milestonesBySystem, parsed.milestones, sysIds);
@@ -270,18 +275,14 @@ function createMetaDictStore(dataDir) {
         filePath,
       };
     } catch {
-      const systems = DEFAULT_SYSTEMS.map((s) => ({ ...s }));
-      const sysIds = systems.map((s) => s.id);
-      const modulesBySystem = normalizeModulesBySystem(null, null, sysIds);
-      const milestonesBySystem = normalizeMilestonesBySystem(null, null, sysIds);
       return {
-        systems,
+        systems: [],
         systemsConfigured: false,
-        modulesBySystem,
-        moduleDescriptions: normalizeModuleDescriptions(null),
-        modules: flattenModulesBySystem(modulesBySystem),
-        milestonesBySystem,
-        milestones: flattenMilestonesBySystem(milestonesBySystem),
+        modulesBySystem: {},
+        moduleDescriptions: {},
+        modules: [],
+        milestonesBySystem: {},
+        milestones: [],
         filePath,
       };
     }
@@ -292,11 +293,8 @@ function createMetaDictStore(dataDir) {
     let systems = current.systems;
     let systemsConfigured = current.systemsConfigured;
     if (Array.isArray(input.systems)) {
-      const norm = normalizeSystems(input.systems);
-      if (norm.length) {
-        systems = norm;
-        systemsConfigured = true;
-      }
+      systems = normalizeSystems(input.systems);
+      systemsConfigured = true;
     }
     if (input.systemsConfigured !== undefined) {
       systemsConfigured = Boolean(input.systemsConfigured);

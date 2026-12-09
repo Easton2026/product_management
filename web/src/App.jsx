@@ -351,13 +351,29 @@ function AppleWorkstation() {
   useEffect(function () {
     if (!metaDictLoaded) return;
     if (metaDict && metaDict.systemsConfigured === false) {
-      var hasAnyDemand = (items || []).some(function (it) { return it && !isQuickNoteItem(it) && isDemandCategory(it.tags); });
-      var hasAnyVer = (versionRecords || []).length > 0;
-      if (!hasAnyDemand && !hasAnyVer) {
+      var legacyLabelMap = { '智链平台': 'IChain', '业务中台': 'Biz', '技术中台': 'Tech' };
+      var inferredMap = {};
+      var inferred = [];
+      (items || []).forEach(function (it) {
+        if (!it || isQuickNoteItem(it)) return;
+        var sys = String((it.demand_fields && it.demand_fields.system) || it.tags || '').trim();
+        if (!sys || sys === '行政' || sys === 'Inbox' || sys === '收件箱' || sys === '文员' || inferredMap[sys]) return;
+        inferredMap[sys] = true;
+        inferred.push({ id: sys, label: legacyLabelMap[sys] || sys });
+      });
+      (versionRecords || []).forEach(function (v) {
+        var sys = String((v && (v.system || (v.fields && v.fields.system))) || '').trim();
+        if (!sys || inferredMap[sys]) return;
+        inferredMap[sys] = true;
+        inferred.push({ id: sys, label: legacyLabelMap[sys] || sys });
+      });
+      if (inferred.length > 0) {
+        if (window.KorinSystems) window.KorinSystems.setSystems(inferred);
+      } else {
         setOnboardingOpen(true);
       }
     }
-  }, [metaDictLoaded, metaDict && metaDict.systemsConfigured]);
+  }, [metaDictLoaded, metaDict && metaDict.systemsConfigured, items.length, versionRecords.length]);
   var handleSaveMetaDict = function handleSaveMetaDict(nextDict) {
     if (nextDict && Array.isArray(nextDict.systems) && nextDict.systems.length && window.KorinSystems) {
       window.KorinSystems.setSystems(nextDict.systems);
