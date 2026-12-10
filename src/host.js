@@ -1165,7 +1165,7 @@ export function createKorinDeskHandler(options = {}) {
             try { return String(JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'package.json'), 'utf8')).version || '1.0.0') } catch { return '1.0.0' }
           }
           const runGitCmd = (args) => new Promise((resolve) => {
-            execFile('git', args, { cwd: PLUGIN_ROOT, timeout: 12000 }, (err, stdout, stderr) => {
+            execFile('git', args, { cwd: PLUGIN_ROOT, timeout: 12000, windowsHide: true }, (err, stdout, stderr) => {
               resolve({ ok: !err, stdout: String(stdout || '').trim(), stderr: String(stderr || '').trim() })
             })
           })
@@ -1220,7 +1220,7 @@ export function createKorinDeskHandler(options = {}) {
           }
           const previousVersion = readPkgVer()
           const pullRes = await new Promise((resolve) => {
-            execFile('git', ['pull', '--ff-only', 'origin', 'main'], { cwd: PLUGIN_ROOT, timeout: 25000 }, (err, stdout, stderr) => {
+            execFile('git', ['pull', '--ff-only', 'origin', 'main'], { cwd: PLUGIN_ROOT, timeout: 25000, windowsHide: true }, (err, stdout, stderr) => {
               resolve({ ok: !err, stdout: String(stdout || '').trim(), stderr: String(stderr || '').trim() })
             })
           })

@@ -3,7 +3,51 @@ const os = require('node:os')
 const path = require('node:path')
 const { execFile } = require('node:child_process')
 
+const IS_WIN = process.platform === 'win32'
+
+function getEnvPathKey(env = process.env) {
+  return Object.keys(env).find(k => k.toLowerCase() === 'path') || 'PATH'
+}
+
 function resolvePzBinary() {
+  if (IS_WIN) {
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
+    const nodeDir = path.dirname(process.execPath)
+    const candidates = [
+      process.env.PZ_BIN,
+      path.join(appData, 'npm', 'pz.cmd'),
+      path.join(appData, 'npm', 'pz.exe'),
+      path.join(localAppData, 'pnpm', 'pz.cmd'),
+      path.join(localAppData, 'pnpm', 'pz.exe'),
+      path.join(localAppData, 'Volta', 'bin', 'pz.exe'),
+      path.join(localAppData, 'Volta', 'bin', 'pz.cmd'),
+      process.env.NVM_SYMLINK ? path.join(process.env.NVM_SYMLINK, 'pz.cmd') : '',
+      path.join(os.homedir(), '.local', 'node', 'pz.cmd'),
+      path.join(os.homedir(), '.local', 'bin', 'pz.cmd'),
+      path.join(os.homedir(), '.local', 'bin', 'pz.exe'),
+      path.join(nodeDir, 'pz.cmd'),
+      path.join(nodeDir, 'pz.exe'),
+    ].filter(Boolean)
+    for (const p of candidates) {
+      try {
+        if (fs.existsSync(p)) return p
+      } catch { /* ignore */ }
+    }
+    // Also scan current PATH entries for pz.exe / pz.cmd
+    const pathKey = getEnvPathKey()
+    const dirs = String(process.env[pathKey] || '').split(path.delimiter).filter(Boolean)
+    for (const d of dirs) {
+      for (const name of ['pz.exe', 'pz.cmd', 'pz.bat']) {
+        const full = path.join(d, name)
+        try {
+          if (fs.existsSync(full)) return full
+        } catch { /* ignore */ }
+      }
+    }
+    return 'pz.cmd'
+  }
+
   const candidates = [
     process.env.PZ_BIN,
     path.join(os.homedir(), '.local', 'node', 'bin', 'pz'),
@@ -19,28 +63,85 @@ function resolvePzBinary() {
 }
 
 function buildExecEnv(pzBin) {
-  const extraDirs = [
-    path.dirname(pzBin),
-    path.join(os.homedir(), '.local', 'node', 'bin'),
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    '/usr/bin',
-    '/bin',
-  ].filter(Boolean)
-  const existing = String(process.env.PATH || '').split(':').filter(Boolean)
-  const merged = Array.from(new Set([...extraDirs, ...existing])).join(':')
-  return { ...process.env, PATH: merged }
+  const pathKey = getEnvPathKey()
+  const existing = String(process.env[pathKey] || '').split(path.delimiter).filter(Boolean)
+  const binDir = path.isAbsolute(pzBin) ? path.dirname(pzBin) : ''
+  const extraDirs = IS_WIN
+    ? [
+        binDir,
+        path.dirname(process.execPath),
+        path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'npm'),
+        path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'pnpm'),
+        process.env.NVM_SYMLINK || '',
+      ].filter(Boolean)
+    : [
+        binDir,
+        path.join(os.homedir(), '.local', 'node', 'bin'),
+        '/opt/homebrew/bin',
+        '/usr/local/bin',
+        '/usr/bin',
+        '/bin',
+      ].filter(Boolean)
+
+  const merged = Array.from(new Set([...extraDirs, ...existing])).join(path.delimiter)
+  return { ...process.env, [pathKey]: merged }
+}
+
+// On Windows, invoking a .cmd shim via shell:true can mangle quotes/special chars in task titles.
+// If the .cmd file is a standard npm shim pointing to a .js script, run it directly with node.
+function resolveWindowsNpmShimScript(cmdPath) {
+  if (!IS_WIN || !cmdPath || !/\.(cmd|bat)$/i.test(cmdPath)) return null
+  try {
+    if (!fs.existsSync(cmdPath)) return null
+    const content = fs.readFileSync(cmdPath, 'utf8')
+    const m = content.match(/%dp0%\\([^"\r\n]+\.(?:js|cjs|mjs))/i)
+      || content.match(/%~dp0([^"\r\n]+\.(?:js|cjs|mjs))/i)
+    if (!m || !m[1]) return null
+    const rel = m[1].replace(/^[\\/]+/, '')
+    const scriptPath = path.resolve(path.dirname(cmdPath), rel)
+    if (fs.existsSync(scriptPath)) return scriptPath
+  } catch { /* ignore */ }
+  return null
+}
+
+function escapeWinCmdArg(arg) {
+  const s = String(arg ?? '')
+  if (!s) return '""'
+  if (!/[\s"&|<>^()%!]/.test(s)) return s
+  return '"' + s.replace(/"/g, '\\"') + '"'
 }
 
 function runPz(args, timeoutMs = 30_000) {
   const pzBin = resolvePzBinary()
   const finalArgs = [...args, '--json']
+  const env = buildExecEnv(pzBin)
+
+  let execCommand = pzBin
+  let execArgs = finalArgs
+  const execOpts = {
+    timeout: timeoutMs,
+    env,
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true,
+  }
+
+  if (IS_WIN) {
+    const shimScript = resolveWindowsNpmShimScript(pzBin)
+    if (shimScript) {
+      execCommand = process.execPath
+      execArgs = [shimScript, ...finalArgs]
+    } else if (!/\.exe$/i.test(pzBin)) {
+      execOpts.shell = true
+      execArgs = finalArgs.map(escapeWinCmdArg)
+    }
+  }
+
   return new Promise((resolve, reject) => {
-    execFile(pzBin, finalArgs, { timeout: timeoutMs, env: buildExecEnv(pzBin), maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(execCommand, execArgs, execOpts, (err, stdout, stderr) => {
       const out = String(stdout || '').trim()
       const errText = String(stderr || '').trim()
       // pz prints JSON even on error exit codes
-      const jsonLine = out.split('\n').reverse().find(l => l.trim().startsWith('{')) || out
+      const jsonLine = out.split(/\r?\n/).reverse().find(l => l.trim().startsWith('{')) || out
       if (jsonLine) {
         try {
           const parsed = JSON.parse(jsonLine)
