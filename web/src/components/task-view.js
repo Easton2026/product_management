@@ -988,14 +988,14 @@
                 h('span', { className: 'truncate rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-medium text-[#0022AB]' }, task.okrName)
               ),
 
-              // Waiting / Blocker Note (plain text display; auto-logs previous blocker to Progress Updates on change/clear)
+              // Waiting / Blocker Note (plain text display; auto-logs previous blocker to Progress Updates only on Resolve)
               !isDone && (function () {
-                var commitBlocker = function (rawNext) {
+                var commitBlocker = function (rawNext, isResolve) {
                   var next = String(rawNext || '').trim();
                   var orig = Array.isArray(task.blockedReasons) ? task.blockedReasons.join('；').trim() : '';
                   if (next !== orig) {
                     onSetBlock(task.id, next ? [next] : []);
-                    if (orig && onAddProgress) {
+                    if (isResolve && orig && onAddProgress) {
                       onAddProgress(task.id, '[已解决卡点] ' + orig);
                     }
                   }
@@ -1007,7 +1007,7 @@
                     h('span', { className: 'text-[12px] text-[#94A3B8]' }, 'Waiting / Blocker'),
                     blockerText.trim() && !editingBlocker && h('button', {
                       type: 'button',
-                      onClick: function () { commitBlocker(''); },
+                      onClick: function () { commitBlocker('', true); },
                       className: 'text-[11px] text-[#94A3B8] hover:text-[#0022AB] cursor-pointer'
                     }, 'Resolve')
                   ),
