@@ -10606,33 +10606,114 @@ function AppleWorkstation() {
     onClick: function onClick() {
       openTopMenuHome('weekly');
     },
-    className: "rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'weekly' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, "Daily"), /*#__PURE__*/React.createElement("button", {
+    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'weekly' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
+  }, /*#__PURE__*/React.createElement("svg", {
+    className: "h-3.5 w-3.5 shrink-0",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: "1.8",
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    viewBox: "0 0 24 24"
+  }, /*#__PURE__*/React.createElement("rect", {
+    x: "3",
+    y: "4",
+    width: "18",
+    height: "18",
+    rx: "2.5"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: "16",
+    y1: "2",
+    x2: "16",
+    y2: "6"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: "8",
+    y1: "2",
+    x2: "8",
+    y2: "6"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: "3",
+    y1: "10",
+    x2: "21",
+    y2: "10"
+  })), "Daily"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     onClick: function onClick() {
       openTopMenuHome('inbox');
     },
-    className: "rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'inbox' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, "Inbox"), /*#__PURE__*/React.createElement("button", {
+    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'inbox' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
+  }, /*#__PURE__*/React.createElement("svg", {
+    className: "h-3.5 w-3.5 shrink-0",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: "1.8",
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    viewBox: "0 0 24 24"
+  }, /*#__PURE__*/React.createElement("polyline", {
+    points: "22 12 16 12 14 15 10 15 8 12 2 12"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: "M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
+  })), "Inbox"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     onClick: function onClick() {
       openTopMenuHome('demand');
       setDemandOverviewMode('versions');
     },
-    className: "rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'demand' && demandOverviewMode !== 'plan' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, "Specs"), /*#__PURE__*/React.createElement("button", {
+    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'demand' && demandOverviewMode !== 'plan' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
+  }, /*#__PURE__*/React.createElement("svg", {
+    className: "h-3.5 w-3.5 shrink-0",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: "1.8",
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    viewBox: "0 0 24 24"
+  }, /*#__PURE__*/React.createElement("polygon", {
+    points: "12 2 2 7 12 12 22 7 12 2"
+  }), /*#__PURE__*/React.createElement("polyline", {
+    points: "2 17 12 22 22 17"
+  }), /*#__PURE__*/React.createElement("polyline", {
+    points: "2 12 12 17 22 12"
+  })), "Specs"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     onClick: function onClick() {
       openTopMenuHome('wenyuan');
     },
-    className: "rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'wenyuan' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, "Task"), /*#__PURE__*/React.createElement("button", {
+    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'wenyuan' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
+  }, /*#__PURE__*/React.createElement("svg", {
+    className: "h-3.5 w-3.5 shrink-0",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: "1.8",
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    viewBox: "0 0 24 24"
+  }, /*#__PURE__*/React.createElement("polyline", {
+    points: "9 11 12 14 22 4"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
+  })), "Task"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     onClick: function onClick() {
       openTopMenuHome('settings');
     },
-    className: "rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'settings' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, "Settings")), /*#__PURE__*/React.createElement("span", {
+    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'settings' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
+  }, /*#__PURE__*/React.createElement("svg", {
+    className: "h-3.5 w-3.5 shrink-0",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: "1.8",
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    viewBox: "0 0 24 24"
+  }, /*#__PURE__*/React.createElement("circle", {
+    cx: "12",
+    cy: "12",
+    r: "3"
+  }), /*#__PURE__*/React.createElement("path", {
+    d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+  })), "Settings")), /*#__PURE__*/React.createElement("span", {
     className: "h-4 w-px bg-[#E2E8F4]"
   }), /*#__PURE__*/React.createElement("button", {
     type: "button",
