@@ -1892,7 +1892,7 @@
                   e.stopPropagation();
                   setListConvert({
                     mode: 'switch_local',
-                    targetType: t.syncTarget === 'pz' ? 'pz' : 'pz',
+                    targetType: t.syncTarget === 'pz' ? 'local' : 'pz',
                     currentType: t.syncTarget === 'pz' ? 'pz' : 'local',
                     task: t,
                     title: t.title || '',
@@ -2386,21 +2386,14 @@
             h('div', { className: 'p-5 space-y-3.5 text-[12.5px]' },
               isSwitchLocal
                 ? h(React.Fragment, null,
-                    h('div', { className: 'inline-flex rounded-full bg-[#F1F5FB] p-0.5' },
-                      [
-                        { key: 'local', label: 'Local' },
-                        { key: 'pz', label: 'planZeal' }
-                      ].map(function (opt) {
-                        var active = listConvert.targetType === opt.key;
-                        return h('button', {
-                          key: opt.key,
-                          type: 'button',
-                          onClick: function () { setListConvert(function (p) { return Object.assign({}, p, { targetType: opt.key }); }); },
-                          className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition cursor-pointer ' + (
-                            active ? 'bg-white text-[#0022AB] shadow-sm' : 'text-[#64748B] hover:text-[#0F172A]'
-                          )
-                        }, opt.label);
-                      })
+                    h('div', { className: 'flex items-center gap-2 text-[12px]' },
+                      h('span', { className: 'rounded-full border border-[#DCE4F2] bg-[#F8FAFC] px-2.5 py-0.5 font-medium text-[#64748B]' },
+                        listConvert.currentType === 'pz' ? 'planZeal' : 'Local'
+                      ),
+                      h('span', { className: 'text-[#94A3B8]' }, '→'),
+                      h('span', { className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2.5 py-0.5 font-semibold text-[#0022AB]' },
+                        listConvert.targetType === 'pz' ? 'planZeal' : 'Local'
+                      )
                     ),
                     isTargetPz && h(React.Fragment, null,
                       h('div', { className: 'space-y-1' },
