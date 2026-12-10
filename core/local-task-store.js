@@ -231,6 +231,23 @@ function createLocalTaskStore(dataDir) {
           ? Array.from(new Set(payload.linkedDemandIds.map(x => String(x || '').trim()).filter(Boolean)))
           : []
       }
+      if (payload.syncTarget !== undefined) {
+        next.syncTarget = payload.syncTarget === 'pz' ? 'pz' : 'local'
+      }
+      if (payload.okr !== undefined || payload.okrName !== undefined) {
+        const v = String(payload.okr !== undefined ? payload.okr : payload.okrName || '').trim()
+        next.okrName = v === 'none' ? '' : v
+      }
+      if (payload.teamMilestone !== undefined || payload.teamMilestoneId !== undefined) {
+        const v = String(payload.teamMilestone !== undefined ? payload.teamMilestone : payload.teamMilestoneId || '').trim()
+        next.teamMilestoneId = v === 'none' ? '' : v
+      }
+      if (payload.meetingStage !== undefined) {
+        next.meetingStage = Number(payload.meetingStage) || 0
+      }
+      if (payload.materialsPending !== undefined) {
+        next.materialsPending = Number(payload.materialsPending) ? 1 : 0
+      }
       return next
     })
   }

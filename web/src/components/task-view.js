@@ -320,8 +320,12 @@
     var updatedLabel = task.updatedAt ? String(task.updatedAt).slice(0, 10) : '';
 
     var isPzTask = task.__source === 'pz';
-    var canPromoteToPz = pzConnected && task.__source === 'local' && !task.sourceAssignedId && !task.parentId;
+    var isPendingPz = task.__source === 'local' && task.syncTarget === 'pz';
+    var isPzTyped = isPzTask || isPendingPz;
+    var canSwitchToPz = pzConnected && task.__source === 'local' && !isPendingPz && !task.sourceAssignedId && !task.parentId;
     var canConvertToLocal = isPzTask;
+    var _pushingSingle = useState(false);
+    var pushingSingle = _pushingSingle[0], setPushingSingle = _pushingSingle[1];
     var okrOpts = [{ value: '', label: 'None' }].concat(
       (pzMeta.okrs || []).map(function (o) {
         var name = String((o && (o.name || o.title)) || '').trim();
@@ -349,15 +353,12 @@
             if (convertModal.busy) return;
             setConvertModal(function (p) { return Object.assign({}, p, { busy: true, error: '' }); });
             var req = isToPz
-              ? onPromoteToPz({
-                  localTaskId: task.id,
-                  title: task.title,
-                  description: task.description || '',
-                  deadline: deadline || '',
-                  stakeholders: stakeList,
+              ? onEdit({
+                  id: task.id,
+                  syncTarget: 'pz',
                   teamMilestone: convertModal.teamMilestone || '',
-                  meeting: convertModal.meeting || '',
-                  materials: convertModal.materials || ''
+                  meetingStage: convertModal.meeting === 'pending' ? 1 : (convertModal.meeting === 'scheduled' ? 2 : 0),
+                  materialsPending: convertModal.materials === 'pending' ? 1 : 0
                 })
               : onConvertToLocal({
                   pzTask: task,
@@ -373,10 +374,10 @@
         },
           h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-5 py-4' },
             h('div', null,
-              h('h3', { className: 'text-[15px] font-bold text-[#0F172A]' }, isToPz ? 'Sync to planZeal' : 'Convert to Local Task'),
+              h('h3', { className: 'text-[15px] font-bold text-[#0F172A]' }, isToPz ? 'Switch to planZeal Type' : 'Convert to Local Task'),
               h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' },
                 isToPz
-                  ? 'All progress logs, deliverables & linked specs/releases will be preserved.'
+                  ? 'Saves locally as a planZeal task (not pushed yet). Sync anytime via Sync planZeal.'
                   : 'Preserves all existing fields, progress logs, deliverables & links as a local task.'
               )
             ),
@@ -453,7 +454,7 @@
               type: 'submit',
               disabled: convertModal.busy,
               className: 'rounded-full bg-[#0022AB] px-5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 cursor-pointer'
-            }, convertModal.busy ? 'Processing...' : (isToPz ? 'Sync to planZeal' : 'Convert to Local'))
+            }, convertModal.busy ? 'Saving...' : (isToPz ? 'Switch to planZeal' : 'Convert to Local'))
           )
         )
       );
@@ -488,11 +489,36 @@
             }, showOriginal ? 'Hide Original Assigned ▴' : 'View Original Assigned ▾')
           ),
           h('div', { className: 'flex items-center gap-2.5' },
-            canPromoteToPz && h('button', {
+            isPendingPz && pzConnected && h('button', {
               type: 'button',
-              onClick: function () { setConvertModal({ mode: 'to_pz', teamMilestone: '', meeting: '', materials: '', busy: false, error: '' }); },
+              disabled: pushingSingle,
+              onClick: function () {
+                if (pushingSingle || !onPromoteToPz) return;
+                setPushingSingle(true);
+                Promise.resolve(onPromoteToPz({
+                  localTaskId: task.id,
+                  title: task.title,
+                  description: task.description || '',
+                  deadline: deadline || '',
+                  stakeholders: stakeList,
+                  okr: task.okrName || '',
+                  teamMilestone: task.teamMilestoneId || '',
+                  meeting: Number(task.meetingStage) === 1 ? 'pending' : (Number(task.meetingStage) === 2 ? 'scheduled' : ''),
+                  materials: Number(task.materialsPending) === 1 ? 'pending' : ''
+                })).finally(function () { setPushingSingle(false); });
+              },
+              className: 'inline-flex h-[28px] items-center gap-1 rounded-full bg-[#0022AB] px-3 text-[11.5px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 transition cursor-pointer'
+            }, pushingSingle ? 'Syncing...' : '↑ Sync to planZeal'),
+            isPendingPz && h('button', {
+              type: 'button',
+              onClick: function () { onEdit({ id: task.id, syncTarget: 'local' }); },
+              className: 'inline-flex h-[28px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-3 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+            }, 'Switch to Local'),
+            canSwitchToPz && h('button', {
+              type: 'button',
+              onClick: function () { setConvertModal({ mode: 'to_pz', teamMilestone: task.teamMilestoneId || '', meeting: '', materials: '', busy: false, error: '' }); },
               className: 'inline-flex h-[28px] items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition cursor-pointer'
-            }, '↑ Sync to planZeal'),
+            }, 'Switch to planZeal'),
             canConvertToLocal && h('button', {
               type: 'button',
               onClick: function () { setConvertModal({ mode: 'to_local', removeFromPz: false, busy: false, error: '' }); },
@@ -903,8 +929,8 @@
                 h('span', { className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]' }, leaderName)
               ),
 
-              // planZeal native fields (shown on planZeal tasks)
-              isPzTask && h(React.Fragment, null,
+              // planZeal native fields (shown on planZeal tasks and locally-switched pending planZeal tasks)
+              isPzTyped && h(React.Fragment, null,
                 h('div', { className: 'flex items-center justify-between gap-2' },
                   h('span', { className: 'text-[#94A3B8] shrink-0' }, 'OKR'),
                   SelectComp && okrOpts.length > 1
@@ -953,7 +979,7 @@
                   }, Number(task.materialsPending) === 1 ? 'Need Docs' : 'Not set')
                 )
               ),
-              !isPzTask && task.okrName && h('div', { className: 'flex items-center justify-between gap-2' },
+              !isPzTyped && task.okrName && h('div', { className: 'flex items-center justify-between gap-2' },
                 h('span', { className: 'text-[#94A3B8] shrink-0' }, 'OKR'),
                 h('span', { className: 'truncate rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-medium text-[#0022AB]' }, task.okrName)
               ),
@@ -1422,6 +1448,9 @@
     var _pzMeta = useState({ okrs: [], milestones: [], teamMilestones: [] });
     var pzMeta = _pzMeta[0], setPzMeta = _pzMeta[1];
 
+    var _listConvert = useState(null); // { mode: 'to_pz' | 'to_local', task, title, deadline, stakeholders, teamMilestone, meeting, materials, removeFromPz, busy, error }
+    var listConvert = _listConvert[0], setListConvert = _listConvert[1];
+
     var _adding = useState(false);
     var adding = _adding[0], setAdding = _adding[1];
 
@@ -1846,12 +1875,45 @@
           (isAssigned || t.sourceAssignedId) && h('span', {
             className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]'
           }, 'Assigned' + ((t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName)) ? (' · ' + (t.leaderName || t.originalAssigned.leaderName)) : '')),
-          !isAssigned && !t.sourceAssignedId && !isSub && t.__source === 'pz' && h('span', {
-            className: 'rounded-full border border-[#DCE4F2] bg-[#F8FAFC] px-2 py-0.5 text-[10.5px] font-medium text-[#64748B]'
+          !isAssigned && !t.sourceAssignedId && !isSub && t.__source === 'pz' && h('button', {
+            type: 'button',
+            title: 'Click to convert to Local task',
+            onClick: function (e) {
+              e.stopPropagation();
+              setListConvert({ mode: 'to_local', task: t, removeFromPz: false, busy: false, error: '' });
+            },
+            className: 'rounded-full border border-[#DCE4F2] bg-[#F8FAFC] px-2 py-0.5 text-[10.5px] font-medium text-[#64748B] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
           }, 'planZeal'),
-          !isAssigned && !t.sourceAssignedId && !isSub && t.__source === 'local' && h('span', {
-            className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]'
-          }, 'Local'),
+          !isAssigned && !t.sourceAssignedId && !isSub && t.__source === 'local' && (pzConnected
+            ? h('button', {
+                type: 'button',
+                title: t.syncTarget === 'pz' ? 'Pending sync to planZeal · click to switch type' : 'Click to switch task type to planZeal',
+                onClick: function (e) {
+                  e.stopPropagation();
+                  setListConvert({
+                    mode: 'switch_local',
+                    targetType: t.syncTarget === 'pz' ? 'pz' : 'pz',
+                    currentType: t.syncTarget === 'pz' ? 'pz' : 'local',
+                    task: t,
+                    title: t.title || '',
+                    deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
+                    stakeholders: Array.isArray(t.stakeholders) ? t.stakeholders.join(', ') : '',
+                    teamMilestone: t.teamMilestoneId || '',
+                    meeting: Number(t.meetingStage) === 1 ? 'pending' : (Number(t.meetingStage) === 2 ? 'scheduled' : ''),
+                    materials: Number(t.materialsPending) === 1 ? 'pending' : '',
+                    busy: false,
+                    error: ''
+                  });
+                },
+                className: 'rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ' + (
+                  t.syncTarget === 'pz'
+                    ? 'border-[#C7D7FE] bg-[#EEF3FE] text-[#0022AB] hover:bg-[#0022AB] hover:text-white'
+                    : 'border-[#C7D7FE] bg-[#EEF3FE] text-[#0022AB] hover:bg-[#0022AB] hover:text-white'
+                )
+              }, t.syncTarget === 'pz' ? 'planZeal · Pending' : 'Local')
+            : h('span', {
+                className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]'
+              }, 'Local')),
           badges.map(function (b) {
             return h('span', {
               key: b,
@@ -2111,11 +2173,42 @@
         ),
 
         h('div', { className: 'flex items-center gap-2.5' },
-          h('button', {
-            type: 'button',
-            onClick: function () { loadTasks(false); },
-            className: 'inline-flex h-[34px] items-center gap-1.5 rounded-full border border-[#D4DFEE] bg-white px-3.5 text-[12px] font-semibold text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition hover:border-[#0022AB] hover:text-[#0022AB]'
-          }, '↻ Sync planZeal')
+          (function () {
+            var pendingPz = tasks.filter(function (t) { return t && t.__source === 'local' && t.syncTarget === 'pz'; });
+            return h('button', {
+              type: 'button',
+              onClick: function () {
+                if (pendingPz.length > 0 && api && api.taskPromoteToPz) {
+                  showToast('Syncing ' + pendingPz.length + ' pending task(s) to planZeal...');
+                  pendingPz.reduce(function (p, pt) {
+                    return p.then(function () {
+                      return api.taskPromoteToPz({
+                        localTaskId: pt.id,
+                        title: pt.title,
+                        description: pt.description || '',
+                        deadline: pt.deadline || '',
+                        stakeholders: Array.isArray(pt.stakeholders) ? pt.stakeholders : [],
+                        okr: pt.okrName || '',
+                        teamMilestone: pt.teamMilestoneId || '',
+                        meeting: Number(pt.meetingStage) === 1 ? 'pending' : (Number(pt.meetingStage) === 2 ? 'scheduled' : ''),
+                        materials: Number(pt.materialsPending) === 1 ? 'pending' : ''
+                      }).catch(function () {});
+                    });
+                  }, Promise.resolve()).then(function () {
+                    showToast('Synced ' + pendingPz.length + ' task(s) to planZeal');
+                    loadTasks(false);
+                  });
+                } else {
+                  loadTasks(false);
+                }
+              },
+              className: 'inline-flex h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition cursor-pointer ' + (
+                pendingPz.length > 0
+                  ? 'border-[#0022AB] bg-[#0022AB] text-white hover:bg-[#00187A]'
+                  : 'border-[#D4DFEE] bg-white text-[#334155] hover:border-[#0022AB] hover:text-[#0022AB]'
+              )
+            }, pendingPz.length > 0 ? ('↻ Sync planZeal (' + pendingPz.length + ')') : '↻ Sync planZeal');
+          })()
         )
       ),
 
@@ -2223,7 +2316,202 @@
               )
             ),
 
-      previewModal
+      previewModal,
+
+      // Quick List-Level Switch Task Type Modal (saves locally without immediate push)
+      listConvert && (function () {
+        var isSwitchLocal = listConvert.mode === 'switch_local';
+        var isTargetPz = isSwitchLocal && listConvert.targetType === 'pz';
+        var SelectComp = window.KorinSelect;
+        var teamMsOpts = [{ value: '', label: 'None' }].concat(
+          (pzMeta.teamMilestones || []).map(function (m) {
+            var title = String((m && (m.title || m.name)) || '').trim();
+            var idVal = String((m && m.id) || title).trim();
+            return title ? { value: idVal, label: title } : null;
+          }).filter(Boolean)
+        );
+        var overlay = h('div', {
+          style: { position: 'fixed', inset: 0, zIndex: 210 },
+          className: 'flex items-center justify-center bg-slate-900/25 backdrop-blur-[2px] p-6',
+          onClick: function (e) { if (e.target === e.currentTarget && !listConvert.busy) setListConvert(null); }
+        },
+          h('form', {
+            onSubmit: function (e) {
+              e.preventDefault();
+              if (listConvert.busy) return;
+              setListConvert(function (p) { return Object.assign({}, p, { busy: true, error: '' }); });
+              var req = isSwitchLocal
+                ? (api && api.localTaskEdit
+                    ? api.localTaskEdit({
+                        id: listConvert.task.id,
+                        syncTarget: listConvert.targetType,
+                        title: (listConvert.title || listConvert.task.title || '').trim(),
+                        deadline: listConvert.deadline || '',
+                        stakeholders: String(listConvert.stakeholders || '').replace(/、/g, ','),
+                        teamMilestone: isTargetPz ? (listConvert.teamMilestone || '') : '',
+                        meetingStage: isTargetPz ? (listConvert.meeting === 'pending' ? 1 : (listConvert.meeting === 'scheduled' ? 2 : 0)) : 0,
+                        materialsPending: isTargetPz ? (listConvert.materials === 'pending' ? 1 : 0) : 0
+                      }).then(function () {
+                        showToast(isTargetPz ? 'Switched to planZeal (pending sync)' : 'Switched to Local');
+                        loadTasks(true);
+                      })
+                    : Promise.reject(new Error('API not ready')))
+                : handleConvertToLocal({
+                    pzTask: listConvert.task,
+                    removeFromPz: Boolean(listConvert.removeFromPz)
+                  });
+              Promise.resolve(req).then(function () {
+                setListConvert(null);
+              }).catch(function (err) {
+                setListConvert(function (p) { return Object.assign({}, p, { busy: false, error: (err && err.message) || 'Save failed' }); });
+              });
+            },
+            className: 'w-full max-w-[460px] overflow-hidden rounded-[20px] border border-[#DCE4F2] bg-white shadow-[0_24px_70px_rgba(15,23,42,0.2)] animate-fadeIn'
+          },
+            h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-5 py-4' },
+              h('div', null,
+                h('h3', { className: 'text-[15px] font-bold text-[#0F172A]' }, isSwitchLocal ? 'Switch Task Type' : 'Convert to Local Task'),
+                h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' },
+                  isSwitchLocal
+                    ? 'Switch type and fill fields locally. Remote push happens only when you click Sync planZeal.'
+                    : 'Keep all existing fields, progress logs, deliverables & links as a standalone local task.'
+                )
+              ),
+              h('button', {
+                type: 'button',
+                onClick: function () { if (!listConvert.busy) setListConvert(null); },
+                className: 'flex h-7 w-7 items-center justify-center rounded-full text-[16px] text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer'
+              }, '×')
+            ),
+            h('div', { className: 'p-5 space-y-3.5 text-[12.5px]' },
+              isSwitchLocal
+                ? h(React.Fragment, null,
+                    h('div', { className: 'inline-flex rounded-full bg-[#F1F5FB] p-0.5' },
+                      [
+                        { key: 'local', label: 'Local' },
+                        { key: 'pz', label: 'planZeal' }
+                      ].map(function (opt) {
+                        var active = listConvert.targetType === opt.key;
+                        return h('button', {
+                          key: opt.key,
+                          type: 'button',
+                          onClick: function () { setListConvert(function (p) { return Object.assign({}, p, { targetType: opt.key }); }); },
+                          className: 'rounded-full px-3.5 py-1 text-[12px] font-semibold transition cursor-pointer ' + (
+                            active ? 'bg-white text-[#0022AB] shadow-sm' : 'text-[#64748B] hover:text-[#0F172A]'
+                          )
+                        }, opt.label);
+                      })
+                    ),
+                    isTargetPz && h(React.Fragment, null,
+                      h('div', { className: 'space-y-1' },
+                        h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Title'),
+                        h('input', {
+                          type: 'text',
+                          value: listConvert.title,
+                          onChange: function (e) { var v = e.target.value; setListConvert(function (p) { return Object.assign({}, p, { title: v }); }); },
+                          className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-[#FAFBFD] px-3 text-[12.5px] text-[#0F172A] outline-none focus:border-[#0022AB] focus:bg-white'
+                        })
+                      ),
+                      h('div', { className: 'grid grid-cols-2 gap-3' },
+                        h('div', { className: 'space-y-1' },
+                          h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Due Date'),
+                          window.KorinDateInput
+                            ? h(window.KorinDateInput, {
+                                value: listConvert.deadline,
+                                placeholder: 'No due date',
+                                onChange: function (v) { setListConvert(function (p) { return Object.assign({}, p, { deadline: v }); }); }
+                              })
+                            : h('input', {
+                                type: 'date',
+                                value: listConvert.deadline,
+                                onChange: function (e) { var v = e.target.value; setListConvert(function (p) { return Object.assign({}, p, { deadline: v }); }); },
+                                className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] px-2.5 text-[12px]'
+                              })
+                        ),
+                        h('div', { className: 'space-y-1' },
+                          h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'People'),
+                          h('input', {
+                            type: 'text',
+                            value: listConvert.stakeholders,
+                            placeholder: 'e.g. Alex, Chris',
+                            onChange: function (e) { var v = e.target.value; setListConvert(function (p) { return Object.assign({}, p, { stakeholders: v }); }); },
+                            className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-[#FAFBFD] px-2.5 text-[12px] outline-none focus:border-[#0022AB] focus:bg-white'
+                          })
+                        )
+                      ),
+                      teamMsOpts.length > 1 && h('div', { className: 'space-y-1' },
+                        h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Team Milestone (optional)'),
+                        SelectComp && h(SelectComp, {
+                          value: listConvert.teamMilestone || '',
+                          options: teamMsOpts,
+                          placeholder: 'Link to a team milestone...',
+                          onChange: function (v) { setListConvert(function (p) { return Object.assign({}, p, { teamMilestone: v }); }); },
+                          className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
+                        })
+                      ),
+                      h('div', { className: 'grid grid-cols-2 gap-3' },
+                        h('div', { className: 'space-y-1' },
+                          h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Meeting Flag'),
+                          SelectComp && h(SelectComp, {
+                            value: listConvert.meeting || '',
+                            options: [
+                              { value: '', label: 'None' },
+                              { value: 'pending', label: 'Need Meeting' },
+                              { value: 'scheduled', label: 'Meeting Set' }
+                            ],
+                            onChange: function (v) { setListConvert(function (p) { return Object.assign({}, p, { meeting: v }); }); },
+                            className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
+                          })
+                        ),
+                        h('div', { className: 'space-y-1' },
+                          h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Materials Flag'),
+                          SelectComp && h(SelectComp, {
+                            value: listConvert.materials || '',
+                            options: [
+                              { value: '', label: 'None' },
+                              { value: 'pending', label: 'Need Docs' }
+                            ],
+                            onChange: function (v) { setListConvert(function (p) { return Object.assign({}, p, { materials: v }); }); },
+                            className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
+                          })
+                        )
+                      )
+                    )
+                  )
+                : h(React.Fragment, null,
+                    h('div', { className: 'rounded-[10px] bg-[#FAFBFD] border border-[#EEF2F8] px-3 py-2 font-medium text-[#0F172A]' }, listConvert.task.title),
+                    h('label', { className: 'flex items-center gap-2.5 cursor-pointer text-[12.5px] text-[#334155]' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: Boolean(listConvert.removeFromPz),
+                        onChange: function (e) {
+                          var checked = e.target.checked;
+                          setListConvert(function (p) { return Object.assign({}, p, { removeFromPz: checked }); });
+                        },
+                        className: 'h-4 w-4 rounded accent-[#0022AB] cursor-pointer'
+                      }),
+                      h('span', null, 'Also remove the original task from planZeal')
+                    )
+                  ),
+              listConvert.error && h('div', { className: 'rounded-[9px] border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-[12px] text-[#BE123C]' }, listConvert.error)
+            ),
+            h('div', { className: 'flex items-center justify-end gap-2 border-t border-[#EEF2F8] bg-[#FAFBFD] px-5 py-3' },
+              h('button', {
+                type: 'button',
+                disabled: listConvert.busy,
+                onClick: function () { setListConvert(null); },
+                className: 'rounded-full border border-[#D4DFEE] bg-white px-4 py-1.5 text-[12px] font-medium text-[#475569] cursor-pointer'
+              }, 'Cancel'),
+              h('button', {
+                type: 'submit',
+                disabled: listConvert.busy,
+                className: 'rounded-full bg-[#0022AB] px-5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 cursor-pointer'
+              }, listConvert.busy ? 'Saving...' : (isSwitchLocal ? 'Save Type' : 'Convert to Local'))
+            )
+          )
+        );
+        return (ReactDOM && ReactDOM.createPortal && document.body) ? ReactDOM.createPortal(overlay, document.body) : overlay;
+      })()
     );
   }
 
