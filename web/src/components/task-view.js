@@ -2370,7 +2370,11 @@
           },
             h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-5 py-4' },
               h('div', null,
-                h('h3', { className: 'text-[15px] font-bold text-[#0F172A]' }, isSwitchLocal ? 'Switch Task Type' : 'Convert to Local Task'),
+                h('h3', { className: 'text-[15px] font-bold text-[#0F172A]' },
+                  isSwitchLocal
+                    ? (isTargetPz ? 'Convert Local Task to planZeal' : 'Convert planZeal Task to Local')
+                    : 'Convert planZeal Task to Local'
+                ),
                 h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' },
                   isSwitchLocal
                     ? 'Switch type and fill fields locally. Remote push happens only when you click Sync planZeal.'
@@ -2385,18 +2389,9 @@
             ),
             h('div', { className: 'p-5 space-y-3.5 text-[12.5px]' },
               isSwitchLocal
-                ? h(React.Fragment, null,
-                    h('div', { className: 'flex items-center gap-2 text-[12px]' },
-                      h('span', { className: 'rounded-full border border-[#DCE4F2] bg-[#F8FAFC] px-2.5 py-0.5 font-medium text-[#64748B]' },
-                        listConvert.currentType === 'pz' ? 'planZeal' : 'Local'
-                      ),
-                      h('span', { className: 'text-[#94A3B8]' }, '→'),
-                      h('span', { className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2.5 py-0.5 font-semibold text-[#0022AB]' },
-                        listConvert.targetType === 'pz' ? 'planZeal' : 'Local'
-                      )
-                    ),
-                    isTargetPz && h(React.Fragment, null,
-                      h('div', { className: 'space-y-1' },
+                ? (isTargetPz
+                    ? h(React.Fragment, null,
+                        h('div', { className: 'space-y-1' },
                         h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Title'),
                         h('input', {
                           type: 'text',
@@ -2470,7 +2465,7 @@
                         )
                       )
                     )
-                  )
+                    : h('div', { className: 'rounded-[10px] bg-[#FAFBFD] border border-[#EEF2F8] px-3 py-2 font-medium text-[#0F172A]' }, listConvert.task.title))
                 : h(React.Fragment, null,
                     h('div', { className: 'rounded-[10px] bg-[#FAFBFD] border border-[#EEF2F8] px-3 py-2 font-medium text-[#0F172A]' }, listConvert.task.title),
                     h('label', { className: 'flex items-center gap-2.5 cursor-pointer text-[12.5px] text-[#334155]' },
