@@ -199,6 +199,9 @@
     var _blockerText = useState(Array.isArray(task.blockedReasons) ? task.blockedReasons.join('；') : '');
     var blockerText = _blockerText[0], setBlockerText = _blockerText[1];
 
+    var _blockerType = useState(task.blockerType === 'blocker' ? 'blocker' : 'waiting');
+    var blockerType = _blockerType[0], setBlockerType = _blockerType[1];
+
     var _newSubTitle = useState('');
     var newSubTitle = _newSubTitle[0], setNewSubTitle = _newSubTitle[1];
 
@@ -214,6 +217,7 @@
       setDeadline(task.deadline ? String(task.deadline).slice(0, 10) : '');
       setStakeholders(Array.isArray(task.stakeholders) ? task.stakeholders.join('、') : '');
       setBlockerText(Array.isArray(task.blockedReasons) ? task.blockedReasons.join('；') : '');
+      setBlockerType(task.blockerType === 'blocker' ? 'blocker' : 'waiting');
       setConfirmDel(false);
       setShowOriginal(false);
     }, [task.id, task.updatedAt]);
@@ -988,23 +992,54 @@
                 h('span', { className: 'truncate rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-medium text-[#0022AB]' }, task.okrName)
               ),
 
-              // Waiting / Blocker Note (plain text display; auto-logs previous blocker to Progress Updates only on Resolve)
+              // Waiting / Blocker Note (with Waiting vs Blocker type; auto-logs to Progress Updates only on Resolve)
               !isDone && (function () {
-                var commitBlocker = function (rawNext, isResolve) {
+                var commitBlocker = function (rawNext, isResolve, nextTypeOverride) {
                   var next = String(rawNext || '').trim();
+                  var typeToSave = nextTypeOverride || blockerType || 'waiting';
                   var orig = Array.isArray(task.blockedReasons) ? task.blockedReasons.join('；').trim() : '';
-                  if (next !== orig) {
-                    onSetBlock(task.id, next ? [next] : []);
+                  var origType = task.blockerType === 'blocker' ? 'blocker' : 'waiting';
+                  if (next !== orig || (next && typeToSave !== origType)) {
+                    onSetBlock(task.id, next ? [next] : [], typeToSave);
                     if (isResolve && orig && onAddProgress) {
-                      onAddProgress(task.id, '[已解决卡点] ' + orig);
+                      var prefix = origType === 'blocker' ? '[已解决卡点] ' : '[已解决等待] ';
+                      onAddProgress(task.id, prefix + orig);
                     }
                   }
                   setBlockerText(next);
+                  setBlockerType(typeToSave);
                   setEditingBlocker(false);
                 };
-                return h('div', { className: 'space-y-1 border-t border-[#F1F5F9] pt-2.5' },
-                  h('div', { className: 'flex items-center justify-between' },
-                    h('span', { className: 'text-[12px] text-[#94A3B8]' }, 'Waiting / Blocker'),
+                var handleSwitchType = function (nextType) {
+                  if (nextType === blockerType) return;
+                  setBlockerType(nextType);
+                  var cur = String(blockerText || '').trim();
+                  if (cur) {
+                    onSetBlock(task.id, [cur], nextType);
+                  }
+                };
+                return h('div', { className: 'space-y-1.5 border-t border-[#F1F5F9] pt-2.5' },
+                  h('div', { className: 'flex items-center justify-between gap-2' },
+                    h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5F9] p-0.5 text-[10.5px] font-semibold' },
+                      h('button', {
+                        type: 'button',
+                        onClick: function () { handleSwitchType('waiting'); },
+                        className: 'rounded-full px-2 py-0.5 transition cursor-pointer ' + (
+                          blockerType === 'waiting'
+                            ? 'bg-white text-[#B45309] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                            : 'text-[#64748B] hover:text-[#0F172A]'
+                        )
+                      }, 'Waiting'),
+                      h('button', {
+                        type: 'button',
+                        onClick: function () { handleSwitchType('blocker'); },
+                        className: 'rounded-full px-2 py-0.5 transition cursor-pointer ' + (
+                          blockerType === 'blocker'
+                            ? 'bg-white text-[#C2410C] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                            : 'text-[#64748B] hover:text-[#0F172A]'
+                        )
+                      }, 'Blocker')
+                    ),
                     blockerText.trim() && !editingBlocker && h('button', {
                       type: 'button',
                       onClick: function () { commitBlocker('', true); },
@@ -1016,13 +1051,15 @@
                         value: blockerText,
                         rows: 2,
                         autoFocus: true,
-                        placeholder: 'Add waiting / blocker note (Enter to save)',
+                        placeholder: blockerType === 'blocker'
+                          ? 'Describe the blocker (Enter to save)'
+                          : 'Who or what are you waiting on? (Enter to save)',
                         onChange: function (e) { setBlockerText(e.target.value); },
-                        onBlur: function () { commitBlocker(blockerText); },
+                        onBlur: function () { commitBlocker(blockerText, false); },
                         onKeyDown: function (e) {
                           if (e.key === 'Enter' && !e.shiftKey) {
                             e.preventDefault();
-                            commitBlocker(blockerText);
+                            commitBlocker(blockerText, false);
                           }
                           if (e.key === 'Escape') {
                             setBlockerText(Array.isArray(task.blockedReasons) ? task.blockedReasons.join('；') : '');
@@ -1036,7 +1073,7 @@
                         onClick: function () { setEditingBlocker(true); },
                         className: 'w-full rounded-[8px] px-1.5 py-1 -mx-1.5 text-left text-[12.5px] leading-relaxed transition cursor-pointer hover:bg-[#F8FAFC] ' + (
                           blockerText.trim()
-                            ? 'text-[#1E293B] whitespace-pre-wrap break-words'
+                            ? (blockerType === 'blocker' ? 'text-[#C2410C] whitespace-pre-wrap break-words' : 'text-[#1E293B] whitespace-pre-wrap break-words')
                             : 'text-[#94A3B8]'
                         )
                       }, blockerText.trim() || 'Not set')
@@ -1659,9 +1696,9 @@
       }).catch(function (err) { showToast((err && err.message) || 'Save failed'); });
     };
 
-    var handleSetBlock = function (id, reasons) {
+    var handleSetBlock = function (id, reasons, blockerType) {
       var fn = isLocalTaskId(id) ? api.localTaskBlock : api.pzBlockTask;
-      fn(id, reasons).then(function () {
+      fn(id, reasons, blockerType).then(function () {
         loadTasks(true);
       }).catch(function (err) { showToast((err && err.message) || 'Failed to update blocker'); });
     };

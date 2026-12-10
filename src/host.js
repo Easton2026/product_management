@@ -959,7 +959,22 @@ export function createKorinDeskHandler(options = {}) {
         }
         if (req.method === 'GET' && subPath === '/api/pz/tasks') {
           const status = url.searchParams.get('status') || 'all'
-          return sendJson(res, 200, await pzService.listTasks({ status }))
+          const result = await pzService.listTasks({ status })
+          const linksMap = taskLinksStore.listAll()
+          if (result && Array.isArray(result.data)) {
+            result.data = result.data.map((t) => {
+              const extra = t && t.id ? linksMap[t.id] : null
+              if (extra && Array.isArray(extra.blockerReasons) && extra.blockerReasons.length > 0) {
+                return {
+                  ...t,
+                  blockedReasons: extra.blockerReasons,
+                  blockerType: extra.blockerType === 'blocker' ? 'blocker' : 'waiting',
+                }
+              }
+              return t
+            })
+          }
+          return sendJson(res, 200, result)
         }
         if (req.method === 'GET' && subPath === '/api/pz/assigned') {
           return sendJson(res, 200, await pzService.listAssigned())
@@ -977,7 +992,17 @@ export function createKorinDeskHandler(options = {}) {
           return sendJson(res, 200, await pzService.editTask(await readJsonBody(req)))
         }
         if (req.method === 'POST' && subPath === '/api/pz/tasks/block') {
-          return sendJson(res, 200, await pzService.setBlock(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const id = String(body.id || '').trim()
+          const reasons = Array.isArray(body.reasons)
+            ? body.reasons.map(r => String(r || '').trim()).filter(r => r && r !== 'none')
+            : []
+          const blockerType = body.blockerType === 'blocker' ? 'blocker' : 'waiting'
+          const saved = taskLinksStore.setBlocker({ taskId: id, reasons, blockerType })
+          if (reasons.length === 0 && id) {
+            await pzService.setBlock({ id, reasons: ['none'] }).catch(() => {})
+          }
+          return sendJson(res, 200, saved)
         }
         if (req.method === 'POST' && subPath === '/api/pz/tasks/meeting') {
           return sendJson(res, 200, await pzService.setMeeting(await readJsonBody(req)))
@@ -1032,9 +1057,17 @@ export function createKorinDeskHandler(options = {}) {
             await pzService.editTask(editPatch).catch(() => {})
           }
           if (localTaskId) {
+            const origLocal = localTaskStore.list().find(t => t && t.id === localTaskId)
             taskProgressStore.migrateTaskId(localTaskId, newId)
             taskAttachmentStore.migrateTaskId(localTaskId, newId)
             taskLinksStore.migrateTaskId(localTaskId, newId)
+            if (origLocal && Array.isArray(origLocal.blockedReasons) && origLocal.blockedReasons.length > 0) {
+              taskLinksStore.setBlocker({
+                taskId: newId,
+                reasons: origLocal.blockedReasons,
+                blockerType: origLocal.blockerType || 'waiting',
+              })
+            }
             localTaskStore.remove({ id: localTaskId })
           }
           return sendJson(res, 200, { ok: true, data: created, newTaskId: newId })

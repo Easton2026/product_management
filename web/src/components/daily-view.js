@@ -114,20 +114,32 @@
     return String(id || '').indexOf('lt_') === 0;
   }
 
+  function getTaskBlockNote(t) {
+    if (!t || !Array.isArray(t.blockedReasons)) return '';
+    return t.blockedReasons.map(function (r) {
+      var raw = String(r || '').trim();
+      var s = raw.toLowerCase();
+      if (s === 'confirm') return '待确认';
+      if (s === 'approval') return '待审批';
+      return raw;
+    }).filter(Boolean).join('；');
+  }
+
   function isWaitingTask(t) {
     if (!t || t.status === 'done') return false;
-    var hasBlock = Array.isArray(t.blockedReasons) && t.blockedReasons.length > 0;
-    return hasBlock || Number(t.meetingStage) === 1 || Number(t.materialsPending) === 1;
+    var hasWaitingNote = t.blockerType !== 'blocker' && Boolean(getTaskBlockNote(t));
+    return hasWaitingNote || Number(t.meetingStage) === 1 || Number(t.materialsPending) === 1;
   }
 
   function getWaitingBadges(t) {
     var badges = [];
     if (Array.isArray(t.blockedReasons)) {
       t.blockedReasons.forEach(function (r) {
-        var s = String(r || '').toLowerCase();
-        if (s.indexOf('confirm') >= 0 || s.indexOf('确认') >= 0) badges.push('待确认');
-        else if (s.indexOf('approval') >= 0 || s.indexOf('审批') >= 0) badges.push('待审批');
-        else if (r) badges.push(String(r));
+        var raw = String(r || '').trim();
+        var s = raw.toLowerCase();
+        if (s === 'confirm') badges.push('待确认');
+        else if (s === 'approval') badges.push('待审批');
+        else if (raw) badges.push(raw);
       });
     }
     if (Number(t.meetingStage) === 1) badges.push('待约会');
@@ -433,7 +445,7 @@
       });
     }, [items, versionRecords, todayStr]);
 
-    // Derived: Active Blockers on Specs
+    // Derived: Active Blockers (Specs with blocker + Tasks marked as Blocker)
     var activeBlockers = useMemo(function () {
       var list = [];
       items.forEach(function (it) {
@@ -443,15 +455,30 @@
         var df = it.demand_fields || {};
         var sys = normalizeSystem(df.system || it.tags || '');
         list.push({
-          id: it.id,
+          id: 'spec_' + it.id,
+          kind: 'spec',
           item: it,
           title: it.title || '未命名需求',
           systemShort: shortSystemLabel(sys),
           blocker: blocker
         });
       });
+      tasks.forEach(function (t) {
+        if (!t || t.status === 'done') return;
+        if (t.blockerType !== 'blocker') return;
+        var note = getTaskBlockNote(t);
+        if (!note) return;
+        list.push({
+          id: 'task_' + t.id,
+          kind: 'task',
+          task: t,
+          title: t.title || '未命名任务',
+          systemShort: 'Task',
+          blocker: note
+        });
+      });
       return list;
-    }, [items]);
+    }, [items, tasks]);
 
     // Derived: Weekly preview stats (used for Friday ritual banner)
     var weeklyPreviewStats = useMemo(function () {
@@ -814,7 +841,10 @@
                     return h('button', {
                       key: b.id,
                       type: 'button',
-                      onClick: function () { onOpenItem(b.item); },
+                      onClick: function () {
+                        if (b.kind === 'task') onOpenTasks();
+                        else if (b.item) onOpenItem(b.item);
+                      },
                       className: 'w-full rounded-[12px] border border-[#FED7AA]/70 bg-[#FFFBF7] px-3 py-2.5 text-left hover:border-[#EA580C]/50 hover:bg-[#FFF7ED] transition cursor-pointer space-y-1'
                     },
                       h('div', { className: 'flex items-center gap-1.5' },
@@ -840,7 +870,10 @@
               ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3 text-[11.5px] text-[#64748B]' }, '暂无等待他人反馈的事项')
               : h('div', { className: 'space-y-2' },
                   waitingTasks.map(function (t) {
-                    var badges = getWaitingBadges(t);
+                    var waitingNote = t.blockerType !== 'blocker' ? getTaskBlockNote(t) : '';
+                    var flagBadges = [];
+                    if (Number(t.meetingStage) === 1) flagBadges.push('待约会');
+                    if (Number(t.materialsPending) === 1) flagBadges.push('待收材料');
                     var people = Array.isArray(t.stakeholders) && t.stakeholders.length ? t.stakeholders.join(' / ') : '';
                     return h('button', {
                       key: t.id,
@@ -849,14 +882,15 @@
                       className: 'w-full rounded-[12px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2 text-left hover:border-[#B88655]/40 hover:bg-[#FFFDF9] transition cursor-pointer space-y-1'
                     },
                       h('div', { className: 'text-[12px] font-semibold text-[#0F172A] line-clamp-1' }, t.title),
-                      h('div', { className: 'flex flex-wrap items-center gap-1.5' },
-                        badges.map(function (b, idx) {
+                      waitingNote && h('div', { className: 'text-[11px] text-[#92400E] line-clamp-2 leading-relaxed' }, waitingNote),
+                      (flagBadges.length > 0 || people) && h('div', { className: 'flex flex-wrap items-center gap-1.5' },
+                        flagBadges.map(function (b, idx) {
                           return h('span', {
                             key: 'w-' + idx,
                             className: 'rounded-full bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#B45309]'
                           }, b);
                         }),
-                        people && h('span', { className: 'text-[10.5px] text-[#64748B] truncate' }, '· ' + people)
+                        people && h('span', { className: 'text-[10.5px] text-[#64748B] truncate' }, (flagBadges.length > 0 ? '· ' : '') + people)
                       )
                     );
                   })

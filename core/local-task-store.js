@@ -254,9 +254,14 @@ function createLocalTaskStore(dataDir) {
 
   function setBlock(payload = {}) {
     const reasons = Array.isArray(payload.reasons)
-      ? payload.reasons.filter(r => r && r !== 'none')
+      ? payload.reasons.map(r => String(r || '').trim()).filter(r => r && r !== 'none')
       : []
-    return mutate(payload.id, (t) => ({ ...t, blockedReasons: reasons }))
+    const blockerType = payload.blockerType === 'blocker' ? 'blocker' : 'waiting'
+    return mutate(payload.id, (t) => ({
+      ...t,
+      blockedReasons: reasons,
+      blockerType: reasons.length ? blockerType : (payload.blockerType ? blockerType : (t.blockerType || 'waiting')),
+    }))
   }
 
   function setMeeting(payload = {}) {
@@ -371,6 +376,7 @@ function createLocalTaskStore(dataDir) {
       stakeholders: Array.isArray(pzTask.stakeholders) ? pzTask.stakeholders : [],
       tags: Array.isArray(pzTask.tags) ? pzTask.tags : [],
       blockedReasons: Array.isArray(pzTask.blockedReasons) ? pzTask.blockedReasons : [],
+      blockerType: pzTask.blockerType === 'blocker' ? 'blocker' : 'waiting',
       okrName: String(pzTask.okrName || '').trim(),
       completedAt: pzTask.status === 'done' ? (pzTask.completedAt || now) : null,
       createdAt: pzTask.createdAt || now,
@@ -687,15 +693,47 @@ function createTaskLinksStore(dataDir) {
       linkedDemandIds: payload.linkedDemandIds !== undefined
         ? (Array.isArray(payload.linkedDemandIds) ? Array.from(new Set(payload.linkedDemandIds.map(x => String(x || '').trim()).filter(Boolean))) : [])
         : (Array.isArray(prev.linkedDemandIds) ? prev.linkedDemandIds : []),
+      blockerReasons: Array.isArray(prev.blockerReasons) ? prev.blockerReasons : [],
+      blockerType: prev.blockerType === 'blocker' ? 'blocker' : 'waiting',
       updatedAt: new Date().toISOString(),
     }
-    if (!next.linkedVersions.length && !next.linkedDemandIds.length) {
+    if (!next.linkedVersions.length && !next.linkedDemandIds.length && !next.blockerReasons.length) {
       delete map[taskId]
     } else {
       map[taskId] = next
     }
     writeMap(map)
     return { ok: true, links: next, linksMap: map }
+  }
+
+  function setBlocker(payload = {}) {
+    const taskId = String(payload.taskId || payload.id || '').trim()
+    if (!taskId) throw Object.assign(new Error('缺少任务 ID'), { status: 400 })
+    const map = readMap()
+    const prev = map[taskId] || {}
+    const reasons = Array.isArray(payload.reasons)
+      ? payload.reasons.map(r => String(r || '').trim()).filter(r => r && r !== 'none')
+      : []
+    const blockerType = payload.blockerType === 'blocker' ? 'blocker' : 'waiting'
+    const linkedVersions = normalizeVersions(prev.linkedVersions, prev.linkedVersionId, prev.linkedVersionNo)
+    const firstVer = linkedVersions[0] || { id: '', versionNo: '' }
+    const linkedDemandIds = Array.isArray(prev.linkedDemandIds) ? prev.linkedDemandIds : []
+    const next = {
+      linkedVersions,
+      linkedVersionId: firstVer.id,
+      linkedVersionNo: firstVer.versionNo,
+      linkedDemandIds,
+      blockerReasons: reasons,
+      blockerType: reasons.length ? blockerType : 'waiting',
+      updatedAt: new Date().toISOString(),
+    }
+    if (!next.linkedVersions.length && !next.linkedDemandIds.length && !next.blockerReasons.length) {
+      delete map[taskId]
+    } else {
+      map[taskId] = next
+    }
+    writeMap(map)
+    return { ok: true, id: taskId, blockedReasons: reasons, blockerType: next.blockerType }
   }
 
   function migrateTaskId(fromId, toId) {
@@ -710,7 +748,7 @@ function createTaskLinksStore(dataDir) {
     return map
   }
 
-  return { filePath, listAll, setLinks, migrateTaskId }
+  return { filePath, listAll, setLinks, setBlocker, migrateTaskId }
 }
 
 module.exports = {
