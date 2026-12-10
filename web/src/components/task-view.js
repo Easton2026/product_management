@@ -489,50 +489,6 @@
             }, showOriginal ? 'Hide Original Assigned ▴' : 'View Original Assigned ▾')
           ),
           h('div', { className: 'flex items-center gap-2.5' },
-            isPendingPz && pzConnected && h('button', {
-              type: 'button',
-              disabled: pushingSingle,
-              onClick: function () {
-                if (pushingSingle || !onPromoteToPz) return;
-                setPushingSingle(true);
-                Promise.resolve(onPromoteToPz({
-                  localTaskId: task.id,
-                  title: task.title,
-                  description: task.description || '',
-                  deadline: deadline || '',
-                  stakeholders: stakeList,
-                  okr: task.okrName || '',
-                  teamMilestone: task.teamMilestoneId || '',
-                  meeting: Number(task.meetingStage) === 1 ? 'pending' : (Number(task.meetingStage) === 2 ? 'scheduled' : ''),
-                  materials: Number(task.materialsPending) === 1 ? 'pending' : ''
-                })).finally(function () { setPushingSingle(false); });
-              },
-              className: 'inline-flex h-[28px] items-center gap-1 rounded-full bg-[#0022AB] px-3 text-[11.5px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 transition cursor-pointer'
-            }, pushingSingle ? 'Syncing...' : '↑ Sync to planZeal'),
-            isPendingPz && h('button', {
-              type: 'button',
-              onClick: function () { onEdit({ id: task.id, syncTarget: 'local' }); },
-              className: 'inline-flex h-[28px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-3 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
-            }, 'Switch to Local'),
-            canSwitchToPz && h('button', {
-              type: 'button',
-              onClick: function () { setConvertModal({ mode: 'to_pz', teamMilestone: task.teamMilestoneId || '', meeting: '', materials: '', busy: false, error: '' }); },
-              className: 'inline-flex h-[28px] items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition cursor-pointer'
-            }, 'Switch to planZeal'),
-            canConvertToLocal && h('button', {
-              type: 'button',
-              onClick: function () { setConvertModal({ mode: 'to_local', removeFromPz: false, busy: false, error: '' }); },
-              className: 'inline-flex h-[28px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-3 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
-            }, '→ Convert to Local'),
-            h('button', {
-              type: 'button',
-              onClick: function () { onToggleDone(task, !isDone); },
-              className: 'inline-flex h-[28px] items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold transition cursor-pointer ' + (
-                isDone
-                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]'
-                  : 'border-[#DCE4F2] bg-white text-[#334155] hover:border-[#0022AB] hover:text-[#0022AB]'
-              )
-            }, isDone ? '✓ Completed (Reopen)' : '○ Mark Done'),
             !confirmDel
               ? h('button', {
                   type: 'button',
@@ -553,36 +509,84 @@
                 )
           )
         ),
-        // Title Row
-        h('div', { className: 'flex flex-wrap items-baseline justify-between gap-4' },
-          editingTitle
-            ? h('input', {
-                type: 'text',
-                autoFocus: true,
-                value: title,
-                onChange: function (e) { setTitle(e.target.value); },
-                onBlur: function () {
-                  if (title.trim() && title.trim() !== task.title) onEdit({ id: task.id, title: title.trim() });
-                  setEditingTitle(false);
-                },
-                onKeyDown: function (e) {
-                  if (e.key === 'Enter') {
+        // Title Row (left: Title + Updated date; right: primary actions)
+        h('div', { className: 'flex flex-wrap items-start justify-between gap-4' },
+          h('div', { className: 'flex-1 min-w-[260px] space-y-1' },
+            editingTitle
+              ? h('input', {
+                  type: 'text',
+                  autoFocus: true,
+                  value: title,
+                  onChange: function (e) { setTitle(e.target.value); },
+                  onBlur: function () {
                     if (title.trim() && title.trim() !== task.title) onEdit({ id: task.id, title: title.trim() });
                     setEditingTitle(false);
-                  }
-                  if (e.key === 'Escape') {
-                    setTitle(task.title || '');
-                    setEditingTitle(false);
-                  }
-                },
-                className: 'flex-1 min-w-[260px] rounded-[10px] border border-[#0022AB] bg-white px-3 py-1.5 text-[22px] font-bold tracking-[-0.02em] text-[#0F172A] focus:outline-none'
-              })
-            : h('h1', {
-                onClick: function () { setEditingTitle(true); },
-                title: 'Click to edit title',
-                className: 'flex-1 min-w-[240px] cursor-text text-[22px] font-bold tracking-[-0.02em] leading-snug ' + (isDone ? 'line-through text-[#94A3B8]' : 'text-[#0F172A] hover:text-[#0022AB] transition-colors')
-              }, task.title),
-          updatedLabel && h('span', { className: 'shrink-0 text-[12px] text-[#94A3B8] tabular-nums' }, 'Updated ' + updatedLabel)
+                  },
+                  onKeyDown: function (e) {
+                    if (e.key === 'Enter') {
+                      if (title.trim() && title.trim() !== task.title) onEdit({ id: task.id, title: title.trim() });
+                      setEditingTitle(false);
+                    }
+                    if (e.key === 'Escape') {
+                      setTitle(task.title || '');
+                      setEditingTitle(false);
+                    }
+                  },
+                  className: 'w-full rounded-[10px] border border-[#0022AB] bg-white px-3 py-1.5 text-[22px] font-bold tracking-[-0.02em] text-[#0F172A] focus:outline-none'
+                })
+              : h('h1', {
+                  onClick: function () { setEditingTitle(true); },
+                  title: 'Click to edit title',
+                  className: 'cursor-text text-[22px] font-bold tracking-[-0.02em] leading-snug ' + (isDone ? 'line-through text-[#94A3B8]' : 'text-[#0F172A] hover:text-[#0022AB] transition-colors')
+                }, task.title),
+            updatedLabel && h('div', { className: 'text-[12px] text-[#94A3B8] tabular-nums' }, 'Updated ' + updatedLabel)
+          ),
+          h('div', { className: 'flex flex-wrap items-center gap-2 shrink-0 pt-0.5' },
+            isPendingPz && pzConnected && h('button', {
+              type: 'button',
+              disabled: pushingSingle,
+              onClick: function () {
+                if (pushingSingle || !onPromoteToPz) return;
+                setPushingSingle(true);
+                Promise.resolve(onPromoteToPz({
+                  localTaskId: task.id,
+                  title: task.title,
+                  description: task.description || '',
+                  deadline: deadline || '',
+                  stakeholders: stakeList,
+                  okr: task.okrName || '',
+                  teamMilestone: task.teamMilestoneId || '',
+                  meeting: Number(task.meetingStage) === 1 ? 'pending' : (Number(task.meetingStage) === 2 ? 'scheduled' : ''),
+                  materials: Number(task.materialsPending) === 1 ? 'pending' : ''
+                })).finally(function () { setPushingSingle(false); });
+              },
+              className: 'inline-flex h-[32px] items-center gap-1 rounded-full bg-[#0022AB] px-3.5 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 transition cursor-pointer'
+            }, pushingSingle ? 'Syncing...' : '↑ Sync to planZeal'),
+            isPendingPz && h('button', {
+              type: 'button',
+              onClick: function () { onEdit({ id: task.id, syncTarget: 'local' }); },
+              className: 'inline-flex h-[32px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-3.5 text-[12px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+            }, 'Switch to Local'),
+            canSwitchToPz && h('button', {
+              type: 'button',
+              onClick: function () { setConvertModal({ mode: 'to_pz', teamMilestone: task.teamMilestoneId || '', meeting: '', materials: '', busy: false, error: '' }); },
+              className: 'inline-flex h-[32px] items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3.5 text-[12px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition cursor-pointer'
+            }, 'Switch to planZeal'),
+            canConvertToLocal && h('button', {
+              type: 'button',
+              onClick: function () { setConvertModal({ mode: 'to_local', removeFromPz: false, busy: false, error: '' }); },
+              className: 'inline-flex h-[32px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-3.5 text-[12px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+            }, '→ Convert to Local'),
+            h('button', {
+              type: 'button',
+              onClick: function () { onToggleDone(task, !isDone); },
+              className: 'inline-flex h-[32px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold transition cursor-pointer ' + (
+                isDone
+                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]'
+                  : 'border-[#DCE4F2] bg-white text-[#334155] hover:border-[#0022AB] hover:text-[#0022AB]'
+              )
+            }, isDone ? '✓ Completed (Reopen)' : '○ Mark Done')
+          )
         )
       ),
 
