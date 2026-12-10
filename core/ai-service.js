@@ -109,7 +109,13 @@ function createAiService(portableDataDir) {
     return { ok: true, message: content || "OK" };
   }
 
-  async function createDraft(text) {
+  async function createDraft(text, configuredSystems) {
+    const sysNames = Array.isArray(configuredSystems)
+      ? configuredSystems.map((s) => (typeof s === "string" ? s : (s && s.id) || "")).filter(Boolean)
+      : [];
+    const sysRule = sysNames.length
+      ? `system 尽量从：${sysNames.join("、")} 中选择；无法判断则为空。`
+      : "system 根据输入内容填写归属系统；无法判断则为空。";
     const content = await requestChatCompletion([
       {
         role: "system",
@@ -119,7 +125,7 @@ function createAiService(portableDataDir) {
           "只输出 JSON，不要 Markdown，不要解释。",
           "JSON 字段：category、record_type、system、priority、title、summary、business_side、owner、expected_launch_date、received_date、status、special、version_no、notes、raw_text、meeting_topic、meeting_time、attendees、meeting_background、meeting_minutes、meeting_conclusion、follow_up_todos。",
           "category 只能是：需求/Bug、日常事务、版本、专项。",
-          "system 尽量从：业务中台、智链平台、技术中台 中选择；无法判断则为空。",
+          sysRule,
           "record_type 可以是：需求、Bug、优化改造、数据/报表、事务、需求版本、分步事务办理、事务沟通、会议纪要。",
           "如果输入内容像会议记录、音频纪要、参会人、后续安排，请优先归类为 category=专项，record_type=会议纪要。",
           "会议纪要必须保留完整信息：raw_text 放用户原文；meeting_minutes 放完整会议内容/纪要，不要只提取背景，不要丢弃任何要点。",

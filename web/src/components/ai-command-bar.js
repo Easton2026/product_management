@@ -6,12 +6,6 @@
   var useEffect = React.useEffect;
   var useRef = React.useRef;
 
-  var SYSTEM_SHORT = {
-    '智链平台': 'IChain',
-    '业务中台': 'Biz',
-    '技术中台': 'Tech'
-  };
-
   var FIELD_LABELS = {
     system: 'System',
     status: 'Status',
@@ -28,13 +22,13 @@
 
   var QUICK_PROMPTS = [
     { label: 'Milestone Breakdown', text: '用表格统计一下当前各归属系统、各里程碑分别有多少条需求，以及有哪些卡点' },
-    { label: 'Reclassify Systems', text: '按需求内容重分归属系统：前台网页端归 IChain，底座/沙箱/网关归 Tech，其余业务能力归 Biz，先汇总给我看' },
-    { label: 'Quick Create Spec', text: '新建一条 Biz 需求：管理端支持按部门导出 Token 消耗明细，优先级 P1，归到 M4 商业化结算闭环' }
+    { label: 'Blocker & Risk Review', text: '帮我梳理当前所有卡点需求、高优先级待办和近期即将到期的任务' },
+    { label: 'Quick Create Spec', text: '帮我新建一条需求，优先级 P1，先整理成方案给我确认' }
   ];
 
   function formatFieldVal(key, val) {
     if (val === undefined || val === null || val === '') return 'Empty';
-    if (key === 'system') return SYSTEM_SHORT[val] || val;
+    if (key === 'system') return window.KorinSystems ? window.KorinSystems.getSystemMeta(val).label : val;
     if (key === 'status' && window.KorinLabels) return window.KorinLabels.status(val);
     if (key === 'modules') {
       var arr = Array.isArray(val) ? val : [val];

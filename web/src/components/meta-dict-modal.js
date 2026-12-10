@@ -68,7 +68,19 @@
     var _newSysLabel = useState('');
     var newSysLabel = _newSysLabel[0], setNewSysLabel = _newSysLabel[1];
 
-    var _activeSys = useState(function () { return getFallbackSystems()[0].id; });
+    var _newSysDesc = useState('');
+    var newSysDesc = _newSysDesc[0], setNewSysDesc = _newSysDesc[1];
+
+    var _editingSysId = useState('');
+    var editingSysId = _editingSysId[0], setEditingSysId = _editingSysId[1];
+    var _editSysName = useState('');
+    var editSysName = _editSysName[0], setEditSysName = _editSysName[1];
+    var _editSysLabel = useState('');
+    var editSysLabel = _editSysLabel[0], setEditSysLabel = _editSysLabel[1];
+    var _editSysDesc = useState('');
+    var editSysDesc = _editSysDesc[0], setEditSysDesc = _editSysDesc[1];
+
+    var _activeSys = useState(function () { var list = getFallbackSystems(); return list[0] ? list[0].id : ''; });
     var activeSys = _activeSys[0], setActiveSys = _activeSys[1];
 
     var _modulesBySys = useState({});
@@ -107,12 +119,13 @@
       var initSys = rawSys.map(function (s) {
         var id = typeof s === 'string' ? s.trim() : String((s && (s.id || s.name)) || '').trim();
         var label = typeof s === 'string' ? id : String((s && (s.label || s.short || s.id)) || id).trim();
-        return { id: id, label: label || id, fullName: id };
+        var description = typeof s === 'string' ? '' : String((s && (s.description || s.desc || s.hint)) || '').trim();
+        return { id: id, label: label || id, fullName: id, description: description };
       }).filter(function (s) { return Boolean(s.id); });
       if (!initSys.length) initSys = getFallbackSystems();
       setSystems(initSys);
       setActiveSys(function (prev) {
-        return initSys.some(function (s) { return s.id === prev; }) ? prev : initSys[0].id;
+        return initSys.some(function (s) { return s.id === prev; }) ? prev : (initSys[0] ? initSys[0].id : '');
       });
 
       var src = dict.modulesBySystem || {};
@@ -132,6 +145,8 @@
 
       setNewSysName('');
       setNewSysLabel('');
+      setNewSysDesc('');
+      setEditingSysId('');
       setNewMod('');
       setNewModDesc('');
       setMsName(''); setMsQuarter(''); setMsDate(''); setMsDesc('');
@@ -158,8 +173,9 @@
       var name = newSysName.trim();
       if (!name) return;
       var label = newSysLabel.trim() || name;
+      var description = newSysDesc.trim();
       if (systems.some(function (s) { return s.id === name; })) return;
-      setSystems(function (prev) { return prev.concat([{ id: name, label: label, fullName: name }]); });
+      setSystems(function (prev) { return prev.concat([{ id: name, label: label, fullName: name, description: description }]); });
       setModulesBySys(function (prev) {
         var next = Object.assign({}, prev);
         if (!Array.isArray(next[name])) next[name] = [];
@@ -170,8 +186,46 @@
         if (!Array.isArray(next[name])) next[name] = [{ name: '常规迭代', targetDate: '', quarter: '', description: '' }];
         return next;
       });
+      if (!activeSys) setActiveSys(name);
       setNewSysName('');
       setNewSysLabel('');
+      setNewSysDesc('');
+    }
+
+    function startEditSystem(sys) {
+      setEditingSysId(sys.id);
+      setEditSysName(sys.id);
+      setEditSysLabel(sys.label === sys.id ? '' : sys.label);
+      setEditSysDesc(sys.description || '');
+    }
+
+    function commitEditSystem(oldId) {
+      var nextId = editSysName.trim();
+      if (!nextId) return;
+      if (nextId !== oldId && systems.some(function (s) { return s.id === nextId; })) return;
+      var nextLabel = editSysLabel.trim() || nextId;
+      var nextDesc = editSysDesc.trim();
+      setSystems(function (prev) {
+        return prev.map(function (s) {
+          return s.id === oldId ? { id: nextId, label: nextLabel, fullName: nextId, description: nextDesc } : s;
+        });
+      });
+      if (nextId !== oldId) {
+        setModulesBySys(function (prev) {
+          var next = Object.assign({}, prev);
+          next[nextId] = Array.isArray(prev[oldId]) ? prev[oldId] : [];
+          delete next[oldId];
+          return next;
+        });
+        setMilestonesBySys(function (prev) {
+          var next = Object.assign({}, prev);
+          next[nextId] = Array.isArray(prev[oldId]) ? prev[oldId] : [];
+          delete next[oldId];
+          return next;
+        });
+        if (activeSys === oldId) setActiveSys(nextId);
+      }
+      setEditingSysId('');
     }
 
     function removeSystem(sysId) {
@@ -246,7 +300,7 @@
     function handleSave() {
       setSaving(true);
       Promise.resolve(onSave({
-        systems: systems.map(function (s) { return { id: s.id, label: s.label }; }),
+        systems: systems.map(function (s) { return { id: s.id, label: s.label, description: s.description || '' }; }),
         systemsConfigured: true,
         modulesBySystem: modulesBySys,
         moduleDescriptions: modDescs,
@@ -342,30 +396,87 @@
                       type: 'submit',
                       className: 'h-[34px] shrink-0 rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white hover:bg-[#00187A] cursor-pointer'
                     }, '+ Add System')
-                  )
+                  ),
+                  h('input', {
+                    type: 'text',
+                    value: newSysDesc,
+                    onChange: function (e) { setNewSysDesc(e.target.value); },
+                    placeholder: 'Scope / AI routing hint (optional, e.g. what specs belong to this system)',
+                    className: 'h-[30px] w-full rounded-[8px] border border-[#E2E8F4] bg-white px-3 text-[11.5px] text-[#475569] outline-none'
+                  })
                 ),
                 h('div', { className: 'space-y-2' },
                   systems.map(function (s) {
                     var modCount = Array.isArray(modulesBySys[s.id]) ? modulesBySys[s.id].length : 0;
                     var msCount = Array.isArray(milestonesBySys[s.id]) ? milestonesBySys[s.id].length : 0;
+                    var isEditingThis = editingSysId === s.id;
+                    if (isEditingThis) {
+                      return h('div', {
+                        key: s.id,
+                        className: 'rounded-[12px] border border-[#0022AB]/40 bg-[#F8FAFF] p-3.5 space-y-2'
+                      },
+                        h('div', { className: 'flex flex-wrap gap-2' },
+                          h('input', {
+                            type: 'text',
+                            autoFocus: true,
+                            value: editSysName,
+                            onChange: function (e) { setEditSysName(e.target.value); },
+                            placeholder: 'System name',
+                            className: 'h-[32px] min-w-[180px] flex-1 rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12.5px] font-medium text-[#0F172A] outline-none focus:border-[#0022AB]'
+                          }),
+                          h('input', {
+                            type: 'text',
+                            value: editSysLabel,
+                            onChange: function (e) { setEditSysLabel(e.target.value); },
+                            placeholder: 'Short tag (optional)',
+                            className: 'h-[32px] w-[140px] rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#334155] outline-none focus:border-[#0022AB]'
+                          })
+                        ),
+                        h('input', {
+                          type: 'text',
+                          value: editSysDesc,
+                          onChange: function (e) { setEditSysDesc(e.target.value); },
+                          placeholder: 'Scope / AI routing hint (optional, helps AI classify incoming specs)',
+                          className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-white px-2.5 text-[11.5px] text-[#475569] outline-none focus:border-[#0022AB]'
+                        }),
+                        h('div', { className: 'flex items-center justify-end gap-2 pt-0.5' },
+                          h('button', {
+                            type: 'button',
+                            onClick: function () { setEditingSysId(''); },
+                            className: 'rounded-full border border-[#D4DFEE] bg-white px-3 py-1 text-[11.5px] font-medium text-[#64748B] hover:text-[#0F172A] cursor-pointer'
+                          }, 'Cancel'),
+                          h('button', {
+                            type: 'button',
+                            onClick: function () { commitEditSystem(s.id); },
+                            className: 'rounded-full bg-[#0022AB] px-3.5 py-1 text-[11.5px] font-semibold text-white hover:bg-[#00187A] cursor-pointer'
+                          }, 'Done')
+                        )
+                      );
+                    }
                     return h('div', {
                       key: s.id,
-                      className: 'flex items-center justify-between gap-3 rounded-[12px] border border-[#E6ECF5] bg-white px-4 py-3'
+                      className: 'flex items-start justify-between gap-3 rounded-[12px] border border-[#E6ECF5] bg-white px-4 py-3'
                     },
                       h('div', { className: 'min-w-0 flex-1' },
                         h('div', { className: 'flex items-center gap-2' },
                           h('span', { className: 'text-[13px] font-bold text-[#0F172A]' }, s.id),
                           s.label !== s.id && h('span', { className: 'rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]' }, s.label)
                         ),
-                        h('div', { className: 'mt-0.5 text-[11px] text-[#64748B]' }, modCount + ' module(s) · ' + msCount + ' milestone(s)')
+                        s.description && h('div', { className: 'mt-1 text-[11.5px] leading-relaxed text-[#475569]' }, s.description),
+                        h('div', { className: 'mt-0.5 text-[11px] text-[#94A3B8]' }, modCount + ' module(s) · ' + msCount + ' milestone(s)')
                       ),
-                      systems.length > 1
-                        ? h('button', {
-                            type: 'button',
-                            onClick: function () { removeSystem(s.id); },
-                            className: 'text-[11.5px] font-medium text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
-                          }, 'Remove')
-                        : h('span', { className: 'text-[11px] text-[#CBD5E1]' }, 'Default')
+                      h('div', { className: 'flex items-center gap-3 shrink-0 pt-0.5' },
+                        h('button', {
+                          type: 'button',
+                          onClick: function () { startEditSystem(s); },
+                          className: 'text-[11.5px] font-medium text-[#0022AB] hover:underline transition cursor-pointer'
+                        }, 'Edit'),
+                        systems.length > 1 && h('button', {
+                          type: 'button',
+                          onClick: function () { removeSystem(s.id); },
+                          className: 'text-[11.5px] font-medium text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
+                        }, 'Remove')
+                      )
                     );
                   })
                 )

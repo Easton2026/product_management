@@ -114,6 +114,9 @@
     pzStepTask: function (payload) { return post('/pz/tasks/step', payload || {}); },
     pzRemoveTask: function (id) { return post('/pz/tasks/rm', { id: id }); },
     pzExecuteAction: function (payload) { return post('/pz/execute-action', payload || {}); },
+    pzMeta: function () { return request('/pz/meta'); },
+    taskPromoteToPz: function (payload) { return post('/tasks/promote-to-pz', payload || {}); },
+    taskConvertToLocal: function (payload) { return post('/tasks/convert-to-local', payload || {}); },
     localTaskList: function () { return request('/local-tasks'); },
     localTaskAdd: function (text) { return post('/local-tasks/add', { text: text }); },
     localTaskAddSub: function (payload) { return post('/local-tasks/add-sub', payload || {}); },
@@ -139,6 +142,8 @@
     },
     loadWecomWebhookConfig: function () { return request('/wecom-webhooks/config'); },
     saveWecomWebhookConfig: function (payload) { return post('/wecom-webhooks/config', payload || {}); },
-    sendWecomWebhook: function (payload) { return post('/wecom-webhooks/send', payload || {}); }
+    sendWecomWebhook: function (payload) { return post('/wecom-webhooks/send', payload || {}); },
+    pluginVersionCheck: function () { return request('/plugin/version-check'); },
+    pluginUpdate: function () { return post('/plugin/update', {}); }
   };
 })();

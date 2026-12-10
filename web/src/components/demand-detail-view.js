@@ -11,7 +11,12 @@
   function getSystemOptionsList() {
     return window.KorinSystems ? window.KorinSystems.getSystemIds() : ['业务中台', '智链平台', '技术中台'];
   }
-  var BUSINESS_SIDE_OPTIONS = ['天眼', '控制塔', 'JusGo', 'Juslink 自营', '4PL', '大数据'];
+  function getBusinessSideOptions() {
+    if (window.KorinSystems && typeof window.KorinSystems.getStakeholders === 'function') {
+      return window.KorinSystems.getStakeholders();
+    }
+    return [];
+  }
 
   function splitBusinessSides(raw) {
     if (!raw) return [];
@@ -20,16 +25,9 @@
     String(raw).split(/[,，、;；/]+/).forEach(function (part) {
       var s = part.trim();
       if (!s) return;
-      var mapped = '';
-      if (s.indexOf('天眼') === 0) mapped = '天眼';
-      else if (s.indexOf('控制塔') === 0) mapped = '控制塔';
-      else if (s.toLowerCase().indexOf('jusgo') === 0) mapped = 'JusGo';
-      else if (s.indexOf('自营') >= 0 || s.toLowerCase().indexOf('juslink') === 0) mapped = 'Juslink 自营';
-      else if (s.toUpperCase().indexOf('4PL') === 0) mapped = '4PL';
-      else if (s.indexOf('大数据') >= 0) mapped = '大数据';
-      if (mapped && !seen[mapped]) {
-        seen[mapped] = true;
-        out.push(mapped);
+      if (!seen[s]) {
+        seen[s] = true;
+        out.push(s);
       }
     });
     return out;
@@ -1249,7 +1247,7 @@
                   h('div', null,
                     h('label', { className: 'mb-1.5 block text-[11px] font-medium text-[#64748B]' }, 'Stakeholders (notify on release)'),
                     h('div', { className: 'flex flex-wrap gap-1.5' },
-                      BUSINESS_SIDE_OPTIONS.map(function (side) {
+                      getBusinessSideOptions().map(function (side) {
                         var active = businessSides.indexOf(side) >= 0;
                         return h('button', {
                           key: side,

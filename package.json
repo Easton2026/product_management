@@ -1,6 +1,6 @@
 {
   "name": "dsh-korin-desk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DeepSeek Harness 插件：Korin Desk 产品需求、版本规划、周会与发版资料全栈工作台。",
   "type": "module",
   "main": "src/host.js",

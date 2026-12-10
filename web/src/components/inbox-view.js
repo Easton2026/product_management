@@ -304,7 +304,7 @@
       onPromoteToSpec(row);
     };
 
-    return h('div', { className: 'mx-auto w-full max-w-[1080px] px-5 pt-6 pb-28 space-y-5 animate-fadeIn' },
+    return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pt-6 pb-28 space-y-5 animate-fadeIn' },
       // 1. Header
       h('header', { className: 'flex flex-wrap items-end justify-between gap-4' },
         h('div', null,
@@ -313,7 +313,7 @@
             h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#0022AB] tabular-nums' }, openRows.length + ' open'),
             toast && h('span', { className: 'rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-semibold text-[#147A56]' }, toast)
           ),
-          h('p', { className: 'mt-1 text-[12.5px] text-[#64748B]' }, '想法反馈 & 按人待聊 · 先接住不丢，按需转成 Task 或 Spec')
+          h('p', { className: 'mt-1 text-[12.5px] text-[#64748B]' }, 'Ideas, feedback & 1:1 talking points · capture quickly, promote to Task or Spec anytime')
         ),
         h('button', {
           type: 'button',

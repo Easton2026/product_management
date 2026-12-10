@@ -485,7 +485,7 @@
     // ====================================================
     if (mode === 'weekly' && window.WeeklyReviewView) {
       return h('div', { className: 'w-full' },
-        h('div', { className: 'mx-auto w-full max-w-[980px] px-5 pt-5' },
+        h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pt-5' },
           h('div', { className: 'flex items-center justify-between gap-2' },
             h('button', {
               type: 'button',
@@ -518,7 +518,7 @@
     var dateHeading = WEEKDAYS_EN[now.getDay()] + ', ' + MONTHS_EN[now.getMonth()] + ' ' + now.getDate();
     var dateSub = MONTHS_FULL_EN[now.getMonth()] + ' ' + now.getDate() + ', ' + now.getFullYear() + ' · ' + weekInfo.weekKey;
 
-    return h('div', { className: 'mx-auto w-full max-w-[1080px] px-5 pt-6 pb-28 space-y-6 animate-fadeIn' },
+    return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pt-6 pb-28 space-y-6 animate-fadeIn' },
       // 1. Editorial Header
       h('header', { className: 'flex flex-wrap items-end justify-between gap-4' },
         h('div', null,

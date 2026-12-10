@@ -330,12 +330,47 @@ function createLocalTaskStore(dataDir) {
     return { ok: true, data: child, tasks: all }
   }
 
+  function convertFromPz(pzTask = {}) {
+    const title = String(pzTask.title || '').trim()
+    if (!title) throw Object.assign(new Error('缺少任务标题'), { status: 400 })
+    const all = readAll()
+    const now = new Date().toISOString()
+    const quadrant = QUADRANT_SHORT_TO_KEY[String(pzTask.quadrant || '').toLowerCase()] || 'important_not_urgent'
+    const item = {
+      id: 'lt_' + Date.now().toString(36) + '_' + crypto.randomBytes(3).toString('hex'),
+      source: 'local',
+      convertedFromPzId: String(pzTask.id || ''),
+      title,
+      description: String(pzTask.description || '').trim(),
+      status: pzTask.status === 'done' ? 'done' : 'todo',
+      meetingStage: Number(pzTask.meetingStage) || 0,
+      materialsPending: Number(pzTask.materialsPending) || 0,
+      priorityScore: Number(pzTask.priorityScore) || 0,
+      urgency: Number(pzTask.urgency) || 3,
+      importance: Number(pzTask.importance) || 3,
+      quadrant,
+      steps: Array.isArray(pzTask.steps) ? pzTask.steps : [],
+      deadline: pzTask.deadline ? String(pzTask.deadline).slice(0, 10) : null,
+      stakeholders: Array.isArray(pzTask.stakeholders) ? pzTask.stakeholders : [],
+      tags: Array.isArray(pzTask.tags) ? pzTask.tags : [],
+      blockedReasons: Array.isArray(pzTask.blockedReasons) ? pzTask.blockedReasons : [],
+      okrName: String(pzTask.okrName || '').trim(),
+      completedAt: pzTask.status === 'done' ? (pzTask.completedAt || now) : null,
+      createdAt: pzTask.createdAt || now,
+      updatedAt: now,
+    }
+    all.unshift(item)
+    writeAll(all)
+    return { ok: true, data: item, tasks: all }
+  }
+
   return {
     filePath,
     list,
     add,
     addSubTask,
     adoptAssigned,
+    convertFromPz,
     toggle,
     move,
     edit,
@@ -400,11 +435,25 @@ function createTaskProgressStore(dataDir) {
     return { ok: true, progressMap: map }
   }
 
+  function migrateTaskId(fromId, toId) {
+    const src = String(fromId || '').trim()
+    const dst = String(toId || '').trim()
+    if (!src || !dst || src === dst) return readMap()
+    const map = readMap()
+    if (!Array.isArray(map[src]) || !map[src].length) return map
+    const existing = Array.isArray(map[dst]) ? map[dst] : []
+    map[dst] = [...map[src], ...existing].slice(0, 50)
+    delete map[src]
+    writeMap(map)
+    return map
+  }
+
   return {
     filePath,
     listAll,
     add,
     remove,
+    migrateTaskId,
   }
 }
 
@@ -533,12 +582,26 @@ function createTaskAttachmentStore(dataDir) {
     throw Object.assign(new Error('未找到对应附件'), { status: 404 })
   }
 
+  function migrateTaskId(fromId, toId) {
+    const src = String(fromId || '').trim()
+    const dst = String(toId || '').trim()
+    if (!src || !dst || src === dst) return readMap()
+    const map = readMap()
+    if (!Array.isArray(map[src]) || !map[src].length) return map
+    const existing = Array.isArray(map[dst]) ? map[dst] : []
+    map[dst] = [...map[src], ...existing]
+    delete map[src]
+    writeMap(map)
+    return map
+  }
+
   return {
     rootDir,
     listAll,
     add,
     remove,
     getFile,
+    migrateTaskId,
   }
 }
 
@@ -618,7 +681,19 @@ function createTaskLinksStore(dataDir) {
     return { ok: true, links: next, linksMap: map }
   }
 
-  return { filePath, listAll, setLinks }
+  function migrateTaskId(fromId, toId) {
+    const src = String(fromId || '').trim()
+    const dst = String(toId || '').trim()
+    if (!src || !dst || src === dst) return readMap()
+    const map = readMap()
+    if (!map[src]) return map
+    map[dst] = map[src]
+    delete map[src]
+    writeMap(map)
+    return map
+  }
+
+  return { filePath, listAll, setLinks, migrateTaskId }
 }
 
 module.exports = {

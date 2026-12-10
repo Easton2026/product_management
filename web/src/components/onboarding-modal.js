@@ -11,7 +11,7 @@
     var onComplete = props.onComplete || function () {};
     var onSkip = props.onSkip || function () {};
 
-    var _rows = useState([{ id: '', label: '' }]);
+    var _rows = useState([{ id: '', label: '', description: '' }]);
     var rows = _rows[0], setRows = _rows[1];
     var _saving = useState(false);
     var saving = _saving[0], setSaving = _saving[1];
@@ -34,7 +34,7 @@
     }
 
     function addRow() {
-      setRows(function (prev) { return prev.concat([{ id: '', label: '' }]); });
+      setRows(function (prev) { return prev.concat([{ id: '', label: '', description: '' }]); });
     }
 
     function removeRow(idx) {
@@ -53,7 +53,8 @@
         if (!name || seen[name]) return;
         seen[name] = true;
         var shortLabel = String(r.label || '').trim() || name;
-        cleaned.push({ id: name, label: shortLabel });
+        var description = String(r.description || '').trim();
+        cleaned.push({ id: name, label: shortLabel, description: description });
       });
       if (!cleaned.length) {
         setError('Please enter at least one system name (e.g. Sky, Control Tower).');
@@ -84,28 +85,37 @@
 
         h('div', { className: 'px-6 py-5 space-y-3' },
           rows.map(function (r, idx) {
-            return h('div', { key: idx, className: 'flex items-center gap-2' },
+            return h('div', { key: idx, className: 'rounded-[12px] border border-[#E6ECF5] bg-[#FAFBFD] p-2.5 space-y-2' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('input', {
+                  ref: idx === 0 ? firstInputRef : null,
+                  type: 'text',
+                  autoFocus: idx === 0,
+                  value: r.id,
+                  onChange: function (e) { updateRow(idx, 'id', e.target.value); },
+                  placeholder: idx === 0 ? 'System name (e.g. Sky)' : 'Another system name...',
+                  className: 'h-9 flex-1 rounded-[9px] border border-[#D4DFEE] bg-white px-3 text-[13px] font-medium text-[#0F172A] placeholder:font-normal placeholder:text-[#94A3B8] focus:border-[#0022AB] outline-none'
+                }),
+                h('input', {
+                  type: 'text',
+                  value: r.label,
+                  onChange: function (e) { updateRow(idx, 'label', e.target.value); },
+                  placeholder: 'Short tag (optional)',
+                  className: 'h-9 w-[136px] rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#334155] placeholder:text-[#94A3B8] focus:border-[#0022AB] outline-none'
+                }),
+                rows.length > 1 && h('button', {
+                  type: 'button',
+                  onClick: function () { removeRow(idx); },
+                  className: 'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[15px] text-[#94A3B8] hover:bg-[#FEF2F2] hover:text-[#DC2626] transition cursor-pointer'
+                }, '×')
+              ),
               h('input', {
-                ref: idx === 0 ? firstInputRef : null,
                 type: 'text',
-                autoFocus: idx === 0,
-                value: r.id,
-                onChange: function (e) { updateRow(idx, 'id', e.target.value); },
-                placeholder: idx === 0 ? 'System name (e.g. Sky)' : 'Another system name...',
-                className: 'h-9 flex-1 rounded-[10px] border border-[#D4DFEE] bg-[#FAFBFD] px-3 text-[13px] font-medium text-[#0F172A] placeholder:font-normal placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:bg-white outline-none'
-              }),
-              h('input', {
-                type: 'text',
-                value: r.label,
-                onChange: function (e) { updateRow(idx, 'label', e.target.value); },
-                placeholder: 'Short tag (optional)',
-                className: 'h-9 w-[136px] rounded-[10px] border border-[#D4DFEE] bg-[#FAFBFD] px-2.5 text-[12px] text-[#334155] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:bg-white outline-none'
-              }),
-              rows.length > 1 && h('button', {
-                type: 'button',
-                onClick: function () { removeRow(idx); },
-                className: 'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[15px] text-[#94A3B8] hover:bg-[#FEF2F2] hover:text-[#DC2626] transition cursor-pointer'
-              }, '×')
+                value: r.description || '',
+                onChange: function (e) { updateRow(idx, 'description', e.target.value); },
+                placeholder: 'Scope / AI routing hint (optional, helps AI classify specs)',
+                className: 'h-8 w-full rounded-[8px] border border-[#E2E8F4] bg-white px-2.5 text-[11.5px] text-[#475569] placeholder:text-[#94A3B8] focus:border-[#0022AB] outline-none'
+              })
             );
           }),
 

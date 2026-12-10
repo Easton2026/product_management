@@ -880,7 +880,7 @@ export function createKorinDeskHandler(options = {}) {
         }
         if (req.method === 'POST' && subPath === '/api/ai/draft') {
           const body = await readJsonBody(req)
-          return sendJson(res, 200, await aiService.createDraft(body.text || ''))
+          return sendJson(res, 200, await aiService.createDraft(body.text || '', metaDictStore.load().systems))
         }
         if (req.method === 'POST' && subPath === '/api/ai/work-summary') {
           return sendJson(res, 200, await aiService.createWorkSummary(await readJsonBody(req)))
@@ -994,6 +994,67 @@ export function createKorinDeskHandler(options = {}) {
         if (req.method === 'POST' && subPath === '/api/pz/execute-action') {
           return sendJson(res, 200, await executePzAiAction(await readJsonBody(req)))
         }
+        if (req.method === 'GET' && subPath === '/api/pz/meta') {
+          const [okrsRes, msRes, teamMsRes] = await Promise.all([
+            pzService.listOkrs().catch(() => ({ data: [] })),
+            pzService.listMilestones().catch(() => ({ data: [] })),
+            pzService.listTeamMilestones().catch(() => ({ data: [] })),
+          ])
+          return sendJson(res, 200, {
+            ok: true,
+            okrs: Array.isArray(okrsRes?.data) ? okrsRes.data : (Array.isArray(okrsRes) ? okrsRes : []),
+            milestones: Array.isArray(msRes?.data) ? msRes.data : (Array.isArray(msRes) ? msRes : []),
+            teamMilestones: Array.isArray(teamMsRes?.data) ? teamMsRes.data : (Array.isArray(teamMsRes) ? teamMsRes : []),
+          })
+        }
+        if (req.method === 'POST' && subPath === '/api/tasks/promote-to-pz') {
+          const body = await readJsonBody(req)
+          const localTaskId = String(body.localTaskId || '').trim()
+          const title = String(body.title || body.text || '').trim()
+          if (!title) return sendJson(res, 400, { error: '请输入任务标题' })
+          const added = await pzService.addTask({
+            text: title,
+            meeting: body.meeting || undefined,
+            materials: body.materials || undefined,
+          })
+          const created = Array.isArray(added?.data) ? added.data[0] : (added?.data || added)
+          const newId = String(created?.id || '').trim()
+          if (!newId) return sendJson(res, 500, { error: '同步到 planZeal 失败：未返回任务 ID' })
+          const editPatch = { id: newId }
+          let needEdit = false
+          if (body.description) { editPatch.description = String(body.description); needEdit = true }
+          if (body.deadline) { editPatch.deadline = String(body.deadline); needEdit = true }
+          if (body.stakeholders && body.stakeholders.length) { editPatch.stakeholders = body.stakeholders; needEdit = true }
+          if (body.okr) { editPatch.okr = String(body.okr); needEdit = true }
+          if (body.milestone) { editPatch.milestone = String(body.milestone); needEdit = true }
+          if (body.teamMilestone) { editPatch.teamMilestone = String(body.teamMilestone); needEdit = true }
+          if (needEdit) {
+            await pzService.editTask(editPatch).catch(() => {})
+          }
+          if (localTaskId) {
+            taskProgressStore.migrateTaskId(localTaskId, newId)
+            taskAttachmentStore.migrateTaskId(localTaskId, newId)
+            taskLinksStore.migrateTaskId(localTaskId, newId)
+            localTaskStore.remove({ id: localTaskId })
+          }
+          return sendJson(res, 200, { ok: true, data: created, newTaskId: newId })
+        }
+        if (req.method === 'POST' && subPath === '/api/tasks/convert-to-local') {
+          const body = await readJsonBody(req)
+          const pzTask = body.pzTask && typeof body.pzTask === 'object' ? body.pzTask : null
+          if (!pzTask || !pzTask.title) return sendJson(res, 400, { error: '缺少原任务数据' })
+          const converted = localTaskStore.convertFromPz(pzTask)
+          const newId = converted.data.id
+          if (pzTask.id) {
+            taskProgressStore.migrateTaskId(pzTask.id, newId)
+            taskAttachmentStore.migrateTaskId(pzTask.id, newId)
+            taskLinksStore.migrateTaskId(pzTask.id, newId)
+            if (body.removeFromPz) {
+              await pzService.removeTask({ id: pzTask.id }).catch(() => {})
+            }
+          }
+          return sendJson(res, 200, { ok: true, data: converted.data, newTaskId: newId })
+        }
         if (req.method === 'GET' && subPath === '/api/local-tasks') {
           return sendJson(res, 200, { ok: true, data: localTaskStore.list() })
         }
@@ -1065,6 +1126,82 @@ export function createKorinDeskHandler(options = {}) {
           res.setHeader('Content-Disposition', `${isDownload ? 'attachment' : 'inline'}; filename*=UTF-8''${safeName}`)
           res.end(buffer)
           return
+        }
+        if (req.method === 'GET' && subPath === '/api/plugin/version-check') {
+          const readPkgVer = () => {
+            try { return String(JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'package.json'), 'utf8')).version || '1.0.0') } catch { return '1.0.0' }
+          }
+          const runGitCmd = (args) => new Promise((resolve) => {
+            execFile('git', args, { cwd: PLUGIN_ROOT, timeout: 12000 }, (err, stdout, stderr) => {
+              resolve({ ok: !err, stdout: String(stdout || '').trim(), stderr: String(stderr || '').trim() })
+            })
+          })
+          const currentVersion = readPkgVer()
+          const isGitRepo = fs.existsSync(path.join(PLUGIN_ROOT, '.git'))
+          let currentCommit = ''
+          let remoteCommit = ''
+          let remoteVersion = ''
+          let checkError = ''
+          if (isGitRepo) {
+            const cur = await runGitCmd(['rev-parse', '--short=7', 'HEAD'])
+            if (cur.ok) currentCommit = cur.stdout
+            const rem = await runGitCmd(['ls-remote', 'origin', 'HEAD'])
+            if (rem.ok && rem.stdout) {
+              remoteCommit = rem.stdout.split(/\s+/)[0].slice(0, 7)
+            } else if (!rem.ok) {
+              checkError = rem.stderr || 'Cannot reach GitHub remote'
+            }
+          }
+          try {
+            const ctrl = new AbortController()
+            const timer = setTimeout(() => ctrl.abort(), 6000)
+            const resp = await fetch('https://raw.githubusercontent.com/Easton2026/product_management/main/package.json', { signal: ctrl.signal })
+            clearTimeout(timer)
+            if (resp.ok) {
+              const rPkg = await resp.json()
+              if (rPkg && rPkg.version) remoteVersion = String(rPkg.version)
+            }
+          } catch {}
+          const hasUpdate = Boolean(
+            (remoteCommit && currentCommit && remoteCommit !== currentCommit) ||
+            (remoteVersion && remoteVersion !== currentVersion)
+          )
+          return sendJson(res, 200, {
+            ok: true,
+            currentVersion,
+            remoteVersion,
+            currentCommit,
+            remoteCommit,
+            isGitRepo,
+            hasUpdate,
+            checkError: (!remoteCommit && !remoteVersion) ? (checkError || 'Repository may be private or offline') : '',
+          })
+        }
+        if (req.method === 'POST' && subPath === '/api/plugin/update') {
+          const isGitRepo = fs.existsSync(path.join(PLUGIN_ROOT, '.git'))
+          if (!isGitRepo) {
+            return sendJson(res, 400, { error: 'This installation is not a Git repository. Please reinstall the latest version from GitHub.' })
+          }
+          const readPkgVer = () => {
+            try { return String(JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'package.json'), 'utf8')).version || '1.0.0') } catch { return '1.0.0' }
+          }
+          const previousVersion = readPkgVer()
+          const pullRes = await new Promise((resolve) => {
+            execFile('git', ['pull', '--ff-only', 'origin', 'main'], { cwd: PLUGIN_ROOT, timeout: 25000 }, (err, stdout, stderr) => {
+              resolve({ ok: !err, stdout: String(stdout || '').trim(), stderr: String(stderr || '').trim() })
+            })
+          })
+          if (!pullRes.ok) {
+            return sendJson(res, 500, { error: pullRes.stderr || 'git pull failed' })
+          }
+          const newVersion = readPkgVer()
+          return sendJson(res, 200, {
+            ok: true,
+            previousVersion,
+            newVersion,
+            output: pullRes.stdout || 'Already up to date.',
+            needsRestart: true,
+          })
         }
         if (req.method === 'GET' && subPath === '/api/wecom-webhooks/config') {
           return sendJson(res, 200, loadWecomWebhookConfig())

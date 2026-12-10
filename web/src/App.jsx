@@ -321,8 +321,11 @@ function AppleWorkstation() {
     var api = window.CoreStudioDesktopApi;
     if (api && api.loadMetaDict) {
       api.loadMetaDict().then(function (data) {
-        if (data && Array.isArray(data.systems) && data.systems.length && window.KorinSystems) {
+        if (data && Array.isArray(data.systems) && window.KorinSystems) {
           window.KorinSystems.setSystems(data.systems);
+        }
+        if (data && Array.isArray(data.stakeholders) && window.KorinSystems && window.KorinSystems.setStakeholders) {
+          window.KorinSystems.setStakeholders(data.stakeholders);
         }
         if (data && Array.isArray(data.modules)) {
           setMetaDict(function (prev) {
@@ -373,17 +376,23 @@ function AppleWorkstation() {
         setOnboardingOpen(true);
       }
     }
-  }, [metaDictLoaded, metaDict && metaDict.systemsConfigured, items.length, versionRecords.length]);
+  }, [metaDictLoaded, metaDict && metaDict.systemsConfigured, (items || []).length, (versionRecords || []).length]);
   var handleSaveMetaDict = function handleSaveMetaDict(nextDict) {
-    if (nextDict && Array.isArray(nextDict.systems) && nextDict.systems.length && window.KorinSystems) {
+    if (nextDict && Array.isArray(nextDict.systems) && window.KorinSystems) {
       window.KorinSystems.setSystems(nextDict.systems);
+    }
+    if (nextDict && Array.isArray(nextDict.stakeholders) && window.KorinSystems && window.KorinSystems.setStakeholders) {
+      window.KorinSystems.setStakeholders(nextDict.stakeholders);
     }
     setMetaDict(nextDict);
     var api = window.CoreStudioDesktopApi;
     if (api && api.saveMetaDict) {
       return api.saveMetaDict(nextDict).then(function (saved) {
-        if (saved && Array.isArray(saved.systems) && saved.systems.length && window.KorinSystems) {
+        if (saved && Array.isArray(saved.systems) && window.KorinSystems) {
           window.KorinSystems.setSystems(saved.systems);
+        }
+        if (saved && Array.isArray(saved.stakeholders) && window.KorinSystems && window.KorinSystems.setStakeholders) {
+          window.KorinSystems.setStakeholders(saved.stakeholders);
         }
         if (saved && Array.isArray(saved.modules)) {
           setMetaDict(function (prev) {
@@ -9426,7 +9435,7 @@ function AppleWorkstation() {
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "min-h-screen w-full flex flex-col items-center " + (currentTab === 'demand' && demandOverviewMode === 'plan' ? "pb-0" : "pb-16") + " bg-[#F3F6FB]"
   }, /*#__PURE__*/React.createElement("main", {
-    className: "w-full ".concat(currentTab === 'archive' ? 'max-w-[1500px]' : ['weekly', 'inbox', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'meeting', 'library'].includes(currentTab) || currentTab === 'input' && (!selectedInputCategory || selectedInputCategory === '__demandBugWizard' || selectedInputCategory === '__affairMeetingWizard' || selectedInputCategory === '__dailyAffairWizard' || selectedInputCategory === '__quickNote' || selectedInputCategory === '__materialRecordWizard' || selectedInputCategory === '__versionSpecialWizard' || selectedInputCategory === '__aiAssistant' || isDemandCategory(selectedInputCategory) || selectedInputCategory === '\u884C\u653F' && adminCreateMode !== 'affair') ? 'max-w-[1440px]' : 'max-w-3xl', " px-4 mt-2 flex-1 ").concat(isSearchOpen ? 'pointer-events-none' : '')
+    className: "w-full ".concat(currentTab === 'archive' ? 'max-w-[1500px]' : ['weekly', 'inbox', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'settings', 'meeting', 'library'].includes(currentTab) || currentTab === 'input' && (!selectedInputCategory || selectedInputCategory === '__demandBugWizard' || selectedInputCategory === '__affairMeetingWizard' || selectedInputCategory === '__dailyAffairWizard' || selectedInputCategory === '__quickNote' || selectedInputCategory === '__materialRecordWizard' || selectedInputCategory === '__versionSpecialWizard' || selectedInputCategory === '__aiAssistant' || isDemandCategory(selectedInputCategory) || selectedInputCategory === '\u884C\u653F' && adminCreateMode !== 'affair') ? 'max-w-[1440px]' : 'max-w-3xl', " px-4 mt-2 flex-1 ").concat(isSearchOpen ? 'pointer-events-none' : '')
   }, currentTab === 'input' && !selectedInputCategory && /*#__PURE__*/React.createElement("div", {
     className: "w-full min-h-[520px] flex flex-col items-center pt-14 pb-16 animate-scaleUp"
   }, /*#__PURE__*/React.createElement("h1", {
@@ -9931,7 +9940,7 @@ function AppleWorkstation() {
     type: "button",
     onClick: function onClick() { return saveAdminAffairDraft(true); },
     className: "text-[13px] font-normal text-[#86868B] hover:text-[#0071E3] transition-colors"
-  }, activeAdminAffairDraftId ? "更新草稿" : "暂存草稿")))), currentTab === 'archive' && renderDashboardHome(), ['weekly', 'inbox', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'meeting', 'library'].includes(currentTab) && /*#__PURE__*/React.createElement("div", {
+  }, activeAdminAffairDraftId ? "更新草稿" : "暂存草稿")))), currentTab === 'archive' && renderDashboardHome(), ['weekly', 'inbox', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'settings', 'meeting', 'library'].includes(currentTab) && /*#__PURE__*/React.createElement("div", {
     className: "space-y-6"
   }, activeVersionPage ? renderVersionRecordDetail() : activeSpecialPage ? isAffairCatalogTab ? renderAdminSpecialDetail() :
     /*#__PURE__*/
@@ -10052,6 +10061,31 @@ function AppleWorkstation() {
         setDemandCreateOpen(true);
       },
       onOpenTasks: function () { openTopMenuHome('wenyuan'); }
+    }) : currentTab === 'settings' && window.SettingsView ? /*#__PURE__*/React.createElement(window.SettingsView, {
+      metaDict: metaDict,
+      onSaveMetaDict: handleSaveMetaDict,
+      onOpenWecomImport: function () { setWecomImportOpen(true); },
+      onExportWecom: function () {
+        var api = window.CoreStudioDesktopApi;
+        if (!api || !api.exportWecomSheet) return Promise.resolve();
+        var demandList = (items || []).filter(function (it) { return it && !isQuickNoteItem(it) && isDemandCategory(it.tags); });
+        if (!demandList.length) return Promise.resolve();
+        return api.exportWecomSheet({ demands: demandList, systemLabel: '全部' }).then(function (res) {
+          if (!res || !res.base64) return;
+          var binStr = atob(res.base64);
+          var bytes = new Uint8Array(binStr.length);
+          for (var i = 0; i < binStr.length; i += 1) bytes[i] = binStr.charCodeAt(i);
+          var blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = res.fileName || '企微迭代计划.xlsx';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        });
+      }
     }) : currentTab === 'meeting' ? renderMeetingCollabPage() : currentTab === 'wenyuan' ? (window.TaskView ? /*#__PURE__*/React.createElement(window.TaskView, {
       items: items,
       versionRecords: versionRecords,
@@ -10592,7 +10626,13 @@ function AppleWorkstation() {
       openTopMenuHome('wenyuan');
     },
     className: "rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'wenyuan' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, "Task")), /*#__PURE__*/React.createElement("span", {
+  }, "Task"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: function onClick() {
+      openTopMenuHome('settings');
+    },
+    className: "rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'settings' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
+  }, "Settings")), /*#__PURE__*/React.createElement("span", {
     className: "h-4 w-px bg-[#E2E8F4]"
   }), /*#__PURE__*/React.createElement("button", {
     type: "button",
@@ -10615,7 +10655,7 @@ function AppleWorkstation() {
     }
   }), window.DemandCreateModal && /*#__PURE__*/React.createElement(window.DemandCreateModal, {
     open: demandCreateOpen,
-    defaultSystem: versionPlatformFilter || '智链平台',
+    defaultSystem: versionPlatformFilter || (window.KorinSystems ? window.KorinSystems.getDefaultSystem() : ''),
     initialDraft: demandCreateDraft,
     metaDict: metaDict,
     versionRecords: versionRecords,

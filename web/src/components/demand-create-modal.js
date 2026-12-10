@@ -24,7 +24,12 @@
   ];
 
   var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
-  var BUSINESS_SIDE_OPTIONS = ['天眼', '控制塔', 'JusGo', 'Juslink 自营', '4PL', '大数据'];
+  function getBusinessSideOptions() {
+    if (window.KorinSystems && typeof window.KorinSystems.getStakeholders === 'function') {
+      return window.KorinSystems.getStakeholders();
+    }
+    return [];
+  }
 
   var SPEC_TEMPLATE = [
     '【核心目标】',
@@ -526,7 +531,7 @@
             h('div', null,
               h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, 'Stakeholders (Optional)'),
               h('div', { className: 'flex flex-wrap gap-1.5' },
-                BUSINESS_SIDE_OPTIONS.map(function (side) {
+                getBusinessSideOptions().map(function (side) {
                   var active = businessSides.indexOf(side) >= 0;
                   return h('button', {
                     key: side,

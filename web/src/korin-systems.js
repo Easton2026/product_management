@@ -11,6 +11,7 @@
   var LEGACY_IDS = ['智链平台', '业务中台', '技术中台'];
 
   var activeSystems = [];
+  var activeStakeholders = [];
 
   function decorateList(rawList) {
     var list = Array.isArray(rawList) ? rawList : [];
@@ -25,11 +26,15 @@
       var label = typeof item === 'string'
         ? id
         : String((item && (item.label || item.short || item.name || item.id)) || id).trim();
+      var description = typeof item === 'string'
+        ? ''
+        : String((item && (item.description || item.desc || item.hint)) || '').trim();
       var pal = PALETTE[out.length % PALETTE.length];
       out.push({
         id: id,
         label: label || id,
         fullName: id,
+        description: description,
         bg: pal.bg,
         color: pal.color,
         border: pal.border
@@ -94,12 +99,30 @@
     return activeSystems;
   }
 
+  function getStakeholders() {
+    return activeStakeholders.slice();
+  }
+
+  function setStakeholders(rawList) {
+    if (!Array.isArray(rawList)) return activeStakeholders;
+    var seen = {};
+    var out = [];
+    rawList.forEach(function (item) {
+      var s = String(item || '').trim();
+      if (s && !seen[s]) { seen[s] = true; out.push(s); }
+    });
+    activeStakeholders = out;
+    return activeStakeholders;
+  }
+
   window.KorinSystems = {
     getSystems: getSystems,
     getSystemIds: getSystemIds,
     getDefaultSystem: getDefaultSystem,
     getSystemMeta: getSystemMeta,
     isDemandSystem: isDemandSystem,
-    setSystems: setSystems
+    setSystems: setSystems,
+    getStakeholders: getStakeholders,
+    setStakeholders: setStakeholders
   };
 })();

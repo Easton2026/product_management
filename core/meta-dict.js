@@ -117,6 +117,21 @@ const DEFAULT_SYSTEMS = [
   { id: "技术中台", label: "Tech" },
 ];
 
+const DEFAULT_STAKEHOLDERS = ["天眼", "控制塔", "JusGo", "Juslink 自营", "4PL", "大数据"];
+
+function normalizeStakeholders(raw) {
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(raw) ? raw : []).forEach((item) => {
+    const text = String(item || "").trim();
+    if (text && !seen.has(text)) {
+      seen.add(text);
+      out.push(text);
+    }
+  });
+  return out;
+}
+
 function normalizeSystems(raw) {
   const list = Array.isArray(raw) ? raw : [];
   const seen = new Set();
@@ -130,7 +145,10 @@ function normalizeSystems(raw) {
     const label = typeof item === "string"
       ? id
       : String((item && (item.label || item.short || item.name || item.id)) || id).trim();
-    out.push({ id, label: label || id });
+    const description = typeof item === "string"
+      ? ""
+      : String((item && (item.description || item.desc || item.hint)) || "").trim();
+    out.push({ id, label: label || id, description });
   });
   return out;
 }
@@ -240,6 +258,7 @@ function createMetaDictStore(dataDir) {
       return {
         systems: [],
         systemsConfigured: false,
+        stakeholders: [],
         modulesBySystem: {},
         moduleDescriptions: {},
         modules: [],
@@ -261,12 +280,16 @@ function createMetaDictStore(dataDir) {
         : (parsed.systems === undefined && hasLegacyContent ? DEFAULT_SYSTEMS.map((s) => ({ ...s })) : []);
       const sysIds = systems.map((s) => s.id);
       const systemsConfigured = parsed.systemsConfigured !== undefined ? Boolean(parsed.systemsConfigured) : systems.length > 0;
+      const stakeholders = Array.isArray(parsed.stakeholders)
+        ? normalizeStakeholders(parsed.stakeholders)
+        : (hasLegacyContent ? [...DEFAULT_STAKEHOLDERS] : []);
       const modulesBySystem = normalizeModulesBySystem(parsed.modulesBySystem, parsed.modules, sysIds);
       const moduleDescriptions = normalizeModuleDescriptions(parsed.moduleDescriptions);
       const milestonesBySystem = normalizeMilestonesBySystem(parsed.milestonesBySystem, parsed.milestones, sysIds);
       return {
         systems,
         systemsConfigured,
+        stakeholders,
         modulesBySystem,
         moduleDescriptions,
         modules: flattenModulesBySystem(modulesBySystem),
@@ -278,6 +301,7 @@ function createMetaDictStore(dataDir) {
       return {
         systems: [],
         systemsConfigured: false,
+        stakeholders: [],
         modulesBySystem: {},
         moduleDescriptions: {},
         modules: [],
@@ -299,6 +323,9 @@ function createMetaDictStore(dataDir) {
     if (input.systemsConfigured !== undefined) {
       systemsConfigured = Boolean(input.systemsConfigured);
     }
+    const stakeholders = Array.isArray(input.stakeholders)
+      ? normalizeStakeholders(input.stakeholders)
+      : current.stakeholders;
     const sysIds = systems.map((s) => s.id);
     let modulesBySystem = current.modulesBySystem;
     if (input.modulesBySystem && typeof input.modulesBySystem === "object") {
@@ -330,6 +357,7 @@ function createMetaDictStore(dataDir) {
     const next = {
       systems,
       systemsConfigured,
+      stakeholders,
       modulesBySystem,
       moduleDescriptions,
       modules: flattenModulesBySystem(modulesBySystem),

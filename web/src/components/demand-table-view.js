@@ -574,7 +574,7 @@
       if (!rows.length) {
         return h('div', { className: 'rounded-[14px] border border-dashed border-[#C7D3E8] bg-white/80 py-14 text-center' },
           h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, emptyHint || 'No matching specs'),
-          h('p', { className: 'mt-1 text-[11.5px] text-[#64748B]' }, 'Click "+ New Spec" to add one, or import from WeCom Sheet via "···"')
+          h('p', { className: 'mt-1 text-[11.5px] text-[#64748B]' }, 'Click "+ New Spec" to add one, or import from WeCom Sheet in Settings')
         );
       }
 
@@ -1130,55 +1130,10 @@
           )
         ),
         h('div', { className: 'flex items-center gap-2 shrink-0' },
-          h('div', {
-            ref: moreMenuRef,
-            className: 'relative',
-            onMouseEnter: openMoreMenuHover,
-            onMouseLeave: closeMoreMenuHover
-          },
-            h('button', {
-              type: 'button',
-              title: 'More actions',
-              onClick: function () { setMoreMenuOpen(function (v) { return !v; }); },
-              className: 'flex h-[34px] w-[34px] items-center justify-center rounded-full border bg-white text-[15px] font-bold tracking-widest shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition-all ' + (
-                moreMenuOpen
-                  ? 'border-[#0022AB]/50 bg-[#EEF3FE] text-[#0022AB]'
-                  : 'border-[#D4DFEE] text-[#475569] hover:border-[#0022AB]/40 hover:text-[#0022AB]'
-              )
-            }, '···'),
-            moreMenuOpen && h('div', {
-              className: 'absolute right-0 top-[34px] z-40 pt-1.5'
-            },
-              h('div', {
-                className: 'w-[230px] overflow-hidden rounded-[14px] border border-[#DCE4F2] bg-white p-1.5 shadow-[0_14px_34px_rgba(15,23,42,0.12)]'
-              },
-                h('button', {
-                  type: 'button',
-                  disabled: exportingWecom,
-                  onClick: function () { setMoreMenuOpen(false); handleExportWecomSheet(); },
-                  className: 'flex w-full items-center justify-between rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium text-[#0F172A] hover:bg-[#EEF3FE] hover:text-[#0022AB] disabled:opacity-45 transition'
-                },
-                  h('span', null, exportingWecom ? 'Exporting...' : 'Export WeCom Sheet'),
-                  h('span', { className: 'text-[10.5px] text-[#94A3B8]' }, '.xlsx')
-                ),
-                h('button', {
-                  type: 'button',
-                  onClick: function () { setMoreMenuOpen(false); onOpenWecomImport(); },
-                  className: 'flex w-full items-center justify-between rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium text-[#0F172A] hover:bg-[#F8FAFC] hover:text-[#0022AB] transition'
-                }, 'Import WeCom Sheet'),
-                h('div', { className: 'my-1 h-px bg-[#F1F5F9]' }),
-                h('button', {
-                  type: 'button',
-                  onClick: function () { setMoreMenuOpen(false); onOpenMetaDict(); },
-                  className: 'flex w-full items-center justify-between whitespace-nowrap rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium text-[#334155] hover:bg-[#F8FAFC] hover:text-[#0022AB] transition'
-                }, 'Systems, Modules & Milestones')
-              )
-            )
-          ),
           h('button', {
             type: 'button',
             onClick: onCreateDemand,
-            className: 'h-[34px] px-4 rounded-full bg-[#0022AB] hover:bg-[#00187A] text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(0,34,171,0.22)] transition-all'
+            className: 'h-[34px] px-4 rounded-full bg-[#0022AB] hover:bg-[#00187A] text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(0,34,171,0.22)] transition-all cursor-pointer'
           }, '+ New Spec')
         )
       ),

@@ -161,6 +161,13 @@
     var progressMap = props.progressMap || {};
     var onSelectTask = props.onSelectTask || function () {};
     var onAddSubTask = props.onAddSubTask || function () {};
+    var pzConnected = Boolean(props.pzConnected);
+    var pzMeta = props.pzMeta || { okrs: [], milestones: [], teamMilestones: [] };
+    var onPromoteToPz = props.onPromoteToPz;
+    var onConvertToLocal = props.onConvertToLocal;
+
+    var _convertModal = useState(null); // { mode: 'to_pz' | 'to_local', teamMilestone, meeting, materials, removeFromPz, busy, error }
+    var convertModal = _convertModal[0], setConvertModal = _convertModal[1];
 
     var _editingTitle = useState(false);
     var editingTitle = _editingTitle[0], setEditingTitle = _editingTitle[1];
@@ -312,9 +319,151 @@
     var leaderName = task.leaderName || (task.originalAssigned && task.originalAssigned.leaderName) || '';
     var updatedLabel = task.updatedAt ? String(task.updatedAt).slice(0, 10) : '';
 
+    var isPzTask = task.__source === 'pz';
+    var canPromoteToPz = pzConnected && task.__source === 'local' && !task.sourceAssignedId && !task.parentId;
+    var canConvertToLocal = isPzTask;
+    var okrOpts = [{ value: '', label: 'None' }].concat(
+      (pzMeta.okrs || []).map(function (o) {
+        var name = String((o && (o.name || o.title)) || '').trim();
+        return name ? { value: name, label: name } : null;
+      }).filter(Boolean)
+    );
+    var teamMsOpts = [{ value: '', label: 'None' }].concat(
+      (pzMeta.teamMilestones || []).map(function (m) {
+        var title = String((m && (m.title || m.name)) || '').trim();
+        var idVal = String((m && m.id) || title).trim();
+        return title ? { value: idVal, label: title } : null;
+      }).filter(Boolean)
+    );
+
+    var convertModalEl = convertModal && (function () {
+      var isToPz = convertModal.mode === 'to_pz';
+      var overlay = h('div', {
+        style: { position: 'fixed', inset: 0, zIndex: 210 },
+        className: 'flex items-center justify-center bg-slate-900/25 backdrop-blur-[2px] p-6',
+        onClick: function (e) { if (e.target === e.currentTarget && !convertModal.busy) setConvertModal(null); }
+      },
+        h('form', {
+          onSubmit: function (e) {
+            e.preventDefault();
+            if (convertModal.busy) return;
+            setConvertModal(function (p) { return Object.assign({}, p, { busy: true, error: '' }); });
+            var req = isToPz
+              ? onPromoteToPz({
+                  localTaskId: task.id,
+                  title: task.title,
+                  description: task.description || '',
+                  deadline: deadline || '',
+                  stakeholders: stakeList,
+                  teamMilestone: convertModal.teamMilestone || '',
+                  meeting: convertModal.meeting || '',
+                  materials: convertModal.materials || ''
+                })
+              : onConvertToLocal({
+                  pzTask: task,
+                  removeFromPz: Boolean(convertModal.removeFromPz)
+                });
+            Promise.resolve(req).then(function () {
+              setConvertModal(null);
+            }).catch(function (err) {
+              setConvertModal(function (p) { return Object.assign({}, p, { busy: false, error: (err && err.message) || 'Conversion failed' }); });
+            });
+          },
+          className: 'w-full max-w-[460px] overflow-hidden rounded-[20px] border border-[#DCE4F2] bg-white shadow-[0_24px_70px_rgba(15,23,42,0.2)] animate-fadeIn'
+        },
+          h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-5 py-4' },
+            h('div', null,
+              h('h3', { className: 'text-[15px] font-bold text-[#0F172A]' }, isToPz ? 'Sync to planZeal' : 'Convert to Local Task'),
+              h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' },
+                isToPz
+                  ? 'All progress logs, deliverables & linked specs/releases will be preserved.'
+                  : 'Preserves all existing fields, progress logs, deliverables & links as a local task.'
+              )
+            ),
+            h('button', {
+              type: 'button',
+              onClick: function () { if (!convertModal.busy) setConvertModal(null); },
+              className: 'flex h-7 w-7 items-center justify-center rounded-full text-[16px] text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer'
+            }, '×')
+          ),
+          h('div', { className: 'p-5 space-y-3.5 text-[12.5px]' },
+            h('div', { className: 'rounded-[10px] bg-[#FAFBFD] border border-[#EEF2F8] px-3 py-2 font-medium text-[#0F172A]' }, task.title),
+            isToPz
+              ? h(React.Fragment, null,
+                  teamMsOpts.length > 1 && h('div', { className: 'space-y-1' },
+                    h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Team Milestone (optional)'),
+                    SelectComp && h(SelectComp, {
+                      value: convertModal.teamMilestone || '',
+                      options: teamMsOpts,
+                      placeholder: 'Link to a team milestone...',
+                      onChange: function (v) { setConvertModal(function (p) { return Object.assign({}, p, { teamMilestone: v }); }); },
+                      className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
+                    })
+                  ),
+                  h('div', { className: 'grid grid-cols-2 gap-3' },
+                    h('div', { className: 'space-y-1' },
+                      h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Meeting Flag'),
+                      SelectComp && h(SelectComp, {
+                        value: convertModal.meeting || '',
+                        options: [
+                          { value: '', label: 'None' },
+                          { value: 'pending', label: 'Need Meeting' },
+                          { value: 'scheduled', label: 'Meeting Set' }
+                        ],
+                        onChange: function (v) { setConvertModal(function (p) { return Object.assign({}, p, { meeting: v }); }); },
+                        className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
+                      })
+                    ),
+                    h('div', { className: 'space-y-1' },
+                      h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Materials Flag'),
+                      SelectComp && h(SelectComp, {
+                        value: convertModal.materials || '',
+                        options: [
+                          { value: '', label: 'None' },
+                          { value: 'pending', label: 'Need Docs' }
+                        ],
+                        onChange: function (v) { setConvertModal(function (p) { return Object.assign({}, p, { materials: v }); }); },
+                        className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
+                      })
+                    )
+                  )
+                )
+              : h('label', { className: 'flex items-center gap-2.5 cursor-pointer text-[12.5px] text-[#334155]' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: Boolean(convertModal.removeFromPz),
+                    onChange: function (e) {
+                      var checked = e.target.checked;
+                      setConvertModal(function (p) { return Object.assign({}, p, { removeFromPz: checked }); });
+                    },
+                    className: 'h-4 w-4 rounded accent-[#0022AB] cursor-pointer'
+                  }),
+                  h('span', null, 'Also remove the original task from planZeal')
+                ),
+            convertModal.error && h('div', { className: 'rounded-[9px] border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-[12px] text-[#BE123C]' }, convertModal.error)
+          ),
+          h('div', { className: 'flex items-center justify-end gap-2 border-t border-[#EEF2F8] bg-[#FAFBFD] px-5 py-3' },
+            h('button', {
+              type: 'button',
+              disabled: convertModal.busy,
+              onClick: function () { setConvertModal(null); },
+              className: 'rounded-full border border-[#D4DFEE] bg-white px-4 py-1.5 text-[12px] font-medium text-[#475569] cursor-pointer'
+            }, 'Cancel'),
+            h('button', {
+              type: 'submit',
+              disabled: convertModal.busy,
+              className: 'rounded-full bg-[#0022AB] px-5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 cursor-pointer'
+            }, convertModal.busy ? 'Processing...' : (isToPz ? 'Sync to planZeal' : 'Convert to Local'))
+          )
+        )
+      );
+      return (ReactDOM && ReactDOM.createPortal && document.body) ? ReactDOM.createPortal(overlay, document.body) : overlay;
+    })();
+
     return h('div', {
       className: 'mx-auto mt-5 w-full max-w-[1440px] px-5 pb-16 animate-fadeIn space-y-5'
     },
+      convertModalEl,
       // 1. Top Header (aligned with Spec Detail)
       h('header', { className: 'space-y-3.5' },
         h('div', { className: 'flex flex-wrap items-center justify-between gap-2' },
@@ -339,6 +488,16 @@
             }, showOriginal ? 'Hide Original Assigned ▴' : 'View Original Assigned ▾')
           ),
           h('div', { className: 'flex items-center gap-2.5' },
+            canPromoteToPz && h('button', {
+              type: 'button',
+              onClick: function () { setConvertModal({ mode: 'to_pz', teamMilestone: '', meeting: '', materials: '', busy: false, error: '' }); },
+              className: 'inline-flex h-[28px] items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition cursor-pointer'
+            }, '↑ Sync to planZeal'),
+            canConvertToLocal && h('button', {
+              type: 'button',
+              onClick: function () { setConvertModal({ mode: 'to_local', removeFromPz: false, busy: false, error: '' }); },
+              className: 'inline-flex h-[28px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-3 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+            }, '→ Convert to Local'),
             h('button', {
               type: 'button',
               onClick: function () { onToggleDone(task, !isDone); },
@@ -744,8 +903,57 @@
                 h('span', { className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]' }, leaderName)
               ),
 
-              // OKR (when present)
-              task.okrName && h('div', { className: 'flex items-center justify-between gap-2' },
+              // planZeal native fields (shown on planZeal tasks)
+              isPzTask && h(React.Fragment, null,
+                h('div', { className: 'flex items-center justify-between gap-2' },
+                  h('span', { className: 'text-[#94A3B8] shrink-0' }, 'OKR'),
+                  SelectComp && okrOpts.length > 1
+                    ? h(SelectComp, {
+                        value: task.okrName || '',
+                        options: okrOpts,
+                        placeholder: 'Not set',
+                        onChange: function (v) { onEdit({ id: task.id, okr: v || 'none' }); },
+                        className: 'h-7 max-w-[190px] rounded-full border border-[#EEF2F8] bg-[#FAFBFD] px-2.5 text-[11.5px] font-medium text-[#0022AB] cursor-pointer'
+                      })
+                    : h('span', { className: 'truncate text-[12px] ' + (task.okrName ? 'font-medium text-[#0022AB]' : 'text-[#94A3B8]') }, task.okrName || 'Not set')
+                ),
+                teamMsOpts.length > 1 && h('div', { className: 'flex items-center justify-between gap-2' },
+                  h('span', { className: 'text-[#94A3B8] shrink-0' }, 'Team Milestone'),
+                  SelectComp && h(SelectComp, {
+                    value: task.teamMilestoneId || '',
+                    options: teamMsOpts,
+                    placeholder: 'Not set',
+                    onChange: function (v) { onEdit({ id: task.id, teamMilestone: v || 'none' }); },
+                    className: 'h-7 max-w-[190px] rounded-full border border-[#EEF2F8] bg-[#FAFBFD] px-2.5 text-[11.5px] font-medium text-[#334155] cursor-pointer'
+                  })
+                ),
+                !isDone && h('div', { className: 'flex items-center justify-between gap-2' },
+                  h('span', { className: 'text-[#94A3B8] shrink-0' }, 'Meeting'),
+                  h('button', {
+                    type: 'button',
+                    onClick: function () {
+                      var nextStage = Number(task.meetingStage) === 1 ? 'scheduled' : (Number(task.meetingStage) === 2 ? 'none' : 'pending');
+                      onSetMeeting(task.id, nextStage);
+                    },
+                    className: 'rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition cursor-pointer hover:bg-[#F1F5F9] ' + (
+                      Number(task.meetingStage) === 1 ? 'text-[#0022AB] font-semibold' : (Number(task.meetingStage) === 2 ? 'text-[#059669] font-semibold' : 'text-[#94A3B8]')
+                    )
+                  }, Number(task.meetingStage) === 1 ? 'Need Meeting' : (Number(task.meetingStage) === 2 ? 'Meeting Set' : 'Not set'))
+                ),
+                !isDone && h('div', { className: 'flex items-center justify-between gap-2' },
+                  h('span', { className: 'text-[#94A3B8] shrink-0' }, 'Materials'),
+                  h('button', {
+                    type: 'button',
+                    onClick: function () {
+                      onSetMaterials(task.id, Number(task.materialsPending) === 1 ? 'received' : 'pending');
+                    },
+                    className: 'rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition cursor-pointer hover:bg-[#F1F5F9] ' + (
+                      Number(task.materialsPending) === 1 ? 'text-[#C2410C] font-semibold' : 'text-[#94A3B8]'
+                    )
+                  }, Number(task.materialsPending) === 1 ? 'Need Docs' : 'Not set')
+                )
+              ),
+              !isPzTask && task.okrName && h('div', { className: 'flex items-center justify-between gap-2' },
                 h('span', { className: 'text-[#94A3B8] shrink-0' }, 'OKR'),
                 h('span', { className: 'truncate rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-medium text-[#0022AB]' }, task.okrName)
               ),
@@ -1205,6 +1413,15 @@
     var _quickText = useState('');
     var quickText = _quickText[0], setQuickText = _quickText[1];
 
+    var _quickTarget = useState('local'); // 'local' | 'pz'
+    var quickTarget = _quickTarget[0], setQuickTarget = _quickTarget[1];
+
+    var _pzConnected = useState(false);
+    var pzConnected = _pzConnected[0], setPzConnected = _pzConnected[1];
+
+    var _pzMeta = useState({ okrs: [], milestones: [], teamMilestones: [] });
+    var pzMeta = _pzMeta[0], setPzMeta = _pzMeta[1];
+
     var _adding = useState(false);
     var adding = _adding[0], setAdding = _adding[1];
 
@@ -1281,6 +1498,19 @@
 
     useEffect(function () {
       loadTasks(false);
+      var pzDisabled = false;
+      try { pzDisabled = window.localStorage.getItem('korin_integration_pz_removed') === '1'; } catch (e) {}
+      if (!pzDisabled && api && api.pzWhoami) {
+        api.pzWhoami().then(function (res) {
+          var ok = Boolean(res && res.ok !== false);
+          setPzConnected(ok);
+          if (ok && api.pzMeta) {
+            api.pzMeta().then(function (m) {
+              if (m && m.ok) setPzMeta({ okrs: m.okrs || [], milestones: m.milestones || [], teamMilestones: m.teamMilestones || [] });
+            }).catch(function () {});
+          }
+        }).catch(function () { setPzConnected(false); });
+      }
     }, []);
 
     var activeTasks = useMemo(function () {
@@ -1308,6 +1538,20 @@
       e.preventDefault();
       var text = quickText.trim();
       if (!text || adding) return;
+      if (quickTarget === 'pz' && pzConnected && api && api.pzAddTask) {
+        setAdding(true);
+        api.pzAddTask(text).then(function () {
+          setQuickText('');
+          setAdding(false);
+          setTab('active');
+          showToast('Task synced to planZeal');
+          loadTasks(true);
+        }).catch(function (err) {
+          setAdding(false);
+          showToast((err && err.message) || 'Failed to sync to planZeal');
+        });
+        return;
+      }
       if (!api || !api.localTaskAdd) {
         showToast('请先重启 DSH Desktop（Cmd + Q）以启用本地任务创建');
         return;
@@ -1328,6 +1572,26 @@
       }).catch(function (err) {
         setAdding(false);
         showToast((err && err.message) || 'Failed to add task');
+      });
+    };
+
+    var handlePromoteToPz = function (payload) {
+      if (!api || !api.taskPromoteToPz) return Promise.reject(new Error('Please restart DSH Desktop (Cmd + Q)'));
+      return api.taskPromoteToPz(payload).then(function (res) {
+        showToast('Synced to planZeal');
+        loadTasks(true);
+        if (res && res.newTaskId) setSelectedId(res.newTaskId);
+        return res;
+      });
+    };
+
+    var handleConvertToLocal = function (payload) {
+      if (!api || !api.taskConvertToLocal) return Promise.reject(new Error('Please restart DSH Desktop (Cmd + Q)'));
+      return api.taskConvertToLocal(payload).then(function (res) {
+        showToast('Converted to Local task');
+        loadTasks(true);
+        if (res && res.newTaskId) setSelectedId(res.newTaskId);
+        return res;
       });
     };
 
@@ -1749,6 +2013,10 @@
               task: selectedTask,
               allTasks: tasks,
               progressMap: progressMap,
+              pzConnected: pzConnected,
+              pzMeta: pzMeta,
+              onPromoteToPz: handlePromoteToPz,
+              onConvertToLocal: handleConvertToLocal,
               onSelectTask: function (id) { setSelectedId(id); },
               onAddSubTask: handleAddSubTask,
               items: allItems,
@@ -1865,14 +2133,32 @@
           value: quickText,
           disabled: adding,
           onChange: function (e) { setQuickText(e.target.value); },
-          placeholder: 'Quick-add a local task, e.g. Meet Alex tomorrow 3pm on Q3 budget (Enter to save)',
+          placeholder: quickTarget === 'pz' && pzConnected
+            ? 'Add a task directly to planZeal (AI will align OKR & score, Enter to save)...'
+            : 'Quick-add a local task, e.g. Meet Alex tomorrow 3pm on Q3 budget (Enter to save)',
           style: { border: 'none', boxShadow: 'none', outline: 'none', background: 'transparent' },
           className: 'lk-clean-textarea flex-1 bg-transparent text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:ring-0'
         }),
+        pzConnected && h('div', { className: 'inline-flex shrink-0 items-center rounded-full bg-[#F1F5FB] p-0.5' },
+          [
+            { key: 'local', label: 'Local' },
+            { key: 'pz', label: 'planZeal' }
+          ].map(function (opt) {
+            var active = quickTarget === opt.key;
+            return h('button', {
+              key: opt.key,
+              type: 'button',
+              onClick: function () { setQuickTarget(opt.key); },
+              className: 'rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ' + (
+                active ? 'bg-white text-[#0022AB] shadow-sm' : 'text-[#64748B] hover:text-[#0F172A]'
+              )
+            }, opt.label);
+          })
+        ),
         h('button', {
           type: 'submit',
           disabled: adding || !quickText.trim(),
-          className: 'h-[32px] rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white transition hover:bg-[#00187A] disabled:opacity-40'
+          className: 'h-[32px] rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white transition hover:bg-[#00187A] disabled:opacity-40 cursor-pointer'
         }, adding ? 'Adding...' : 'Add')
       ),
 

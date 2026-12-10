@@ -39,20 +39,69 @@ const SYSTEM_SHORT_MAP = {
   "技术中台": "Tech",
 };
 
-function normalizeSystem(raw) {
+const LEGACY_SYSTEM_DESC = {
+  "智链平台": "面向客户/终端用户的智链前台与网页端入口",
+  "业务中台": "通用业务能力中心",
+  "技术中台": "底层技术基建与平台底座",
+};
+
+function getConfiguredSystems(metaDict, demands) {
+  const out = [];
+  const seen = new Set();
+  const pushSys = (id, label, description) => {
+    const cid = String(id || "").trim();
+    if (!cid || seen.has(cid)) return;
+    seen.add(cid);
+    const clabel = String(label || cid).trim() || cid;
+    const cdesc = String(description || "").trim();
+    out.push({ id: cid, label: clabel, description: cdesc });
+  };
+  if (Array.isArray(metaDict?.systems) && metaDict.systems.length) {
+    metaDict.systems.forEach((s) => {
+      if (typeof s === "string") pushSys(s, s, "");
+      else if (s && typeof s === "object") pushSys(s.id || s.name, s.label || s.short || s.id, s.description || s.desc || s.hint || "");
+    });
+  }
+  if (!out.length && metaDict?.modulesBySystem && typeof metaDict.modulesBySystem === "object") {
+    Object.keys(metaDict.modulesBySystem).forEach((k) => pushSys(k, SYSTEM_SHORT_MAP[k] || k, LEGACY_SYSTEM_DESC[k] || ""));
+  }
+  if (!out.length && Array.isArray(demands)) {
+    demands.forEach((d) => {
+      if (d && d.system) pushSys(d.system, SYSTEM_SHORT_MAP[d.system] || d.system, "");
+    });
+  }
+  return out;
+}
+
+function normalizeSystem(raw, configuredSystems) {
   const s = String(raw || "").trim();
   if (!s) return "";
   const lower = s.toLowerCase();
-  if (s === "智链平台" || s.includes("智链") || lower === "ichain" || lower.includes("ichain") || lower === "juslink") {
-    return "智链平台";
+  const list = Array.isArray(configuredSystems) ? configuredSystems : [];
+  if (list.length) {
+    // 1. Exact id or label match (case-insensitive)
+    for (const sys of list) {
+      if (sys.id === s || sys.label === s || sys.id.toLowerCase() === lower || sys.label.toLowerCase() === lower) {
+        return sys.id;
+      }
+    }
+    // 2. Substring match on configured systems
+    for (const sys of list) {
+      const idLow = sys.id.toLowerCase();
+      const lblLow = sys.label.toLowerCase();
+      if ((idLow.length >= 2 && lower.includes(idLow)) || (lblLow.length >= 2 && lower.includes(lblLow))) {
+        return sys.id;
+      }
+    }
+    // 3. Legacy aliases only if those legacy systems exist in configuredSystems
+    const hasId = (id) => list.some((x) => x.id === id);
+    if (hasId("智链平台") && (s.includes("智链") || lower.includes("ichain") || lower === "juslink")) return "智链平台";
+    if (hasId("技术中台") && (s.includes("技术") || lower === "tech" || lower === "techp")) return "技术中台";
+    if (hasId("业务中台") && (s.includes("业务") || lower === "biz" || lower === "bizp" || lower === "midp")) return "业务中台";
+    return "";
   }
-  if (s === "技术中台" || s.includes("技术") || lower === "tech" || lower === "techp") {
-    return "技术中台";
-  }
-  if (s === "业务中台" || s.includes("业务") || lower === "biz" || lower === "bizp" || lower === "midp") {
-    return "业务中台";
-  }
-  return "";
+  // No configured systems yet: preserve whatever non-empty system name was provided
+  return s;
 }
 
 function normalizeStatus(raw) {
@@ -115,16 +164,29 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
   const versionList = (Array.isArray(versions) ? versions : []).slice(0, 80);
   const taskList = (Array.isArray(tasks) ? tasks : []).slice(0, 120);
   const assignedList = (Array.isArray(assignedTasks) ? assignedTasks : []).slice(0, 80);
+  const configuredSystems = getConfiguredSystems(metaDict, demandList);
+  const shortMap = {};
+  configuredSystems.forEach((s) => { shortMap[s.id] = s.label || s.id; });
+  const exampleSys1 = (configuredSystems[0] && configuredSystems[0].id) || "你的系统名";
+  const exampleSys2 = (configuredSystems[1] && configuredSystems[1].id) || exampleSys1;
+  const sysPromptLines = configuredSystems.length
+    ? configuredSystems.map((s) => {
+        const tagPart = s.label && s.label !== s.id ? `${s.label} = ${s.id}` : s.id;
+        const descPart = s.description || LEGACY_SYSTEM_DESC[s.id] || "";
+        return `- ${tagPart}${descPart ? `（${descPart}）` : ""}`;
+      })
+    : ["- 当前尚未配置系统名称，如用户指令中提及系统名请直接使用用户给出的系统名称。"];
+  const sysEnumRule = configuredSystems.length
+    ? configuredSystems.map((s) => `"${s.id}"`).join(" | ")
+    : "用户指定的系统名（或留空）";
 
   const system = [
     "你是 Korin Desk（B 端产品经理工作台）里的全能 AI 助手，直接与产品经理对话。",
-    "你能同时读取并分析三类实时数据：① 需求库（Specs）；② 版本排期（Releases）；③ Task 任务库（已打通 planZeal，包含个人待办与主管指派的只读任务）。",
+    "你能同时读取并分析三类实时数据：① 需求库（Specs）；② 版本排期（Releases）；③ Task 任务库（包含本地任务、planZeal 个人待办与主管指派任务）。",
     "你的能力覆盖两类场景：① 跨需求、版本与 Task 进行查询、统计、优先级排序、周会梳理和风险分析；② 按指令批量修改/新建需求，或新建/完成/调整个人 Task（经用户确认后再执行）。",
     "",
-    "系统简称与中文全称对应：",
-    "- IChain = 智链平台（面向客户/终端用户的智链前台与网页端入口，如 JusBuddy 网页端）",
-    "- Biz = 业务中台（通用业务能力中心，如 Token 计费与成本、账单、授信额度、场景专家与 Skill、Tool 中心等）",
-    "- Tech = 技术中台（底层技术基建与平台底座，如沙箱隔离、Higress 网关、平台底座与公共服务、API Key/鉴权等）",
+    "当前工作台已配置的归属系统及特征说明（请严格只使用以下系统，切勿臆造未配置的系统）：",
+    ...sysPromptLines,
     "",
     "回复质量要求（严格遵守）：",
     "1. 直接用自然、清晰、结构化的中文 Markdown 回复用户（善用小标题、Markdown 表格、列表、加粗与换行）。",
@@ -137,8 +199,8 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     "- 如果本轮需要执行写入动作：在 Markdown 回复的**最末尾**，追加一个 ```korin-actions 代码块，里面放纯 JSON 数组，支持以下动作：",
     "```korin-actions",
     "[",
-    '  { "type": "update_demand", "demandId": "需求清单方括号里的真实ID", "changes": { "system": "智链平台", "priority": "P0" }, "reason": "简短理由" },',
-    '  { "type": "create_demand", "demand": { "title": "标题", "detail": "详情", "system": "业务中台", "status": "规划中", "priority": "P1", "version": "", "modules": ["中台-Token 计费与成本中心"], "milestone": "中台 - M4 商业化结算闭环", "quarter": "2027-Q2", "acceptance_date": "", "planned_launch_date": "" }, "reason": "新建说明" },',
+    `  { "type": "update_demand", "demandId": "需求清单方括号里的真实ID", "changes": { "system": "${exampleSys1}", "priority": "P0" }, "reason": "简短理由" },`,
+    `  { "type": "create_demand", "demand": { "title": "标题", "detail": "详情", "system": "${exampleSys2}", "status": "规划中", "priority": "P1", "version": "", "modules": [], "milestone": "", "quarter": "", "acceptance_date": "", "planned_launch_date": "" }, "reason": "新建说明" },`,
     '  { "type": "create_task", "text": "明天下午3点和王总开会确认方案", "meeting": "pending", "materials": "pending", "reason": "新建 planZeal 任务" },',
     '  { "type": "complete_task", "taskId": "个人Task清单方括号里的真实ID", "done": true, "reason": "标记完成" },',
     '  { "type": "move_task", "taskId": "个人Task清单方括号里的真实ID", "quadrant": "q1", "reason": "调整为紧急且重要" },',
@@ -167,7 +229,7 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     "- 主管指派任务（planZeal 主管指派清单）为只读数据，**只能查询与分析，绝对不要对主管指派任务生成任何写动作**。",
     "- demandId 必须严格来自下方【当前需求清单】方括号里的 id；taskId 必须严格来自【planZeal 个人任务清单】方括号里的 id。",
     "- move_task 的 quadrant 只能是 \"q1\"（紧急且重要）| \"q2\"（重要不紧急）| \"q3\"（紧急不重要）| \"q4\"（常规事项）。",
-    "- system 只能是 \"智链平台\" | \"业务中台\" | \"技术中台\"；status 只能是 \"规划中\" | \"研发中\" | \"测试中\" | \"验收中\" | \"已上线\" | \"已取消\"；priority 只能是 \"P0\" | \"P1\" | \"P2\" | \"P3\"。",
+    `- system 只能是 ${sysEnumRule}；status 只能是 "规划中" | "研发中" | "测试中" | "验收中" | "已上线" | "已取消"；priority 只能是 "P0" | "P1" | "P2" | "P3"。`,
     "- modules 必须是下方【可选产品模块】里的完整名称数组（1~2 个）；milestone 必须是【可选里程碑】里的完整名称。",
     "- business_side 只能是 [\"天眼\", \"控制塔\", \"JusGo\", \"Juslink 自营\", \"4PL\", \"大数据\"] 的子数组（清空传 []）。",
     "- acceptance_date / planned_launch_date 为 YYYY-MM-DD（清空传 \"\"）。",
@@ -176,16 +238,20 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
 
   const userParts = [];
   if (activeSystem) {
-    userParts.push(`【当前页面所在系统上下文】${activeSystem} (${SYSTEM_SHORT_MAP[activeSystem] || activeSystem})`);
+    userParts.push(`【当前页面所在系统上下文】${activeSystem} (${shortMap[activeSystem] || SYSTEM_SHORT_MAP[activeSystem] || activeSystem})`);
   }
   const modulesBySystem = metaDict?.modulesBySystem && typeof metaDict.modulesBySystem === "object" ? metaDict.modulesBySystem : null;
   const moduleDescriptions = metaDict?.moduleDescriptions && typeof metaDict.moduleDescriptions === "object" ? metaDict.moduleDescriptions : {};
   const moduleLines = [];
+  const iterSysIds = Array.from(new Set([
+    ...configuredSystems.map((s) => s.id),
+    ...Object.keys(modulesBySystem || {}),
+  ]));
   if (modulesBySystem) {
-    ["智链平台", "业务中台", "技术中台"].forEach((sysName) => {
+    iterSysIds.forEach((sysName) => {
       const list = Array.isArray(modulesBySystem[sysName]) ? modulesBySystem[sysName].filter(Boolean) : [];
       if (!list.length) return;
-      moduleLines.push(`- ${sysName} (${SYSTEM_SHORT_MAP[sysName] || sysName})：`);
+      moduleLines.push(`- ${sysName} (${shortMap[sysName] || SYSTEM_SHORT_MAP[sysName] || sysName})：`);
       list.forEach((m) => {
         moduleLines.push(`  · ${m}${moduleDescriptions[m] ? `（${moduleDescriptions[m]}）` : ""}`);
       });
@@ -195,11 +261,15 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
   }
   const milestonesBySystem = metaDict?.milestonesBySystem && typeof metaDict.milestonesBySystem === "object" ? metaDict.milestonesBySystem : null;
   const milestoneLines = [];
+  const iterMsSysIds = Array.from(new Set([
+    ...configuredSystems.map((s) => s.id),
+    ...Object.keys(milestonesBySystem || {}),
+  ]));
   if (milestonesBySystem) {
-    ["智链平台", "业务中台", "技术中台"].forEach((sysName) => {
+    iterMsSysIds.forEach((sysName) => {
       const list = Array.isArray(milestonesBySystem[sysName]) ? milestonesBySystem[sysName] : [];
       if (!list.length) return;
-      milestoneLines.push(`- ${sysName} (${SYSTEM_SHORT_MAP[sysName] || sysName})：`);
+      milestoneLines.push(`- ${sysName} (${shortMap[sysName] || SYSTEM_SHORT_MAP[sysName] || sysName})：`);
       list.forEach((m) => {
         const obj = typeof m === "string" ? { name: m } : m;
         if (!obj || !obj.name) return;
@@ -349,6 +419,7 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
     if (t.title) taskByTitle.set(String(t.title).trim().toLowerCase(), t);
   });
 
+  const configuredSystems = getConfiguredSystems(metaDict, demands);
   const validMods = Array.isArray(metaDict?.modules) ? metaDict.modules.filter(Boolean) : [];
   const milestoneObjs = (Array.isArray(metaDict?.milestones) ? metaDict.milestones : []).map((m) =>
     typeof m === "string" ? { name: m, quarter: "" } : m
@@ -376,7 +447,7 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
       const before = {};
 
       if (rawChanges.system !== undefined) {
-        const nextSys = normalizeSystem(rawChanges.system);
+        const nextSys = normalizeSystem(rawChanges.system, configuredSystems);
         if (nextSys && nextSys !== target.system) {
           cleanChanges.system = nextSys;
           before.system = target.system || "";
@@ -524,7 +595,7 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
         demand: {
           title,
           detail: String(rawD.detail || "").trim(),
-          system: normalizeSystem(rawD.system) || normalizeSystem(activeSystem) || "业务中台",
+          system: normalizeSystem(rawD.system, configuredSystems) || normalizeSystem(activeSystem, configuredSystems) || (configuredSystems[0] && configuredSystems[0].id) || "",
           status: normalizeStatus(rawD.status) || "规划中",
           priority: normalizePriority(rawD.priority) || "P1",
           version: String(rawD.version || "").trim(),
