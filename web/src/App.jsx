@@ -30,8 +30,171 @@ var _window$CoreStudioCom = window.CoreStudioComponents,
   FloatingInput = _window$CoreStudioCom.FloatingInput,
   FloatingTextarea = _window$CoreStudioCom.FloatingTextarea,
   FloatingTagInput = _window$CoreStudioCom.FloatingTagInput;
+var KORIN_ZOOM_STORAGE_KEY = 'korin_desk_display_zoom';
+var KORIN_ZOOM_MIN = 70;
+var KORIN_ZOOM_MAX = 125;
+var KORIN_ZOOM_STEP = 5;
+function clampKorinZoom(val) {
+  var num = Number(val);
+  if (!isFinite(num)) return 100;
+  var snapped = Math.round(num / KORIN_ZOOM_STEP) * KORIN_ZOOM_STEP;
+  return Math.max(KORIN_ZOOM_MIN, Math.min(KORIN_ZOOM_MAX, snapped));
+}
+function readStoredKorinZoom() {
+  try {
+    var raw = window.localStorage.getItem(KORIN_ZOOM_STORAGE_KEY);
+    return raw ? clampKorinZoom(raw) : 100;
+  } catch (e) {
+    return 100;
+  }
+}
+function applyKorinViewportZoom(pct) {
+  var safePct = clampKorinZoom(pct);
+  var scale = safePct / 100;
+  var appliedToFrame = false;
+  try {
+    var frame = window.frameElement;
+    if (frame && frame.tagName === 'IFRAME') {
+      if (safePct === 100) {
+        frame.style.flex = '1';
+        frame.style.width = '100%';
+        frame.style.height = '100%';
+        frame.style.transform = '';
+        frame.style.transformOrigin = '';
+      } else {
+        var inv = (100 / scale).toFixed(4) + '%';
+        frame.style.flex = 'none';
+        frame.style.width = inv;
+        frame.style.height = inv;
+        frame.style.transform = 'scale(' + scale + ')';
+        frame.style.transformOrigin = '0 0';
+      }
+      document.documentElement.style.zoom = '';
+      document.documentElement.style.minHeight = '';
+      appliedToFrame = true;
+    }
+  } catch (e) {
+    appliedToFrame = false;
+  }
+  if (!appliedToFrame) {
+    if (safePct === 100) {
+      document.documentElement.style.zoom = '';
+      document.documentElement.style.minHeight = '';
+    } else {
+      document.documentElement.style.zoom = String(scale);
+      document.documentElement.style.minHeight = (100 / scale).toFixed(4) + 'vh';
+    }
+  }
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(function () {
+      try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+    });
+  }
+}
 function AppleWorkstation() {
-  var _useState = useState('demand'),
+  var _useStateLang = useState(function () {
+      return window.KorinI18n ? window.KorinI18n.getLang() : 'en';
+    }),
+    _useStateLang2 = _slicedToArray(_useStateLang, 2),
+    uiLang = _useStateLang2[0],
+    setUiLang = _useStateLang2[1];
+  useEffect(function () {
+    if (!window.KorinI18n || !window.KorinI18n.subscribe) return undefined;
+    return window.KorinI18n.subscribe(function (nextLang) {
+      setUiLang(nextLang);
+    });
+  }, []);
+  var tr = function tr(en, zh) {
+    return uiLang === 'zh' ? zh : en;
+  };
+  var _useStateZoom = useState(readStoredKorinZoom),
+    _useStateZoom2 = _slicedToArray(_useStateZoom, 2),
+    displayZoom = _useStateZoom2[0],
+    setDisplayZoom = _useStateZoom2[1];
+  var _useStateZoomHud = useState(false),
+    _useStateZoomHud2 = _slicedToArray(_useStateZoomHud, 2),
+    zoomHudVisible = _useStateZoomHud2[0],
+    setZoomHudVisible = _useStateZoomHud2[1];
+  var zoomHudTimerRef = React.useRef(null);
+  var zoomWheelAccRef = React.useRef(0);
+  var zoomWheelLastTsRef = React.useRef(0);
+  var triggerZoomHud = React.useCallback(function () {
+    setZoomHudVisible(true);
+    if (zoomHudTimerRef.current) window.clearTimeout(zoomHudTimerRef.current);
+    zoomHudTimerRef.current = window.setTimeout(function () {
+      setZoomHudVisible(false);
+    }, 1200);
+  }, []);
+  var stepDisplayZoom = React.useCallback(function (delta) {
+    setDisplayZoom(function (prev) {
+      return clampKorinZoom(prev + delta);
+    });
+    triggerZoomHud();
+  }, [triggerZoomHud]);
+  var resetDisplayZoom = React.useCallback(function () {
+    setDisplayZoom(100);
+    triggerZoomHud();
+  }, [triggerZoomHud]);
+  useEffect(function () {
+    applyKorinViewportZoom(displayZoom);
+    try {
+      if (displayZoom === 100) window.localStorage.removeItem(KORIN_ZOOM_STORAGE_KEY);
+      else window.localStorage.setItem(KORIN_ZOOM_STORAGE_KEY, String(displayZoom));
+    } catch (e) {}
+  }, [displayZoom]);
+  useEffect(function () {
+    var onKeyDown = function onKeyDown(e) {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      var k = e.key;
+      var c = e.code;
+      if (k === '-' || k === '_' || c === 'Minus' || c === 'NumpadSubtract') {
+        e.preventDefault();
+        e.stopPropagation();
+        stepDisplayZoom(-KORIN_ZOOM_STEP);
+      } else if (k === '=' || k === '+' || c === 'Equal' || c === 'NumpadAdd') {
+        e.preventDefault();
+        e.stopPropagation();
+        stepDisplayZoom(KORIN_ZOOM_STEP);
+      } else if (k === '0' || c === 'Digit0' || c === 'Numpad0') {
+        e.preventDefault();
+        e.stopPropagation();
+        resetDisplayZoom();
+      }
+    };
+    var onWheel = function onWheel(e) {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var nowTs = Date.now();
+      if (nowTs - zoomWheelLastTsRef.current > 280) {
+        zoomWheelAccRef.current = 0;
+      }
+      zoomWheelLastTsRef.current = nowTs;
+      zoomWheelAccRef.current += e.deltaY;
+      if (Math.abs(zoomWheelAccRef.current) >= 24) {
+        var dir = zoomWheelAccRef.current > 0 ? -KORIN_ZOOM_STEP : KORIN_ZOOM_STEP;
+        zoomWheelAccRef.current = 0;
+        stepDisplayZoom(dir);
+      }
+    };
+    var onMessage = function onMessage(e) {
+      if (!e || !e.data || e.data.type !== 'korin-desk:zoom') return;
+      if (e.origin && window.location && window.location.origin && e.origin !== window.location.origin) return;
+      if (e.data.action === 'in') stepDisplayZoom(KORIN_ZOOM_STEP);
+      else if (e.data.action === 'out') stepDisplayZoom(-KORIN_ZOOM_STEP);
+      else if (e.data.action === 'reset') resetDisplayZoom();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    window.addEventListener('message', onMessage);
+    return function () {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('wheel', onWheel, { passive: false, capture: true });
+      window.removeEventListener('message', onMessage);
+      if (zoomHudTimerRef.current) window.clearTimeout(zoomHudTimerRef.current);
+    };
+  }, [stepDisplayZoom, resetDisplayZoom]);
+  var _useState = useState('weekly'),
     _useState2 = _slicedToArray(_useState, 2),
     currentTab = _useState2[0],
     setCurrentTab = _useState2[1];
@@ -510,6 +673,9 @@ function AppleWorkstation() {
       if (patch.status !== undefined) nextFields.status = patch.status;
       if (patch.priority !== undefined) nextFields.priority = patch.priority;
       if (patch.system !== undefined) nextFields.system = patch.system;
+      if (patch.dispatch_date !== undefined) nextFields.dispatch_date = patch.dispatch_date;
+      if (patch.dev_date !== undefined) nextFields.dev_date = patch.dev_date;
+      if (patch.sit_date !== undefined) nextFields.sit_date = patch.sit_date;
       if (patch.acceptance_date !== undefined) nextFields.acceptance_date = patch.acceptance_date;
       if (patch.planned_launch_date !== undefined) {
         nextFields.planned_launch_date = patch.planned_launch_date;
@@ -580,6 +746,9 @@ function AppleWorkstation() {
         module: modStr,
         business_side: bsStr,
         wecom_quarter: derivedQuarter || String(payload.quarter || '').trim(),
+        dispatch_date: String(payload.dispatch_date || '').trim(),
+        dev_date: String(payload.dev_date || '').trim(),
+        sit_date: String(payload.sit_date || '').trim(),
         wecom_remark: remarkStr,
         remark: remarkStr,
         detail_spec: detailStr,
@@ -758,6 +927,9 @@ function AppleWorkstation() {
         nextFields.module = modStr;
       }
       if (patch.quarter !== undefined) nextFields.wecom_quarter = patch.quarter;
+      if (patch.dispatch_date !== undefined) nextFields.dispatch_date = patch.dispatch_date;
+      if (patch.dev_date !== undefined) nextFields.dev_date = patch.dev_date;
+      if (patch.sit_date !== undefined) nextFields.sit_date = patch.sit_date;
       if (patch.acceptance_date !== undefined) nextFields.acceptance_date = patch.acceptance_date;
       if (patch.planned_launch_date !== undefined) {
         nextFields.planned_launch_date = patch.planned_launch_date;
@@ -10031,7 +10203,82 @@ function AppleWorkstation() {
       },
       onSaveVersion: handleSaveVersionFromModal,
       onDeleteVersion: handleDeleteVersionRecord,
-      onOpenTasks: function () { openTopMenuHome('wenyuan'); }
+      onOpenTasks: function () { openTopMenuHome('wenyuan'); },
+      versionSuggestions: Array.from(new Set(
+        (versionRecords || []).map(function (v) {
+          var raw = String(v && (v.version_no || v.fields && v.fields.version_no) || '');
+          var m = raw.match(/V\d+(?:\.\d+){1,3}/i);
+          return m ? m[0].toUpperCase() : raw.trim();
+        }).filter(Boolean)
+      )).sort(),
+      milestoneSuggestions: Array.from(new Set(
+        (getMilestonesForSystem('') || []).map(function (m) { return typeof m === 'string' ? m : (m && m.name || ''); })
+          .concat((items || []).map(function (it) { return it && it.special ? String(it.special).trim() : ''; }))
+          .filter(Boolean)
+      )),
+      moduleOptions: Array.from(new Set((getModulesForSystem('') || []).filter(Boolean))),
+      onAiMatchMeta: function (payload, itemId) { return handleAiMatchMeta(payload, itemId); },
+      onOpenMetaDict: function () { setMetaDictOpen(true); },
+      onSaveItem: function (updatedItem) {
+        if (!updatedItem || !updatedItem.id) return;
+        var nextItems = (items || []).map(function (it) {
+          return it && String(it.id) === String(updatedItem.id) ? updatedItem : it;
+        });
+        setItems(nextItems);
+        saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
+      },
+      onDeleteItem: function (id) {
+        if (!id) return;
+        var nextItems = (items || []).filter(function (it) {
+          return !(it && String(it.id) === String(id));
+        });
+        setItems(nextItems);
+        saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
+      },
+      onCreateSubSpec: function (parentIt, subTitle, subOrder) {
+        if (!parentIt || !subTitle) return;
+        var pf = parentIt.demand_fields || {};
+        var today = new Date().toISOString().slice(0, 10);
+        var sys = String(parentIt.tags || pf.system || '智链平台');
+        var newSub = {
+          id: String(Date.now()) + '_' + Math.random().toString(36).slice(2, 6),
+          title: String(subTitle).trim(),
+          pinyin: String(subTitle).trim().toLowerCase(),
+          tags: sys,
+          status: '规划中',
+          special: parentIt.special || '',
+          current_log: '暂无进展记录',
+          updated_at: today,
+          logs: [],
+          attachments: [],
+          links: [],
+          demand_fields: {
+            system: sys,
+            status: '规划中',
+            priority: pf.priority || 'P1',
+            system_module: pf.system_module || pf.module || '',
+            module: pf.system_module || pf.module || '',
+            wecom_quarter: pf.wecom_quarter || '',
+            parent_id: String(parentIt.id),
+            sub_order: Number(subOrder || 1)
+          }
+        };
+        var nextItems = [newSub].concat(items || []);
+        setItems(nextItems);
+        saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
+      },
+      onReorderSubSpecs: function (orderedChildIds) {
+        if (!Array.isArray(orderedChildIds) || !orderedChildIds.length) return;
+        var orderMap = {};
+        orderedChildIds.forEach(function (cid, idx) { orderMap[String(cid)] = idx + 1; });
+        var nextItems = (items || []).map(function (it) {
+          if (!it || !orderMap[String(it.id)]) return it;
+          var nextFields = Object.assign({}, it.demand_fields || {}, { sub_order: orderMap[String(it.id)] });
+          return Object.assign({}, it, { demand_fields: nextFields });
+        });
+        setItems(nextItems);
+        saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
+      }
     }) : currentTab === 'inbox' && !activeItemPage && !activeSpecialManage && window.InboxView ? /*#__PURE__*/React.createElement(window.InboxView, {
       items: items,
       onCreateInboxItem: function (newItem) {
@@ -10636,7 +10883,7 @@ function AppleWorkstation() {
     y1: "10",
     x2: "21",
     y2: "10"
-  })), "Daily"), /*#__PURE__*/React.createElement("button", {
+  })), tr("Daily", "今日")), /*#__PURE__*/React.createElement("button", {
     type: "button",
     onClick: function onClick() {
       openTopMenuHome('inbox');
@@ -10654,7 +10901,7 @@ function AppleWorkstation() {
     points: "22 12 16 12 14 15 10 15 8 12 2 12"
   }), /*#__PURE__*/React.createElement("path", {
     d: "M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
-  })), "Inbox"), /*#__PURE__*/React.createElement("button", {
+  })), tr("Inbox", "收集箱")), /*#__PURE__*/React.createElement("button", {
     type: "button",
     onClick: function onClick() {
       openTopMenuHome('demand');
@@ -10675,7 +10922,7 @@ function AppleWorkstation() {
     points: "2 17 12 22 22 17"
   }), /*#__PURE__*/React.createElement("polyline", {
     points: "2 12 12 17 22 12"
-  })), "Specs"), /*#__PURE__*/React.createElement("button", {
+  })), tr("Specs", "需求")), /*#__PURE__*/React.createElement("button", {
     type: "button",
     onClick: function onClick() {
       openTopMenuHome('wenyuan');
@@ -10693,7 +10940,7 @@ function AppleWorkstation() {
     points: "9 11 12 14 22 4"
   }), /*#__PURE__*/React.createElement("path", {
     d: "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
-  })), "Task"), /*#__PURE__*/React.createElement("button", {
+  })), tr("Task", "任务")), /*#__PURE__*/React.createElement("button", {
     type: "button",
     onClick: function onClick() {
       openTopMenuHome('settings');
@@ -10713,11 +10960,11 @@ function AppleWorkstation() {
     r: "3"
   }), /*#__PURE__*/React.createElement("path", {
     d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-  })), "Settings")), /*#__PURE__*/React.createElement("span", {
+  })), tr("Settings", "设置"))), /*#__PURE__*/React.createElement("span", {
     className: "h-4 w-px bg-[#E2E8F4]"
   }), /*#__PURE__*/React.createElement("button", {
     type: "button",
-    title: aiCommandOpen ? "收起 AI 指令条" : "AI 快速指令 / 新增需求",
+    title: aiCommandOpen ? tr("Close AI Command Bar", "收起 AI 指令条") : tr("AI Command Bar / New Spec", "AI 快速指令 / 新增需求"),
     onClick: function onClick() {
       setAiCommandOpen(function (prev) { return !prev; });
     },
@@ -10783,7 +11030,14 @@ function AppleWorkstation() {
         setOnboardingOpen(false);
       });
     }
-  }));
+  }), zoomHudVisible && /*#__PURE__*/React.createElement("div", {
+    role: "status",
+    "aria-live": "polite",
+    style: { position: 'fixed', top: '16px', right: '18px', zIndex: 220, pointerEvents: 'none' },
+    className: "flex items-center gap-2 rounded-full bg-[#0F172A]/88 px-3.5 py-1.5 text-[12px] font-semibold tracking-[0.01em] text-white shadow-[0_8px_24px_rgba(15,23,42,0.22)] backdrop-blur-md tabular-nums"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "h-1.5 w-1.5 rounded-full " + (displayZoom === 100 ? "bg-[#38BDF8]" : "bg-[#60A5FA]")
+  }), tr("Zoom · ", "缩放 · "), displayZoom, "%"));
 }
 function KorinErrorBoundary(props) {
   React.Component.call(this, props);

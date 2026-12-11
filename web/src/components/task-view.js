@@ -7,6 +7,9 @@
   var useEffect = React.useEffect;
   var useMemo = React.useMemo;
   var useRef = React.useRef;
+  function tr(en, zh) {
+    return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
+  }
 
   var QUADRANTS = [
     { key: 'urgent_important', short: 'q1', label: 'Urgent & Important', dot: '#E11D48', bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' },
@@ -2171,10 +2174,10 @@
         },
           h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5' },
             [
-              { key: 'active', label: 'Active', count: activeTasks.filter(function (t) { return !t.sourceAssignedId; }).length + assigned.filter(function (t) { return t.status !== 'done'; }).length },
-              { key: 'assigned', label: 'Assigned', count: assigned.length },
-              { key: 'waiting', label: 'Waiting', count: waitingTasks.length },
-              { key: 'done', label: 'Done', count: doneTasks.length }
+              { key: 'active', label: tr('Active', '进行中'), count: activeTasks.filter(function (t) { return !t.sourceAssignedId; }).length + assigned.filter(function (t) { return t.status !== 'done'; }).length },
+              { key: 'assigned', label: tr('Assigned', '指派给我'), count: assigned.length },
+              { key: 'waiting', label: tr('Waiting', '等待他人'), count: waitingTasks.length },
+              { key: 'done', label: tr('Done', '已完成'), count: doneTasks.length }
             ].map(function (item) {
               var active = tab === item.key;
               return h('button', {
@@ -2195,8 +2198,8 @@
           h('span', { className: 'h-4 w-px bg-[#E2E8F4]' }),
           h('div', { className: 'inline-flex items-center gap-0.5' },
             [
-              { key: 'list', label: 'List' },
-              { key: 'matrix', label: 'Matrix' }
+              { key: 'list', label: tr('List', '列表') },
+              { key: 'matrix', label: tr('Matrix', '四象限') }
             ].map(function (vm) {
               var active = viewMode === vm.key;
               return h('button', {
@@ -2544,5 +2547,239 @@
     );
   }
 
+  function TaskDetailModal(props) {
+    var open = Boolean(props && props.open);
+    var propTaskId = (props && props.taskId) || (props && props.task && props.task.id) || '';
+    var initialTask = (props && props.task) || null;
+    var items = Array.isArray(props && props.items) ? props.items : [];
+    var versionRecords = Array.isArray(props && props.versionRecords) ? props.versionRecords : [];
+    var onClose = (props && props.onClose) || function () {};
+    var onChanged = (props && props.onChanged) || function () {};
+    var onOpenItem = (props && props.onOpenItem) || function () {};
+    var onOpenVersion = (props && props.onOpenVersion) || function () {};
+    var api = window.CoreStudioDesktopApi || window.dshApi;
+
+    var _activeId = useState(propTaskId);
+    var activeId = _activeId[0], setActiveId = _activeId[1];
+    var _tasks = useState([]);
+    var tasks = _tasks[0], setTasks = _tasks[1];
+    var _progressMap = useState({});
+    var progressMap = _progressMap[0], setProgressMap = _progressMap[1];
+    var _attachmentsMap = useState({});
+    var attachmentsMap = _attachmentsMap[0], setAttachmentsMap = _attachmentsMap[1];
+    var _linksMap = useState({});
+    var linksMap = _linksMap[0], setLinksMap = _linksMap[1];
+    var _previewAtt = useState(null);
+    var previewAtt = _previewAtt[0], setPreviewAtt = _previewAtt[1];
+
+    useEffect(function () {
+      if (open && propTaskId) setActiveId(propTaskId);
+    }, [open, propTaskId]);
+
+    var reloadAll = function () {
+      if (!api) return Promise.resolve();
+      var pLocal = api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] });
+      var pPz = api.pzListTasks ? api.pzListTasks('all').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] });
+      var pProg = api.taskProgressList ? api.taskProgressList().catch(function () { return { progressMap: {} }; }) : Promise.resolve({ progressMap: {} });
+      var pAtt = api.taskAttachmentsList ? api.taskAttachmentsList().catch(function () { return { attachmentsMap: {} }; }) : Promise.resolve({ attachmentsMap: {} });
+      var pLinks = api.taskLinksList ? api.taskLinksList().catch(function () { return { linksMap: {} }; }) : Promise.resolve({ linksMap: {} });
+      return Promise.all([pLocal, pPz, pProg, pAtt, pLinks]).then(function (res) {
+        var localList = (res[0] && Array.isArray(res[0].data)) ? res[0].data : [];
+        var pzList = (res[1] && Array.isArray(res[1].data)) ? res[1].data : [];
+        var merged = [];
+        var seen = {};
+        localList.concat(pzList).forEach(function (t) {
+          if (!t || !t.id || seen[t.id]) return;
+          seen[t.id] = true;
+          merged.push(t);
+        });
+        setTasks(merged);
+        setProgressMap((res[2] && res[2].progressMap) || {});
+        setAttachmentsMap((res[3] && res[3].attachmentsMap) || {});
+        setLinksMap((res[4] && res[4].linksMap) || {});
+      });
+    };
+
+    useEffect(function () {
+      if (!open) return;
+      reloadAll();
+    }, [open]);
+
+    useEffect(function () {
+      if (!open) return;
+      var onKey = function (e) {
+        if (e.key === 'Escape') {
+          if (previewAtt) setPreviewAtt(null);
+          else onClose();
+        }
+      };
+      window.addEventListener('keydown', onKey);
+      return function () { window.removeEventListener('keydown', onKey); };
+    }, [open, Boolean(previewAtt)]);
+
+    if (!open) return null;
+
+    var currentTask = tasks.find(function (t) { return String(t.id) === String(activeId); })
+      || (initialTask && String(initialTask.id) === String(activeId) ? initialTask : null);
+
+    var afterMutate = function () {
+      reloadAll();
+      onChanged();
+    };
+
+    var isLocalId = function (id) { return String(id || '').indexOf('lt_') === 0; };
+
+    var handleToggleDone = function (task, nextDone) {
+      var id = task && task.id;
+      if (!id || !api) return;
+      var fn = isLocalId(id) ? api.localTaskToggle : api.pzToggleTask;
+      if (fn) fn(id, nextDone).then(afterMutate).catch(function () { reloadAll(); });
+    };
+    var handleMoveQuadrant = function (id, qShort) {
+      if (!id || !api) return;
+      var fn = isLocalId(id) ? api.localTaskMove : api.pzMoveTask;
+      if (fn) fn(id, qShort).then(afterMutate).catch(function () {});
+    };
+    var handleEdit = function (payload) {
+      if (!payload || !payload.id || !api) return;
+      var fn = isLocalId(payload.id) ? api.localTaskEdit : api.pzEditTask;
+      if (fn) fn(payload).then(afterMutate).catch(function () {});
+    };
+    var handleSetBlock = function (id, reasons, blockerType) {
+      if (!id || !api) return;
+      var fn = isLocalId(id) ? api.localTaskBlock : api.pzBlockTask;
+      if (fn) fn(id, reasons, blockerType).then(afterMutate).catch(function () {});
+    };
+    var handleSetMeeting = function (id, stage) {
+      if (!id || !api) return;
+      var fn = isLocalId(id) ? api.localTaskMeeting : api.pzMeetingTask;
+      if (fn) fn(id, stage).then(afterMutate).catch(function () {});
+    };
+    var handleSetMaterials = function (id, state) {
+      if (!id || !api) return;
+      var fn = isLocalId(id) ? api.localTaskMaterials : api.pzMaterialsTask;
+      if (fn) fn(id, state).then(afterMutate).catch(function () {});
+    };
+    var handleStepAction = function (payload) {
+      if (!payload || !payload.id || !api) return;
+      var fn = isLocalId(payload.id) ? api.localTaskStep : api.pzStepTask;
+      if (fn) fn(payload).then(afterMutate).catch(function () {});
+    };
+    var handleRemove = function (id) {
+      if (!id || !api) return;
+      var fn = isLocalId(id) ? api.localTaskRemove : api.pzRemoveTask;
+      if (fn) fn(id).then(function () { onChanged(); onClose(); }).catch(function () {});
+    };
+    var handleAddProgress = function (taskId, text) {
+      if (!api || !api.taskProgressAdd) return;
+      api.taskProgressAdd(taskId, text).then(afterMutate).catch(function () {});
+    };
+    var handleRemoveProgress = function (taskId, entryId) {
+      if (!api || !api.taskProgressRemove) return;
+      api.taskProgressRemove(taskId, entryId).then(afterMutate).catch(function () {});
+    };
+    var handleUploadAttachment = function (taskId, fileList) {
+      if (!api || !api.taskAttachmentAdd || !fileList || !fileList.length) return;
+      var arr = Array.from(fileList);
+      Promise.all(arr.map(function (file) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () {
+            var resStr = String(reader.result || '');
+            var b64 = resStr.indexOf(',') >= 0 ? resStr.split(',')[1] : resStr;
+            api.taskAttachmentAdd({ taskId: taskId, name: file.name, type: file.type || '', size: file.size || 0, base64: b64 })
+              .then(resolve).catch(reject);
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      })).then(afterMutate).catch(function () {});
+    };
+    var handleRemoveAttachment = function (taskId, attId) {
+      if (!api || !api.taskAttachmentRemove) return;
+      api.taskAttachmentRemove(taskId, attId).then(afterMutate).catch(function () {});
+    };
+    var handleSetTaskLinks = function (taskId, payload) {
+      if (!api || !api.taskLinksSet) return;
+      api.taskLinksSet(Object.assign({ taskId: taskId }, payload || {})).then(afterMutate).catch(function () {});
+    };
+    var handleAddSubTask = function (parentId, subTitle) {
+      if (!api || !api.localTaskAddSub) return;
+      api.localTaskAddSub({ parentId: parentId, title: subTitle }).then(afterMutate).catch(function () {});
+    };
+
+    var overlay = h('div', {
+      style: { position: 'fixed', inset: 0, zIndex: 180 },
+      className: 'flex items-center justify-center bg-slate-900/35 backdrop-blur-[3px] p-5 animate-fadeIn',
+      onClick: function (e) { if (e.target === e.currentTarget) onClose(); }
+    },
+      h('div', {
+        className: 'relative flex max-h-[88vh] w-full max-w-[1040px] flex-col overflow-hidden rounded-[22px] border border-[#CBD6EA] bg-[#F5F7FC] shadow-[0_28px_80px_rgba(15,23,42,0.24)]'
+      },
+        h('div', { className: 'flex-1 overflow-y-auto px-5 pb-6 pt-4' },
+          currentTask
+            ? h(TaskInspector, {
+                task: currentTask,
+                allTasks: tasks,
+                progressMap: progressMap,
+                progressEntries: progressMap[currentTask.id] || [],
+                attachments: attachmentsMap[currentTask.id] || [],
+                taskLinks: linksMap[currentTask.id] || {},
+                items: items,
+                versionRecords: versionRecords,
+                onClose: onClose,
+                onSelectTask: function (nextId) { if (nextId) setActiveId(nextId); },
+                onToggleDone: handleToggleDone,
+                onMoveQuadrant: handleMoveQuadrant,
+                onEdit: handleEdit,
+                onSetBlock: handleSetBlock,
+                onSetMeeting: handleSetMeeting,
+                onSetMaterials: handleSetMaterials,
+                onStepAction: handleStepAction,
+                onRemove: handleRemove,
+                onAddProgress: handleAddProgress,
+                onRemoveProgress: handleRemoveProgress,
+                onUploadAttachment: handleUploadAttachment,
+                onRemoveAttachment: handleRemoveAttachment,
+                onPreviewAttachment: function (att) { setPreviewAtt(att); },
+                onSetTaskLinks: handleSetTaskLinks,
+                onAddSubTask: handleAddSubTask,
+                onOpenItem: onOpenItem,
+                onOpenVersion: onOpenVersion
+              })
+            : h('div', { className: 'py-16 text-center text-[13px] text-[#64748B]' }, 'Loading task details...')
+        )
+      ),
+      previewAtt && h('div', {
+        style: { position: 'fixed', inset: 0, zIndex: 210 },
+        className: 'flex flex-col bg-slate-950/85 backdrop-blur-md p-6',
+        onClick: function () { setPreviewAtt(null); }
+      },
+        h('div', { className: 'mb-4 flex items-center justify-between text-white' },
+          h('span', { className: 'text-[13px] font-semibold truncate' }, previewAtt.name || 'Attachment'),
+          h('button', {
+            type: 'button',
+            onClick: function () { setPreviewAtt(null); },
+            className: 'h-8 w-8 rounded-full bg-white/15 hover:bg-white/30 text-[18px] leading-none cursor-pointer'
+          }, '×')
+        ),
+        h('div', { className: 'flex flex-1 items-center justify-center overflow-auto', onClick: function (e) { e.stopPropagation(); } },
+          (api && api.getTaskAttachmentUrl && /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(previewAtt.name || ''))
+            ? h('img', { src: api.getTaskAttachmentUrl(previewAtt.id, false), alt: previewAtt.name, className: 'max-h-[78vh] max-w-full rounded-xl shadow-2xl' })
+            : h('a', {
+                href: api && api.getTaskAttachmentUrl ? api.getTaskAttachmentUrl(previewAtt.id, true) : '#',
+                download: previewAtt.name,
+                className: 'rounded-full bg-white px-5 py-2.5 text-[13px] font-semibold text-[#0F172A]'
+              }, 'Download ' + (previewAtt.name || 'File'))
+        )
+      )
+    );
+
+    return (ReactDOM && ReactDOM.createPortal && document.body)
+      ? ReactDOM.createPortal(overlay, document.body)
+      : overlay;
+  }
+
+  window.TaskDetailModal = TaskDetailModal;
   window.TaskView = TaskView;
 })();

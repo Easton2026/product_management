@@ -9,8 +9,12 @@
   var useRef = React.useRef;
 
   var WEEKDAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var WEEKDAYS_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
   var MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTHS_FULL_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function tr(en, zh) {
+    return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
+  }
 
   var QUADRANT_SHORT_META = {
     urgent_important: { short: 'Q1', label: 'Urgent & Important', bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' },
@@ -119,10 +123,10 @@
     return t.blockedReasons.map(function (r) {
       var raw = String(r || '').trim();
       var s = raw.toLowerCase();
-      if (s === 'confirm') return '待确认';
-      if (s === 'approval') return '待审批';
+      if (s === 'confirm') return tr('Awaiting Confirm', '待确认');
+      if (s === 'approval') return tr('Awaiting Approval', '待审批');
       return raw;
-    }).filter(Boolean).join('；');
+    }).filter(Boolean).join(tr('; ', '；'));
   }
 
   function isWaitingTask(t) {
@@ -137,22 +141,22 @@
       t.blockedReasons.forEach(function (r) {
         var raw = String(r || '').trim();
         var s = raw.toLowerCase();
-        if (s === 'confirm') badges.push('待确认');
-        else if (s === 'approval') badges.push('待审批');
+        if (s === 'confirm') badges.push(tr('Awaiting Confirm', '待确认'));
+        else if (s === 'approval') badges.push(tr('Awaiting Approval', '待审批'));
         else if (raw) badges.push(raw);
       });
     }
-    if (Number(t.meetingStage) === 1) badges.push('待约会');
-    if (Number(t.materialsPending) === 1) badges.push('待收材料');
+    if (Number(t.meetingStage) === 1) badges.push(tr('Need Meeting', '待约会'));
+    if (Number(t.materialsPending) === 1) badges.push(tr('Need Docs', '待收材料'));
     return badges;
   }
 
   function formatRelativeDayLabel(dateStr, todayStr) {
     var delta = diffDays(dateStr, todayStr);
-    if (delta === 0) return 'Today';
-    if (delta === 1) return 'Tomorrow';
-    if (delta === -1) return 'Yesterday';
-    if (delta < -1) return Math.abs(delta) + 'd overdue';
+    if (delta === 0) return tr('Today', '今天');
+    if (delta === 1) return tr('Tomorrow', '明天');
+    if (delta === -1) return tr('Yesterday', '昨天');
+    if (delta < -1) return tr(Math.abs(delta) + 'd overdue', '逾期 ' + Math.abs(delta) + ' 天');
     return dateStr.slice(5);
   }
 
@@ -167,6 +171,15 @@
     var onSaveVersion = props.onSaveVersion || function () {};
     var onDeleteVersion = props.onDeleteVersion || function () {};
     var onOpenTasks = props.onOpenTasks || function () {};
+    var onSaveItem = props.onSaveItem || null;
+    var onDeleteItem = props.onDeleteItem || null;
+    var onCreateSubSpec = props.onCreateSubSpec || null;
+    var onReorderSubSpecs = props.onReorderSubSpecs || null;
+    var versionSuggestions = props.versionSuggestions || [];
+    var milestoneSuggestions = props.milestoneSuggestions || [];
+    var moduleOptions = props.moduleOptions || [];
+    var onAiMatchMeta = props.onAiMatchMeta || null;
+    var onOpenMetaDict = props.onOpenMetaDict || null;
 
     var api = window.CoreStudioDesktopApi || window.dshApi;
     var now = useMemo(function () { return new Date(); }, []);
@@ -177,6 +190,16 @@
     // Sub-view mode: 'daily' | 'weekly'
     var _mode = useState('daily');
     var mode = _mode[0], setMode = _mode[1];
+
+    // In-place detail modal states (stay on Daily / Weekly without switching tabs)
+    var _modalTask = useState(null); // { id, task }
+    var modalTask = _modalTask[0], setModalTask = _modalTask[1];
+    var _modalSpecId = useState('');
+    var modalSpecId = _modalSpecId[0], setModalSpecId = _modalSpecId[1];
+    var _modalVersionNo = useState('');
+    var modalVersionNo = _modalVersionNo[0], setModalVersionNo = _modalVersionNo[1];
+    var _editingVersionModal = useState(null);
+    var editingVersionModal = _editingVersionModal[0], setEditingVersionModal = _editingVersionModal[1];
 
     // Friday banner dismiss state (per day)
     var _fridayDismissed = useState(false);
@@ -346,7 +369,7 @@
       var events = [];
       var seenKey = {};
 
-      // 1. Version-level UAT / Release events
+      // 1. Version-level UAT / Release events (auto-derived from latest active linked specs, fallback to version dates)
       versionRecords.forEach(function (v) {
         if (!v) return;
         var vf = v.fields || {};
@@ -354,8 +377,29 @@
         if (st === '已上线' || st === '已发布' || st === '已取消') return;
         var vNo = String(v.version_no || vf.version_no || '').trim();
         var sys = normalizeSystem(v.system || vf.system || '');
-        var uatDate = String(vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10);
-        var relDate = String(vf.planned_launch_time || v.planned_launch_time || vf.actual_launch_time || v.actual_launch_time || '').slice(0, 10);
+        var explicitIds = Array.isArray(v.linked_demand_ids) ? v.linked_demand_ids.map(String) : [];
+        var activeAccs = [];
+        var activeRels = [];
+        items.forEach(function (it) {
+          if (!isDemandItem(it)) return;
+          var df = it.demand_fields || {};
+          var dst = String(df.status || it.status || '').trim();
+          if (dst.indexOf('取消') >= 0 || dst.indexOf('作废') >= 0) return;
+          var matched = explicitIds.indexOf(String(it.id)) >= 0;
+          if (!matched && vNo) {
+            var vText = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ').toUpperCase();
+            if (vText.indexOf(vNo.toUpperCase()) >= 0) matched = true;
+          }
+          if (!matched) return;
+          var da = String(df.acceptance_date || '').slice(0, 10);
+          var dr = String(df.planned_launch_date || df.expected_launch_date || '').slice(0, 10);
+          if (da) activeAccs.push(da);
+          if (dr) activeRels.push(dr);
+        });
+        activeAccs.sort();
+        activeRels.sort();
+        var uatDate = (activeAccs.length ? activeAccs[activeAccs.length - 1] : '') || String(vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10);
+        var relDate = (activeRels.length ? activeRels[activeRels.length - 1] : '') || String(vf.planned_launch_time || v.planned_launch_time || vf.actual_launch_time || v.actual_launch_time || '').slice(0, 10);
 
         if (uatDate) {
           var du = diffDays(uatDate, todayStr);
@@ -370,7 +414,7 @@
                 date: uatDate,
                 delta: du,
                 title: (shortSystemLabel(sys) ? shortSystemLabel(sys) + ' · ' : '') + vNo,
-                subtitle: '版本验收 · ' + (st || '推进中'),
+                subtitle: tr('Version UAT · ', '版本验收 · ') + ((window.KorinLabels && window.KorinLabels.status) ? window.KorinLabels.status(st || '推进中') : (st || '推进中')),
                 versionNo: vNo
               });
             }
@@ -389,7 +433,7 @@
                 date: relDate,
                 delta: dr,
                 title: (shortSystemLabel(sys) ? shortSystemLabel(sys) + ' · ' : '') + vNo,
-                subtitle: '计划发版 · ' + (st || '推进中'),
+                subtitle: tr('Planned Release · ', '计划发版 · ') + ((window.KorinLabels && window.KorinLabels.status) ? window.KorinLabels.status(st || '推进中') : (st || '推进中')),
                 versionNo: vNo
               });
             }
@@ -416,7 +460,7 @@
               date: uatDate,
               delta: du,
               title: it.title || '未命名需求',
-              subtitle: shortSystemLabel(sys) + ' · 需求验收',
+              subtitle: shortSystemLabel(sys) + tr(' · Spec UAT', ' · 需求验收'),
               item: it
             });
           }
@@ -431,7 +475,7 @@
               date: relDate,
               delta: dr,
               title: it.title || '未命名需求',
-              subtitle: shortSystemLabel(sys) + ' · 需求上线',
+              subtitle: shortSystemLabel(sys) + tr(' · Spec Release', ' · 需求上线'),
               item: it
             });
           }
@@ -508,6 +552,295 @@
     }, [items, tasks, weekInfo]);
 
     // ====================================================
+    // In-place Modal Helpers & Renderers (Task / Spec / Version)
+    // ====================================================
+    var openTaskModal = function (taskOrId) {
+      if (!taskOrId) {
+        onOpenTasks();
+        return;
+      }
+      if (typeof taskOrId === 'string') {
+        var found = tasks.find(function (t) { return String(t.id) === String(taskOrId); }) || null;
+        setModalSpecId('');
+        setModalVersionNo('');
+        setModalTask({ id: taskOrId, task: found });
+      } else if (taskOrId && taskOrId.id) {
+        setModalSpecId('');
+        setModalVersionNo('');
+        setModalTask({ id: String(taskOrId.id), task: taskOrId });
+      }
+    };
+
+    var openSpecModal = function (itemOrId) {
+      var id = typeof itemOrId === 'string' ? itemOrId : (itemOrId && itemOrId.id ? String(itemOrId.id) : '');
+      if (!id) return;
+      setModalTask(null);
+      setModalVersionNo('');
+      setModalSpecId(id);
+    };
+
+    var openVersionModal = function (vNo) {
+      var clean = String(vNo || '').trim();
+      if (!clean) return;
+      setModalTask(null);
+      setModalSpecId('');
+      setModalVersionNo(clean);
+    };
+
+    useEffect(function () {
+      if (!modalSpecId && !modalVersionNo) return;
+      var onKey = function (e) {
+        if (e.key === 'Escape') {
+          if (editingVersionModal) setEditingVersionModal(null);
+          else if (modalSpecId) setModalSpecId('');
+          else if (modalVersionNo) setModalVersionNo('');
+        }
+      };
+      window.addEventListener('keydown', onKey);
+      return function () { window.removeEventListener('keydown', onKey); };
+    }, [modalSpecId, modalVersionNo, Boolean(editingVersionModal)]);
+
+    var liveModalSpec = useMemo(function () {
+      if (!modalSpecId) return null;
+      return items.find(function (it) { return it && String(it.id) === String(modalSpecId); }) || null;
+    }, [items, modalSpecId]);
+
+    var liveModalVersion = useMemo(function () {
+      if (!modalVersionNo) return null;
+      var target = String(modalVersionNo).trim();
+      var targetPureM = target.match(/V\s*\d+(?:\.\d+){1,3}/i);
+      var targetPure = targetPureM ? targetPureM[0].replace(/\s+/g, '').toUpperCase() : target.toUpperCase();
+      var matchedRec = (versionRecords || []).find(function (v) {
+        if (!v) return false;
+        var vf = v.fields || {};
+        var cands = [v.version_no, vf.version_no, v.name].map(function (s) { return String(s || '').trim(); }).filter(Boolean);
+        if (cands.some(function (c) { return c.toUpperCase() === target.toUpperCase(); })) return true;
+        return cands.some(function (c) {
+          var pm = c.match(/V\s*\d+(?:\.\d+){1,3}/i);
+          return pm && pm[0].replace(/\s+/g, '').toUpperCase() === targetPure;
+        });
+      }) || null;
+
+      var explicitIds = matchedRec && Array.isArray(matchedRec.linked_demand_ids) ? matchedRec.linked_demand_ids.map(String) : [];
+      var linkedDemands = items.filter(function (it) {
+        if (!isDemandItem(it)) return false;
+        if (explicitIds.indexOf(String(it.id)) >= 0) return true;
+        var df = it.demand_fields || {};
+        var vText = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ').toUpperCase();
+        return Boolean(vText && (vText.indexOf(target.toUpperCase()) >= 0 || (targetPure && vText.indexOf(targetPure) >= 0)));
+      });
+
+      var activeDemands = linkedDemands.filter(function (it) {
+        var df = it.demand_fields || {};
+        var st = String(df.status || it.status || '').trim();
+        return st.indexOf('取消') < 0 && st.indexOf('作废') < 0;
+      });
+      var accs = activeDemands.map(function (it) { return String((it.demand_fields || {}).acceptance_date || '').slice(0, 10); }).filter(Boolean).sort();
+      var rels = activeDemands.map(function (it) {
+        var df = it.demand_fields || {};
+        return String(df.planned_launch_date || df.expected_launch_date || '').slice(0, 10);
+      }).filter(Boolean).sort();
+      var vf = (matchedRec && matchedRec.fields) || {};
+      var fallbackAcc = String(vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10);
+      var fallbackRel = String(vf.planned_launch_time || (matchedRec && matchedRec.planned_launch_time) || vf.actual_launch_time || (matchedRec && matchedRec.actual_launch_time) || '').slice(0, 10);
+      var doneCount = linkedDemands.filter(function (it) {
+        var st = String((it.demand_fields || {}).status || it.status || '').trim();
+        return st === '已上线' || st === '已发布' || st === '已完成';
+      }).length;
+      var sys = (matchedRec && (matchedRec.system || vf.system)) || (linkedDemands[0] && linkedDemands[0].tags) || '';
+      var displayName = (matchedRec && (matchedRec.version_no || vf.version_no)) || target;
+
+      return {
+        versionNo: displayName,
+        system: sys,
+        status: (matchedRec && (matchedRec.status || vf.status)) || (linkedDemands.length && doneCount === linkedDemands.length ? '已上线' : '推进中'),
+        acceptanceDate: (accs.length ? accs[accs.length - 1] : '') || fallbackAcc,
+        launchDate: (rels.length ? rels[rels.length - 1] : '') || fallbackRel,
+        acceptanceAuto: accs.length > 0,
+        launchAuto: rels.length > 0,
+        linkedDemands: linkedDemands,
+        doneCount: doneCount,
+        totalCount: linkedDemands.length,
+        pct: linkedDemands.length ? Math.round((doneCount / linkedDemands.length) * 100) : 0,
+        record: matchedRec
+      };
+    }, [modalVersionNo, versionRecords, items]);
+
+    var renderInPlaceModals = function () {
+      var portals = [];
+
+      // 1. Task Detail Modal
+      if (modalTask && window.TaskDetailModal) {
+        portals.push(h(window.TaskDetailModal, {
+          key: 'daily-task-modal',
+          open: true,
+          taskId: modalTask.id,
+          task: modalTask.task,
+          items: items,
+          versionRecords: versionRecords,
+          onClose: function () { setModalTask(null); },
+          onChanged: function () { loadTasks(true); },
+          onOpenItem: function (it) { openSpecModal(it); },
+          onOpenVersion: function (vNo) { openVersionModal(vNo); }
+        }));
+      }
+
+      // 2. Spec Detail Modal
+      if (liveModalSpec && window.DemandDetailView) {
+        var specOverlay = h('div', {
+          key: 'daily-spec-modal',
+          style: { position: 'fixed', inset: 0, zIndex: 180 },
+          className: 'flex items-center justify-center bg-slate-900/35 backdrop-blur-[3px] p-5 animate-fadeIn',
+          onClick: function (e) { if (e.target === e.currentTarget) setModalSpecId(''); }
+        },
+          h('div', {
+            className: 'relative flex max-h-[90vh] w-full max-w-[1200px] flex-col overflow-hidden rounded-[22px] border border-[#CBD6EA] bg-[#F5F7FC] shadow-[0_28px_80px_rgba(15,23,42,0.24)]'
+          },
+            h('div', { className: 'flex-1 overflow-y-auto px-4 pb-6 pt-2' },
+              h(window.DemandDetailView, {
+                item: liveModalSpec,
+                allItems: items,
+                versionRecords: versionRecords,
+                versionSuggestions: versionSuggestions,
+                milestoneSuggestions: milestoneSuggestions,
+                moduleOptions: moduleOptions,
+                onAiMatchMeta: onAiMatchMeta ? function (payload) { return onAiMatchMeta(payload, liveModalSpec.id); } : null,
+                onOpenMetaDict: onOpenMetaDict,
+                onBack: function () { setModalSpecId(''); },
+                onOpenItem: function (target) { if (target && target.id) setModalSpecId(String(target.id)); },
+                onCreateSubSpec: onCreateSubSpec,
+                onReorderSubSpecs: onReorderSubSpecs,
+                onSaveItem: function (updatedItem) {
+                  if (onSaveItem) onSaveItem(updatedItem);
+                },
+                onDeleteItem: function (id) {
+                  setModalSpecId('');
+                  if (onDeleteItem) onDeleteItem(id);
+                }
+              })
+            )
+          )
+        );
+        portals.push((ReactDOM && ReactDOM.createPortal && document.body) ? ReactDOM.createPortal(specOverlay, document.body) : specOverlay);
+      }
+
+      // 3. Version Quick Detail Modal
+      if (liveModalVersion) {
+        var v = liveModalVersion;
+        var verOverlay = h('div', {
+          key: 'daily-ver-modal',
+          style: { position: 'fixed', inset: 0, zIndex: 180 },
+          className: 'flex items-center justify-center bg-slate-900/35 backdrop-blur-[3px] p-5 animate-fadeIn',
+          onClick: function (e) { if (e.target === e.currentTarget) setModalVersionNo(''); }
+        },
+          h('div', {
+            className: 'flex max-h-[85vh] w-full max-w-[760px] flex-col overflow-hidden rounded-[22px] border border-[#CBD6EA] bg-white shadow-[0_28px_80px_rgba(15,23,42,0.24)]'
+          },
+            h('div', { className: 'flex items-start justify-between gap-3 border-b border-[#EEF2F8] px-6 py-4' },
+              h('div', { className: 'min-w-0 space-y-1' },
+                h('div', { className: 'flex flex-wrap items-center gap-2' },
+                  v.system && h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, shortSystemLabel(v.system)),
+                  h('span', { className: 'rounded-full border border-[#E2E8F4] bg-[#F8FAFD] px-2.5 py-0.5 text-[11px] font-semibold text-[#475569]' }, v.status)
+                ),
+                h('h3', { className: 'text-[17px] font-bold tracking-[-0.015em] text-[#0F172A]' }, v.versionNo)
+              ),
+              h('div', { className: 'flex items-center gap-2 shrink-0' },
+                window.VersionEditorModal && h('button', {
+                  type: 'button',
+                  onClick: function () { setEditingVersionModal(v); },
+                  className: 'rounded-full border border-[#D4DFEE] bg-white px-3 py-1 text-[11.5px] font-semibold text-[#334155] hover:border-[#0022AB] hover:text-[#0022AB] cursor-pointer'
+                }, 'Edit Release'),
+                h('button', {
+                  type: 'button',
+                  onClick: function () { setModalVersionNo(''); },
+                  className: 'flex h-7 w-7 items-center justify-center rounded-full text-[16px] text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer'
+                }, '×')
+              )
+            ),
+
+            h('div', { className: 'flex-1 overflow-y-auto px-6 py-4 space-y-4' },
+              // Dates + Progress
+              h('div', { className: 'grid grid-cols-3 gap-3' },
+                h('div', { className: 'rounded-[12px] border border-[#EEF2F8] bg-[#FAFBFD] px-3.5 py-2.5' },
+                  h('div', { className: 'flex items-center justify-between text-[10.5px] text-[#64748B]' },
+                    h('span', null, 'UAT Date'),
+                    v.acceptanceAuto && h('span', { className: 'rounded-full bg-[#EEF3FE] px-1.5 py-0.2 text-[9.5px] font-semibold text-[#0022AB]' }, 'Auto')
+                  ),
+                  h('div', { className: 'mt-1 text-[13.5px] font-bold text-[#0F172A] tabular-nums' }, v.acceptanceDate || 'TBD')
+                ),
+                h('div', { className: 'rounded-[12px] border border-[#D4E1FC] bg-[#F5F8FF] px-3.5 py-2.5' },
+                  h('div', { className: 'flex items-center justify-between text-[10.5px] text-[#0022AB]/80' },
+                    h('span', null, 'Release Date'),
+                    v.launchAuto && h('span', { className: 'rounded-full bg-white px-1.5 py-0.2 text-[9.5px] font-semibold text-[#0022AB]' }, 'Auto')
+                  ),
+                  h('div', { className: 'mt-1 text-[13.5px] font-bold text-[#0022AB] tabular-nums' }, v.launchDate || 'TBD')
+                ),
+                h('div', { className: 'rounded-[12px] border border-[#EEF2F8] bg-[#FAFBFD] px-3.5 py-2.5' },
+                  h('div', { className: 'text-[10.5px] text-[#64748B]' }, 'Progress'),
+                  h('div', { className: 'mt-1 text-[13.5px] font-bold text-[#0F172A] tabular-nums' }, v.doneCount + ' / ' + v.totalCount + ' (' + v.pct + '%)')
+                )
+              ),
+
+              // Linked Specs
+              h('div', { className: 'space-y-2' },
+                h('div', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Included Specs (' + v.linkedDemands.length + ')'),
+                v.linkedDemands.length === 0
+                  ? h('div', { className: 'rounded-[12px] border border-dashed border-[#DFE6F3] bg-[#FAFBFD] py-6 text-center text-[12px] text-[#94A3B8]' }, '暂无关联需求')
+                  : h('div', { className: 'divide-y divide-[#F1F5F9] overflow-hidden rounded-[12px] border border-[#E5ECF8] bg-white' },
+                      v.linkedDemands.map(function (it) {
+                        var df = it.demand_fields || {};
+                        var dst = String(df.status || it.status || '规划中').trim();
+                        var pri = String(df.priority || 'P1').trim();
+                        return h('button', {
+                          key: it.id,
+                          type: 'button',
+                          onClick: function () { openSpecModal(it); },
+                          className: 'flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[#F8FAFF] transition cursor-pointer'
+                        },
+                          h('div', { className: 'min-w-0 flex-1' },
+                            h('div', { className: 'truncate text-[13px] font-semibold text-[#0F172A] hover:text-[#0022AB]' }, it.title || '未命名需求')
+                          ),
+                          h('div', { className: 'flex shrink-0 items-center gap-2' },
+                            h('span', { className: 'rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-bold text-[#475569]' }, pri),
+                            h('span', { className: 'rounded-full border border-[#E2E8F4] bg-[#FAFBFD] px-2 py-0.5 text-[10.5px] font-semibold text-[#334155]' }, dst)
+                          )
+                        );
+                      })
+                    )
+              )
+            )
+          )
+        );
+        portals.push((ReactDOM && ReactDOM.createPortal && document.body) ? ReactDOM.createPortal(verOverlay, document.body) : verOverlay);
+      }
+
+      // 4. Version Editor Modal (when clicking Edit Release inside Version Detail)
+      if (editingVersionModal && window.VersionEditorModal) {
+        portals.push(h(window.VersionEditorModal, {
+          key: 'daily-ver-editor',
+          open: true,
+          editingVersion: editingVersionModal,
+          defaultSystem: editingVersionModal.system || '智链平台',
+          items: items,
+          versionRecords: versionRecords,
+          onClose: function () { setEditingVersionModal(null); },
+          onSave: function (payload) {
+            onSaveVersion(payload);
+            setEditingVersionModal(null);
+            if (payload && payload.versionNo) setModalVersionNo(payload.versionNo);
+          },
+          onDelete: function (rec) {
+            onDeleteVersion(rec);
+            setEditingVersionModal(null);
+            setModalVersionNo('');
+          }
+        }));
+      }
+
+      return portals;
+    };
+
+    // ====================================================
     // Mode 2: Embedded Weekly Report View (100% reuse)
     // ====================================================
     if (mode === 'weekly' && window.WeeklyReviewView) {
@@ -518,9 +851,11 @@
               type: 'button',
               onClick: function () { setMode('daily'); },
               className: 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[#DCE4F2] bg-white px-3 text-[12px] font-medium text-[#334155] shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:border-[#0022AB]/40 hover:text-[#0022AB] transition'
-            }, '← Back to Daily'),
+            }, tr('← Back to Daily', '← 返回今日')),
             h('span', { className: 'text-[11.5px] text-[#94A3B8]' },
-              isFriday ? '周五周会汇报模式 · 数据实时聚合' : '周报模块（每周五自动在 Daily 顶部提醒）'
+              isFriday
+                ? tr('Friday Weekly Review · Live Data', '周五周会汇报模式 · 数据实时聚合')
+                : tr('Weekly Report (auto-prompted every Friday)', '周报模块（每周五自动在今日页提醒）')
             )
           )
         ),
@@ -529,21 +864,30 @@
           versionRecords: versionRecords,
           dailyAffairs: dailyAffairs,
           dailySpecials: dailySpecials,
-          onOpenItem: onOpenItem,
+          onOpenItem: openSpecModal,
           onOpenSpecial: onOpenSpecial,
-          onOpenVersion: onOpenVersion,
+          onOpenVersion: openVersionModal,
           onSaveVersion: onSaveVersion,
           onDeleteVersion: onDeleteVersion,
-          onOpenTasks: onOpenTasks
-        })
+          onOpenTasks: function (taskId) {
+            if (taskId) openTaskModal(taskId);
+            else onOpenTasks();
+          }
+        }),
+        renderInPlaceModals()
       );
     }
 
     // ====================================================
     // Mode 1: Daily Focus Workspace
     // ====================================================
-    var dateHeading = WEEKDAYS_EN[now.getDay()] + ', ' + MONTHS_EN[now.getMonth()] + ' ' + now.getDate();
-    var dateSub = MONTHS_FULL_EN[now.getMonth()] + ' ' + now.getDate() + ', ' + now.getFullYear() + ' · ' + weekInfo.weekKey;
+    var isZh = Boolean(window.KorinI18n && window.KorinI18n.isZh());
+    var dateHeading = isZh
+      ? ((now.getMonth() + 1) + '月' + now.getDate() + '日 ' + WEEKDAYS_ZH[now.getDay()])
+      : (WEEKDAYS_EN[now.getDay()] + ', ' + MONTHS_EN[now.getMonth()] + ' ' + now.getDate());
+    var dateSub = isZh
+      ? (now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekInfo.weekKey)
+      : (MONTHS_FULL_EN[now.getMonth()] + ' ' + now.getDate() + ', ' + now.getFullYear() + ' · ' + weekInfo.weekKey);
 
     return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pt-6 pb-28 space-y-6 animate-fadeIn' },
       // 1. Editorial Header
@@ -556,9 +900,9 @@
           h('div', { className: 'mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-[#64748B] tabular-nums' },
             h('span', null, dateSub),
             h('span', { className: 'text-[#CBD5E1]' }, '·'),
-            h('span', null, todayFocusTasks.length + ' focus'),
-            shippingRadar.length > 0 && h('span', { className: 'text-[#0022AB] font-medium' }, '· ' + shippingRadar.length + ' shipping soon'),
-            activeBlockers.length > 0 && h('span', { className: 'text-[#C2410C] font-medium' }, '· ' + activeBlockers.length + ' blocker' + (activeBlockers.length > 1 ? 's' : ''))
+            h('span', null, tr(todayFocusTasks.length + ' focus', todayFocusTasks.length + ' 项今日聚焦')),
+            shippingRadar.length > 0 && h('span', { className: 'text-[#0022AB] font-medium' }, tr('· ' + shippingRadar.length + ' shipping soon', '· ' + shippingRadar.length + ' 项近期发版/验收')),
+            activeBlockers.length > 0 && h('span', { className: 'text-[#C2410C] font-medium' }, tr('· ' + activeBlockers.length + ' blocker' + (activeBlockers.length > 1 ? 's' : ''), '· ' + activeBlockers.length + ' 项卡点'))
           )
         ),
 
@@ -579,7 +923,7 @@
               h('line', { x1: '16', y1: '13', x2: '8', y2: '13' }),
               h('line', { x1: '16', y1: '17', x2: '8', y2: '17' })
             ),
-            h('span', null, isFriday ? 'Weekly Report · 周五汇报' : 'Weekly Report')
+            h('span', null, isFriday ? tr('Weekly Report · Friday', '本周周报 · 周五汇报') : tr('Weekly Report', '周报视图'))
           )
         )
       ),
@@ -591,12 +935,15 @@
         h('div', { className: 'flex flex-wrap items-center justify-between gap-4' },
           h('div', { className: 'space-y-1' },
             h('div', { className: 'flex items-center gap-2' },
-              h('span', { className: 'rounded-full bg-[#0022AB] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase' }, 'Friday Weekly Review'),
+              h('span', { className: 'rounded-full bg-[#0022AB] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase' }, tr('Friday Weekly Review', '周五周会汇报')),
               h('span', { className: 'text-[11.5px] font-medium text-[#475569] tabular-nums' }, weekInfo.weekKey + ' · ' + weekInfo.weekStart + ' – ' + weekInfo.weekEnd)
             ),
-            h('div', { className: 'text-[15px] font-bold text-[#0F172A]' }, '本周周会汇报已就绪'),
+            h('div', { className: 'text-[15px] font-bold text-[#0F172A]' }, tr('Your weekly review report is ready', '本周周会汇报已就绪')),
             h('div', { className: 'text-[12px] text-[#475569] tabular-nums' },
-              '上线/可验收 ' + weeklyPreviewStats.readyCount + ' 项 · 进行中需求 ' + weeklyPreviewStats.inProgCount + ' 项 · 本周已完成待办 ' + weeklyPreviewStats.doneThisWeek + ' 项'
+              tr(
+                weeklyPreviewStats.readyCount + ' shipping/UAT · ' + weeklyPreviewStats.inProgCount + ' in progress · ' + weeklyPreviewStats.doneThisWeek + ' tasks done this week',
+                '上线/可验收 ' + weeklyPreviewStats.readyCount + ' 项 · 进行中需求 ' + weeklyPreviewStats.inProgCount + ' 项 · 本周已完成待办 ' + weeklyPreviewStats.doneThisWeek + ' 项'
+              )
             )
           ),
           h('div', { className: 'flex items-center gap-2' },
@@ -604,12 +951,12 @@
               type: 'button',
               onClick: function () { setMode('weekly'); },
               className: 'inline-flex h-9 items-center gap-1.5 rounded-full bg-[#0022AB] px-4 text-[12.5px] font-semibold text-white shadow-[0_4px_12px_rgba(0,34,171,0.22)] hover:bg-[#00187A] transition cursor-pointer'
-            }, '打开本周汇报 →'),
+            }, tr('Open Weekly Report →', '打开本周汇报 →')),
             h('button', {
               type: 'button',
               onClick: function () { setFridayDismissed(true); },
               className: 'rounded-full px-2.5 py-1.5 text-[11.5px] font-medium text-[#64748B] hover:bg-white/80 hover:text-[#334155] transition cursor-pointer'
-            }, '收起')
+            }, tr('Dismiss', '收起'))
           )
         )
       ),
@@ -629,7 +976,7 @@
             value: quickText,
             disabled: adding,
             onChange: function (e) { setQuickText(e.target.value); },
-            placeholder: '输入今日待办，回车直接生成（如：下午找研发对完 CLI 接入方案）...',
+            placeholder: tr('Add a task for today and press Enter (e.g. Align CLI integration plan with engineering)...', '输入今日待办，回车直接生成（如：下午找研发对完 CLI 接入方案）...'),
             className: 'h-9 flex-1 bg-transparent text-[13.5px] font-medium text-[#0F172A] placeholder:font-normal placeholder:text-[#94A3B8] outline-none'
           }),
           h('button', {
@@ -640,15 +987,15 @@
                 ? 'bg-[#F1F5F9] text-[#94A3B8] cursor-not-allowed'
                 : 'bg-[#0022AB] text-white hover:bg-[#00187A] cursor-pointer shadow-[0_2px_8px_rgba(0,34,171,0.2)]'
             )
-          }, adding ? '生成中...' : '添加今日')
+          }, adding ? tr('Adding...', '生成中...') : tr('Add Today', '添加今日'))
         ),
         h('div', { className: 'mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F5F9] pt-2 pl-9' },
           h('div', { className: 'flex items-center gap-1.5 text-[11px]' },
-            h('span', { className: 'text-[#94A3B8]' }, '象限:'),
+            h('span', { className: 'text-[#94A3B8]' }, tr('Priority:', '象限:')),
             [
-              { id: 'auto', label: 'AI 自动' },
-              { id: 'q1', label: 'Q1 紧急重要' },
-              { id: 'q2', label: 'Q2 重要' }
+              { id: 'auto', label: tr('AI Auto', 'AI 自动') },
+              { id: 'q1', label: tr('Q1 Urgent & Important', 'Q1 紧急重要') },
+              { id: 'q2', label: tr('Q2 Important', 'Q2 重要') }
             ].map(function (opt) {
               var active = quickQuadrant === opt.id;
               return h('button', {
@@ -663,7 +1010,7 @@
               }, opt.label);
             })
           ),
-          h('span', { className: 'text-[10.5px] text-[#94A3B8] tabular-nums' }, '默认截止：今天 (' + todayStr.slice(5) + ')')
+          h('span', { className: 'text-[10.5px] text-[#94A3B8] tabular-nums' }, tr('Default due: Today (' + todayStr.slice(5) + ')', '默认截止：今天 (' + todayStr.slice(5) + ')'))
         )
       ),
 
@@ -678,22 +1025,17 @@
             h('div', { className: 'flex items-center justify-between gap-2' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
-                h('h2', { className: 'text-[15px] font-bold tracking-[-0.01em] text-[#0F172A]' }, "Today's Focus"),
+                h('h2', { className: 'text-[15px] font-bold tracking-[-0.01em] text-[#0F172A]' }, tr("Today's Focus", '今日聚焦')),
                 h('span', { className: 'rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[11px] font-semibold text-[#0022AB] tabular-nums' }, todayFocusTasks.length)
-              ),
-              h('button', {
-                type: 'button',
-                onClick: onOpenTasks,
-                className: 'text-[11.5px] font-medium text-[#64748B] hover:text-[#0022AB] transition cursor-pointer'
-              }, otherActiveCount > 0 ? ('All Tasks (+' + otherActiveCount + ') →') : 'Open Task →')
+              )
             ),
 
             loadingTasks
-              ? h('div', { className: 'py-8 text-center text-[12px] text-[#94A3B8]' }, 'Loading tasks...')
+              ? h('div', { className: 'py-8 text-center text-[12px] text-[#94A3B8]' }, tr('Loading tasks...', '正在加载任务...'))
               : todayFocusTasks.length === 0
                 ? h('div', { className: 'rounded-[12px] border border-dashed border-[#DFE6F3] bg-[#F8FAFD] py-9 text-center space-y-1' },
-                    h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, '今日待办已清空'),
-                    h('p', { className: 'text-[11.5px] text-[#94A3B8]' }, '可以在上方输入框直接记录今天要推进的事项')
+                    h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, tr('All clear for today', '今日待办已清空')),
+                    h('p', { className: 'text-[11.5px] text-[#94A3B8]' }, tr('Use the input above to add what you plan to tackle today', '可以在上方输入框直接记录今天要推进的事项'))
                   )
                 : h('div', { className: 'divide-y divide-[#F1F5F9]' },
                     todayFocusTasks.map(function (t) {
@@ -708,7 +1050,7 @@
                       },
                         h('button', {
                           type: 'button',
-                          title: '标记完成',
+                          title: tr('Mark as done', '标记完成'),
                           onClick: function () { handleToggleTask(t, true); },
                           className: 'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[#CBD5E1] bg-white hover:border-[#0022AB] hover:bg-[#EEF3FE] transition cursor-pointer'
                         }),
@@ -716,15 +1058,15 @@
                           h('div', { className: 'flex flex-wrap items-center gap-1.5' },
                             h('button', {
                               type: 'button',
-                              onClick: onOpenTasks,
+                              onClick: function () { openTaskModal(t); },
                               className: 'text-left text-[13.5px] font-semibold text-[#0F172A] hover:text-[#0022AB] transition leading-snug cursor-pointer'
-                            }, t.title || '未命名任务'),
+                            }, t.title || tr('Untitled Task', '未命名任务')),
                             isOverdue && h('span', {
                               className: 'rounded-full border border-[#FECDD3] bg-[#FFF1F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#BE123C] tabular-nums'
-                            }, '逾期 ' + dl.slice(5)),
+                            }, tr('Overdue ' + dl.slice(5), '逾期 ' + dl.slice(5))),
                             isToday && h('span', {
                               className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-1.5 py-0.5 text-[10px] font-semibold text-[#0022AB]'
-                            }, 'Today'),
+                            }, tr('Today', '今天')),
                             t.quadrant === 'urgent_important' && h('span', {
                               className: 'rounded-full border px-1.5 py-0.5 text-[10px] font-semibold',
                               style: { backgroundColor: qMeta.bg, color: qMeta.color, borderColor: qMeta.border }
@@ -756,21 +1098,25 @@
             },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'text-[11px] text-[#94A3B8]' }, showCompleted ? '▾' : '▸'),
-                h('span', { className: 'text-[12.5px] font-semibold text-[#475569]' }, 'Completed Today'),
+                h('span', { className: 'text-[12.5px] font-semibold text-[#475569]' }, tr('Completed Today', '今日已完成')),
                 h('span', { className: 'rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10.5px] font-semibold text-[#047857] tabular-nums' }, completedTodayTasks.length)
               ),
-              h('span', { className: 'text-[11px] text-[#94A3B8]' }, showCompleted ? '收起' : '展开')
+              h('span', { className: 'text-[11px] text-[#94A3B8]' }, showCompleted ? tr('Hide', '收起') : tr('Show', '展开'))
             ),
             showCompleted && h('div', { className: 'mt-2.5 divide-y divide-[#F1F5F9] border-t border-[#F1F5F9] pt-2' },
               completedTodayTasks.map(function (t) {
                 return h('div', { key: t.id, className: 'flex items-center gap-2.5 py-2' },
                   h('button', {
                     type: 'button',
-                    title: '取消完成',
+                    title: tr('Reopen task', '取消完成'),
                     onClick: function () { handleToggleTask(t, false); },
                     className: 'flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full bg-[#10B981] text-[10px] font-bold text-white cursor-pointer'
                   }, '✓'),
-                  h('span', { className: 'text-[12.5px] text-[#94A3B8] line-through truncate' }, t.title)
+                  h('button', {
+                    type: 'button',
+                    onClick: function () { openTaskModal(t); },
+                    className: 'text-left text-[12.5px] text-[#94A3B8] line-through truncate hover:text-[#0022AB] transition cursor-pointer'
+                  }, t.title)
                 );
               })
             )
@@ -785,12 +1131,12 @@
             h('div', { className: 'flex items-center justify-between gap-2' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'h-3.5 w-1 rounded-full bg-[#0022AB]' }),
-                h('h3', { className: 'text-[13.5px] font-bold text-[#0F172A]' }, 'Shipping & UAT')
+                h('h3', { className: 'text-[13.5px] font-bold text-[#0F172A]' }, tr('Shipping & UAT', '发版与验收'))
               ),
-              h('span', { className: 'text-[10.5px] font-medium text-[#94A3B8]' }, '近 3 天')
+              h('span', { className: 'text-[10.5px] font-medium text-[#94A3B8]' }, tr('Next 3 days', '近 3 天'))
             ),
             shippingRadar.length === 0
-              ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3.5 text-[11.5px] text-[#64748B]' }, 'All clear — 未来 3 天无待验收或发版事项')
+              ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3.5 text-[11.5px] text-[#64748B]' }, tr('All clear — no releases or UAT in the next 3 days', '未来 3 天无待验收或发版事项'))
               : h('div', { className: 'space-y-2' },
                   shippingRadar.map(function (ev) {
                     var isRel = ev.eventType === 'Release';
@@ -799,8 +1145,8 @@
                       key: ev.key,
                       type: 'button',
                       onClick: function () {
-                        if (ev.kind === 'version' && ev.versionNo) onOpenVersion(ev.versionNo);
-                        else if (ev.item) onOpenItem(ev.item);
+                        if (ev.kind === 'version' && ev.versionNo) openVersionModal(ev.versionNo);
+                        else if (ev.item) openSpecModal(ev.item);
                       },
                       className: 'flex w-full items-start justify-between gap-2.5 rounded-[12px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2.5 text-left hover:border-[#0022AB]/30 hover:bg-[#F5F8FF] transition cursor-pointer'
                     },
@@ -810,7 +1156,7 @@
                             className: 'rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none ' + (
                               isRel ? 'bg-[#EEF3FE] text-[#0022AB]' : 'bg-[#FEF3C7] text-[#B45309]'
                             )
-                          }, isRel ? 'Release' : 'UAT'),
+                          }, isRel ? tr('Release', '发版') : tr('UAT', '验收')),
                           h('span', { className: 'truncate text-[12.5px] font-semibold text-[#0F172A]' }, ev.title)
                         ),
                         h('div', { className: 'text-[11px] text-[#64748B] truncate' }, ev.subtitle)
@@ -830,25 +1176,25 @@
             h('div', { className: 'flex items-center justify-between gap-2' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'h-3.5 w-1 rounded-full bg-[#EA580C]' }),
-                h('h3', { className: 'text-[13.5px] font-bold text-[#0F172A]' }, 'Active Blockers')
+                h('h3', { className: 'text-[13.5px] font-bold text-[#0F172A]' }, tr('Active Blockers', '当前卡点'))
               ),
               activeBlockers.length > 0 && h('span', { className: 'rounded-full bg-[#FFF7ED] px-2 py-0.5 text-[10.5px] font-semibold text-[#C2410C] tabular-nums' }, activeBlockers.length)
             ),
             activeBlockers.length === 0
-              ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3 text-[11.5px] text-[#64748B]' }, 'No active blockers')
+              ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3 text-[11.5px] text-[#64748B]' }, tr('No active blockers', '当前无阻塞卡点'))
               : h('div', { className: 'space-y-2' },
                   activeBlockers.slice(0, 6).map(function (b) {
                     return h('button', {
                       key: b.id,
                       type: 'button',
                       onClick: function () {
-                        if (b.kind === 'task') onOpenTasks();
-                        else if (b.item) onOpenItem(b.item);
+                        if (b.kind === 'task') openTaskModal(b.task || String(b.id || '').replace(/^task_/, ''));
+                        else if (b.item) openSpecModal(b.item);
                       },
                       className: 'w-full rounded-[12px] border border-[#FED7AA]/70 bg-[#FFFBF7] px-3 py-2.5 text-left hover:border-[#EA580C]/50 hover:bg-[#FFF7ED] transition cursor-pointer space-y-1'
                     },
                       h('div', { className: 'flex items-center gap-1.5' },
-                        b.systemShort && h('span', { className: 'shrink-0 rounded bg-white px-1.5 py-0.5 text-[9.5px] font-semibold text-[#475569] border border-[#E2E8F0]' }, b.systemShort),
+                        b.systemShort && h('span', { className: 'shrink-0 rounded bg-white px-1.5 py-0.5 text-[9.5px] font-semibold text-[#475569] border border-[#E2E8F0]' }, b.systemShort === 'Task' ? tr('Task', '任务') : b.systemShort),
                         h('span', { className: 'truncate text-[12px] font-semibold text-[#0F172A]' }, b.title)
                       ),
                       h('div', { className: 'text-[11px] text-[#C2410C] line-clamp-2 leading-relaxed' }, b.blocker)
@@ -862,23 +1208,23 @@
             h('div', { className: 'flex items-center justify-between gap-2' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'h-3.5 w-1 rounded-full bg-[#B88655]' }),
-                h('h3', { className: 'text-[13.5px] font-bold text-[#0F172A]' }, 'Waiting On')
+                h('h3', { className: 'text-[13.5px] font-bold text-[#0F172A]' }, tr('Waiting On', '等待他人'))
               ),
               waitingTasks.length > 0 && h('span', { className: 'rounded-full bg-[#FFFBEB] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309] tabular-nums' }, waitingTasks.length)
             ),
             waitingTasks.length === 0
-              ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3 text-[11.5px] text-[#64748B]' }, '暂无等待他人反馈的事项')
+              ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3 text-[11.5px] text-[#64748B]' }, tr('No items waiting on others', '暂无等待他人反馈的事项'))
               : h('div', { className: 'space-y-2' },
                   waitingTasks.map(function (t) {
                     var waitingNote = t.blockerType !== 'blocker' ? getTaskBlockNote(t) : '';
                     var flagBadges = [];
-                    if (Number(t.meetingStage) === 1) flagBadges.push('待约会');
-                    if (Number(t.materialsPending) === 1) flagBadges.push('待收材料');
+                    if (Number(t.meetingStage) === 1) flagBadges.push(tr('Need Meeting', '待约会'));
+                    if (Number(t.materialsPending) === 1) flagBadges.push(tr('Need Docs', '待收材料'));
                     var people = Array.isArray(t.stakeholders) && t.stakeholders.length ? t.stakeholders.join(' / ') : '';
                     return h('button', {
                       key: t.id,
                       type: 'button',
-                      onClick: onOpenTasks,
+                      onClick: function () { openTaskModal(t); },
                       className: 'w-full rounded-[12px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2 text-left hover:border-[#B88655]/40 hover:bg-[#FFFDF9] transition cursor-pointer space-y-1'
                     },
                       h('div', { className: 'text-[12px] font-semibold text-[#0F172A] line-clamp-1' }, t.title),
@@ -897,7 +1243,8 @@
                 )
           )
         )
-      )
+      ),
+      renderInPlaceModals()
     );
   }
 

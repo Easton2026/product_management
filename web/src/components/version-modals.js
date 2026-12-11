@@ -335,6 +335,29 @@
       return pages;
     }
 
+    var derivedDates = useMemo(function () {
+      var idMap = {};
+      (selectedIds || []).forEach(function (id) { idMap[String(id)] = true; });
+      var accs = [];
+      var rels = [];
+      (items || []).forEach(function (it) {
+        if (!it || !idMap[String(it.id)]) return;
+        var df = it.demand_fields || {};
+        var st = String(df.status || it.status || '').trim();
+        if (st.indexOf('取消') >= 0 || st.indexOf('作废') >= 0) return;
+        var a = extractIsoDate(df.acceptance_date);
+        var r = extractIsoDate(df.planned_launch_date || df.expected_launch_date);
+        if (a) accs.push(a);
+        if (r) rels.push(r);
+      });
+      accs.sort();
+      rels.sort();
+      return {
+        acceptanceDate: accs.length ? accs[accs.length - 1] : '',
+        launchDate: rels.length ? rels[rels.length - 1] : ''
+      };
+    }, [selectedIds, items]);
+
     if (!open) return null;
 
     function toggleDemand(id) {
@@ -358,8 +381,8 @@
         pureVersionNo: cleanBody,
         system: system,
         status: status,
-        acceptanceDate: acceptanceDate,
-        launchDate: launchDate,
+        acceptanceDate: derivedDates.acceptanceDate || acceptanceDate,
+        launchDate: derivedDates.launchDate || launchDate,
         reviewDate: reviewDate,
         note: note.trim(),
         linkedDemandIds: selectedIds
@@ -438,22 +461,44 @@
 
             h('div', { className: 'grid grid-cols-2 gap-3' },
               h('div', null,
-                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#475569]' }, 'UAT Date'),
-                h(window.KorinDateInput, {
-                  value: acceptanceDate,
-                  onChange: setAcceptanceDate,
-                  className: 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px]',
-                  valueClassName: 'font-medium text-[#334155]'
-                })
+                h('label', { className: 'mb-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-[#475569]' },
+                  h('span', null, 'UAT Date'),
+                  derivedDates.acceptanceDate && h('span', {
+                    title: 'Auto-calculated from the latest UAT Date of active linked specs',
+                    className: 'rounded-full bg-[#EEF3FE] px-1.5 py-0.2 text-[9.5px] font-semibold text-[#0022AB]'
+                  }, 'Auto')
+                ),
+                derivedDates.acceptanceDate
+                  ? h('div', {
+                      title: 'Derived from latest UAT Date among linked specs',
+                      className: 'flex h-[34px] w-full items-center rounded-[10px] border border-[#E2E8F4] bg-[#F1F5F9]/75 px-2.5 text-[12px] font-semibold text-[#334155] tabular-nums'
+                    }, derivedDates.acceptanceDate)
+                  : h(window.KorinDateInput, {
+                      value: acceptanceDate,
+                      onChange: setAcceptanceDate,
+                      className: 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px]',
+                      valueClassName: 'font-medium text-[#334155]'
+                    })
               ),
               h('div', null,
-                h('label', { className: 'mb-1 block text-[11.5px] font-semibold text-[#0022AB]' }, 'Release Date'),
-                h(window.KorinDateInput, {
-                  value: launchDate,
-                  onChange: setLaunchDate,
-                  className: 'h-[34px] w-full rounded-[10px] border border-[#C7D7FE] bg-white px-2.5 text-[12px]',
-                  valueClassName: 'font-semibold text-[#0022AB]'
-                })
+                h('label', { className: 'mb-1 flex items-center gap-1.5 text-[11.5px] font-semibold text-[#0022AB]' },
+                  h('span', null, 'Release Date'),
+                  derivedDates.launchDate && h('span', {
+                    title: 'Auto-calculated from the latest Release Date of active linked specs',
+                    className: 'rounded-full bg-[#EEF3FE] px-1.5 py-0.2 text-[9.5px] font-semibold text-[#0022AB]'
+                  }, 'Auto')
+                ),
+                derivedDates.launchDate
+                  ? h('div', {
+                      title: 'Derived from latest Release Date among linked specs',
+                      className: 'flex h-[34px] w-full items-center rounded-[10px] border border-[#D4E1FC] bg-[#EEF3FE]/65 px-2.5 text-[12px] font-bold text-[#0022AB] tabular-nums'
+                    }, derivedDates.launchDate)
+                  : h(window.KorinDateInput, {
+                      value: launchDate,
+                      onChange: setLaunchDate,
+                      className: 'h-[34px] w-full rounded-[10px] border border-[#C7D7FE] bg-white px-2.5 text-[12px]',
+                      valueClassName: 'font-semibold text-[#0022AB]'
+                    })
               )
             ),
 

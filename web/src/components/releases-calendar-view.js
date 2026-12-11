@@ -23,6 +23,9 @@
   var WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var trStatus = function (s) { return window.KorinLabels ? window.KorinLabels.status(s) : s; };
+  function tr(en, zh) {
+    return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
+  }
 
   function getSystemMeta(sys) {
     if (window.KorinSystems) {
@@ -264,6 +267,16 @@
     var _toast = useState('');
     var toast = _toast[0], setToast = _toast[1];
 
+    var _visibleTypes = useState({ release: true, uat: true, sit: true, dispatch: true });
+    var visibleTypes = _visibleTypes[0], setVisibleTypes = _visibleTypes[1];
+    function toggleEventType(key) {
+      setVisibleTypes(function (prev) {
+        var next = Object.assign({}, prev);
+        next[key] = !prev[key];
+        return next;
+      });
+    }
+
     var inflightSigRef = useRef({});
     var initializedAnchorRef = useRef(false);
 
@@ -290,6 +303,9 @@
           system: String(it.tags || '业务中台').trim(),
           moduleText: String(f.system_module || f.module || '').trim(),
           businessSides: businessSides,
+          dispatchDate: extractIsoDate(f.dispatch_date),
+          devDate: extractIsoDate(f.dev_date),
+          sitDate: extractIsoDate(f.sit_date),
           acceptanceDate: extractIsoDate(f.acceptance_date),
           releaseDate: extractIsoDate(f.planned_launch_date || f.expected_launch_date),
           remark: remark,
@@ -319,16 +335,17 @@
         }).map(toDemandSummaryObj);
         linked.forEach(function (d) { claimedDemandIds[String(d.id)] = true; });
 
-        var launchDate = extractIsoDate(f.actual_launch_time || v.actual_launch_time || f.planned_launch_time || v.planned_launch_time || f.target_date || v.target_date);
-        if (!launchDate) {
-          var dRels = linked.map(function (d) { return d.releaseDate; }).filter(Boolean).sort();
-          if (dRels.length) launchDate = dRels[dRels.length - 1];
-        }
-        var acceptanceDate = extractIsoDate(f.dev_test_time || f.acceptance_time || f.acceptance_date);
-        if (!acceptanceDate) {
-          var dAccs = linked.map(function (d) { return d.acceptanceDate; }).filter(Boolean).sort();
-          if (dAccs.length) acceptanceDate = dAccs[dAccs.length - 1];
-        }
+        var activeLinked = linked.filter(function (d) {
+          return d.status.indexOf('取消') < 0 && d.status.indexOf('作废') < 0;
+        });
+        var dRels = activeLinked.map(function (d) { return d.releaseDate; }).filter(Boolean).sort();
+        var dAccs = activeLinked.map(function (d) { return d.acceptanceDate; }).filter(Boolean).sort();
+        var derivedLaunch = dRels.length ? dRels[dRels.length - 1] : '';
+        var derivedAcceptance = dAccs.length ? dAccs[dAccs.length - 1] : '';
+        var fallbackLaunch = extractIsoDate(f.actual_launch_time || v.actual_launch_time || f.planned_launch_time || v.planned_launch_time || f.target_date || v.target_date);
+        var fallbackAcceptance = extractIsoDate(f.dev_test_time || f.acceptance_time || f.acceptance_date);
+        var launchDate = derivedLaunch || fallbackLaunch;
+        var acceptanceDate = derivedAcceptance || fallbackAcceptance;
 
         var key = sys + '::' + verNo;
         map[key] = {
@@ -339,6 +356,8 @@
           status: normalizeVersionStatus(v.status || f.status),
           launchDate: launchDate,
           acceptanceDate: acceptanceDate,
+          launchAuto: Boolean(derivedLaunch),
+          acceptanceAuto: Boolean(derivedAcceptance),
           reviewDate: extractIsoDate(f.review_time),
           linkedDemands: linked,
           record: v,
@@ -371,8 +390,11 @@
 
       Object.keys(virtualBuckets).forEach(function (key) {
         var b = virtualBuckets[key];
-        var rels = b.demands.map(function (d) { return d.releaseDate; }).filter(Boolean).sort();
-        var accs = b.demands.map(function (d) { return d.acceptanceDate; }).filter(Boolean).sort();
+        var activeDemands = b.demands.filter(function (d) {
+          return d.status.indexOf('取消') < 0 && d.status.indexOf('作废') < 0;
+        });
+        var rels = activeDemands.map(function (d) { return d.releaseDate; }).filter(Boolean).sort();
+        var accs = activeDemands.map(function (d) { return d.acceptanceDate; }).filter(Boolean).sort();
         var allDone = b.demands.length > 0 && b.demands.every(function (d) { return d.status === '已上线'; });
         var anyUat = b.demands.some(function (d) { return d.status === '验收中'; });
         var anyTesting = b.demands.some(function (d) { return d.status === '测试中'; });
@@ -387,6 +409,8 @@
           status: derivedStatus,
           launchDate: rels.length ? rels[rels.length - 1] : '',
           acceptanceDate: accs.length ? accs[accs.length - 1] : '',
+          launchAuto: Boolean(rels.length),
+          acceptanceAuto: Boolean(accs.length),
           reviewDate: '',
           linkedDemands: b.demands,
           record: null,
@@ -571,12 +595,55 @@
     var acceptByDate = useMemo(function () {
       var map = {};
       allVersions.forEach(function (v) {
-        if (!v.acceptanceDate || v.acceptanceDate === v.launchDate) return;
+        if (!v.acceptanceDate) return;
         if (!map[v.acceptanceDate]) map[v.acceptanceDate] = [];
         map[v.acceptanceDate].push(v);
       });
       return map;
     }, [allVersions]);
+
+    var demandEventsByDate = useMemo(function () {
+      var dispatchMap = {};
+      var sitMap = {};
+      var standaloneUatMap = {};
+      var versionedDemandIds = {};
+      allVersions.forEach(function (v) {
+        (v.linkedDemands || []).forEach(function (d) {
+          versionedDemandIds[String(d.id)] = true;
+        });
+      });
+
+      (items || []).forEach(function (it) {
+        if (!it) return;
+        var sys = String(it.tags || '').trim();
+        var isDem = window.KorinSystems ? window.KorinSystems.isDemandSystem(sys) : (['业务中台', '智链平台', '技术中台'].indexOf(sys) >= 0);
+        if (!isDem) return;
+        if (activeSystem && sys !== activeSystem) return;
+        var f = it.demand_fields || {};
+        var st = String(f.status || it.status || '').trim();
+        if (st.indexOf('取消') >= 0 || st.indexOf('作废') >= 0) return;
+
+        var title = cleanDemandTitle(it.title || '未命名需求') || String(it.title || '未命名需求');
+        var dispatchDate = extractIsoDate(f.dispatch_date);
+        var sitDate = extractIsoDate(f.sit_date);
+        var uatDate = extractIsoDate(f.acceptance_date);
+
+        if (dispatchDate) {
+          if (!dispatchMap[dispatchDate]) dispatchMap[dispatchDate] = [];
+          dispatchMap[dispatchDate].push({ id: String(it.id), title: title, system: sys, item: it });
+        }
+        if (sitDate) {
+          if (!sitMap[sitDate]) sitMap[sitDate] = [];
+          sitMap[sitDate].push({ id: String(it.id), title: title, system: sys, item: it });
+        }
+        if (uatDate && !versionedDemandIds[String(it.id)]) {
+          if (!standaloneUatMap[uatDate]) standaloneUatMap[uatDate] = [];
+          standaloneUatMap[uatDate].push({ id: String(it.id), title: title, system: sys, item: it });
+        }
+      });
+
+      return { dispatchMap: dispatchMap, sitMap: sitMap, standaloneUatMap: standaloneUatMap };
+    }, [items, allVersions, activeSystem]);
 
     var undatedVersions = useMemo(function () {
       return allVersions.filter(function (v) { return !v.launchDate; });
@@ -695,11 +762,11 @@
               type: 'button',
               onClick: onBackToBacklog,
               className: 'rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-[#64748B] hover:text-[#0F172A] transition-all'
-            }, 'Backlog'),
+            }, tr('Backlog', '需求列表')),
             h('button', {
               type: 'button',
               className: 'rounded-full bg-[#0F172A] px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-white shadow-[0_2px_8px_rgba(15,23,42,0.18)] transition-all'
-            }, 'Releases')
+            }, tr('Releases', '发版日历'))
           )
         ),
         h('div', { className: 'flex items-center gap-2.5 shrink-0' },
@@ -710,7 +777,7 @@
               setEditorOpen(true);
             },
             className: 'h-[34px] px-4 rounded-full bg-[#0022AB] hover:bg-[#00187A] text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(0,34,171,0.22)] transition-all'
-          }, '+ New Release')
+          }, tr('+ New Release', '+ 新建版本'))
         )
       ),
 
@@ -739,19 +806,45 @@
                 type: 'button',
                 onClick: function () { setAnchorDate(new Date()); },
                 className: 'h-7 rounded-full border border-[#E2E8F4] bg-white px-3 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB]/35 hover:text-[#0022AB] transition-colors'
-              }, 'Today'),
+              }, tr('Today', '今天')),
               h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5' },
                 h('button', {
                   type: 'button',
                   onClick: function () { setCalMode('month'); },
                   className: 'rounded-full px-2.5 py-1 text-[11.5px] transition-all ' + (calMode === 'month' ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]' : 'font-medium text-[#64748B] hover:text-[#0F172A]')
-                }, 'Month'),
+                }, tr('Month', '月')),
                 h('button', {
                   type: 'button',
                   onClick: function () { setCalMode('week'); },
                   className: 'rounded-full px-2.5 py-1 text-[11.5px] transition-all ' + (calMode === 'week' ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]' : 'font-medium text-[#64748B] hover:text-[#0F172A]')
-                }, 'Week')
+                }, tr('Week', '周'))
               )
+            ),
+            h('div', { className: 'flex flex-wrap items-center gap-1.5' },
+              [
+                { key: 'release', label: tr('Release', '上线'), dot: '#0022AB', activeBg: '#EEF3FE', activeBorder: '#C7D7FE', activeText: '#0022AB' },
+                { key: 'uat', label: tr('UAT', '验收'), dot: '#0D9488', activeBg: '#F0FDFA', activeBorder: '#99F6E4', activeText: '#0F766E' },
+                { key: 'sit', label: 'SIT', dot: '#D97706', activeBg: '#FFFBEB', activeBorder: '#FDE68A', activeText: '#B45309' },
+                { key: 'dispatch', label: tr('Dispatch', '需求下发'), dot: '#6366F1', activeBg: '#EEF2FF', activeBorder: '#C7D2FE', activeText: '#4338CA' }
+              ].map(function (opt) {
+                var on = Boolean(visibleTypes[opt.key]);
+                return h('button', {
+                  key: opt.key,
+                  type: 'button',
+                  onClick: function () { toggleEventType(opt.key); },
+                  style: on
+                    ? { backgroundColor: opt.activeBg, borderColor: opt.activeBorder, color: opt.activeText }
+                    : undefined,
+                  className: 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer ' +
+                    (on ? '' : 'border-[#E2E8F4] bg-white text-[#94A3B8] hover:text-[#475569]')
+                },
+                  h('span', {
+                    className: 'h-1.5 w-1.5 rounded-full',
+                    style: { backgroundColor: on ? opt.dot : '#CBD5E1' }
+                  }),
+                  opt.label
+                );
+              })
             )
           ),
 
@@ -769,7 +862,12 @@
           h('div', { className: 'grid grid-cols-7 divide-x divide-y divide-[#EEF2F8]' },
             calendarDays.map(function (cell) {
               var isToday = cell.ymd === todayStr;
-              var dayReleases = launchByDate[cell.ymd] || [];
+              var dayReleases = visibleTypes.release ? (launchByDate[cell.ymd] || []) : [];
+              var dayUatVersions = visibleTypes.uat ? (acceptByDate[cell.ymd] || []) : [];
+              var dayUatDemands = visibleTypes.uat ? (demandEventsByDate.standaloneUatMap[cell.ymd] || []) : [];
+              var daySits = visibleTypes.sit ? (demandEventsByDate.sitMap[cell.ymd] || []) : [];
+              var dayDispatches = visibleTypes.dispatch ? (demandEventsByDate.dispatchMap[cell.ymd] || []) : [];
+              var totalDayEvents = dayReleases.length + dayUatVersions.length + dayUatDemands.length + daySits.length + dayDispatches.length;
 
               return h('div', {
                 key: cell.ymd,
@@ -784,11 +882,15 @@
                         ? 'bg-[#0022AB] text-white shadow-[0_2px_6px_rgba(0,34,171,0.28)]'
                         : cell.inCurrentMonth ? 'text-[#334155]' : 'text-[#CBD5E1]')
                   }, calMode === 'week' ? (cell.monthNum + '/' + cell.dayNum) : cell.dayNum),
-                  dayReleases.length > 0 && h('span', { className: 'text-[10px] font-medium text-[#94A3B8] tabular-nums' }, dayReleases.length + ' rel')
+                  totalDayEvents > 0 && h('span', { className: 'text-[10px] font-medium text-[#94A3B8] tabular-nums' },
+                    dayReleases.length > 0 && totalDayEvents === dayReleases.length
+                      ? (dayReleases.length + ' rel')
+                      : (totalDayEvents + ' evt')
+                  )
                 ),
 
                 (function () {
-                  var isCompact = calMode === 'month' && dayReleases.length >= 2;
+                  var isCompact = calMode === 'month' && totalDayEvents >= 2;
                   return h('div', { className: 'flex flex-col ' + (isCompact ? 'gap-1' : 'gap-1.5') },
                     dayReleases.map(function (v) {
                       var selected = selectedVersion && selectedVersion.versionKey === v.versionKey;
@@ -798,7 +900,7 @@
                       var isGen = Boolean(generatingKeys[v.versionKey]);
 
                       return h('button', {
-                        key: v.versionKey,
+                        key: 'rel-' + v.versionKey,
                         type: 'button',
                         onClick: function () { setSelectedKey(v.versionKey); },
                         style: {
@@ -836,6 +938,66 @@
                             : ('mt-1 text-[10.5px] leading-snug text-[#475569] ' + (calMode === 'week' ? 'line-clamp-4' : 'line-clamp-2'))),
                           title: summaryText
                         }, isGen ? 'Summarizing...' : summaryText)
+                      );
+                    }),
+
+                    // UAT chips (version-level)
+                    dayUatVersions.map(function (v) {
+                      var selected = selectedVersion && selectedVersion.versionKey === v.versionKey;
+                      return h('button', {
+                        key: 'uat-v-' + v.versionKey,
+                        type: 'button',
+                        title: 'UAT · ' + v.displayName,
+                        onClick: function () { setSelectedKey(v.versionKey); },
+                        className: 'flex w-full items-center gap-1.5 rounded-[7px] border px-2 py-1 text-left text-[10.5px] transition-all cursor-pointer ' +
+                          (selected
+                            ? 'border-[#0D9488] bg-[#CCFBF1]/80 text-[#0F766E] font-semibold'
+                            : 'border-[#99F6E4] bg-[#F0FDFA] text-[#0F766E] hover:border-[#0D9488]')
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#0D9488] px-1 py-0.2 text-[9px] font-bold text-white leading-tight' }, 'UAT'),
+                        h('span', { className: 'truncate font-medium tabular-nums' }, v.displayName)
+                      );
+                    }),
+
+                    // UAT chips (standalone unversioned demands)
+                    dayUatDemands.map(function (d) {
+                      return h('button', {
+                        key: 'uat-d-' + d.id,
+                        type: 'button',
+                        title: 'UAT · ' + d.title,
+                        onClick: function () { onOpenDemand(d.item); },
+                        className: 'flex w-full items-center gap-1.5 rounded-[7px] border border-[#99F6E4] bg-[#F0FDFA] px-2 py-1 text-left text-[10.5px] text-[#0F766E] hover:border-[#0D9488] transition-all cursor-pointer'
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#0D9488] px-1 py-0.2 text-[9px] font-bold text-white leading-tight' }, 'UAT'),
+                        h('span', { className: 'truncate font-medium' }, d.title)
+                      );
+                    }),
+
+                    // SIT chips (demand-level)
+                    daySits.map(function (d) {
+                      return h('button', {
+                        key: 'sit-' + d.id,
+                        type: 'button',
+                        title: 'SIT · ' + d.title,
+                        onClick: function () { onOpenDemand(d.item); },
+                        className: 'flex w-full items-center gap-1.5 rounded-[7px] border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 text-left text-[10.5px] text-[#B45309] hover:border-[#D97706] transition-all cursor-pointer'
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#D97706] px-1 py-0.2 text-[9px] font-bold text-white leading-tight' }, 'SIT'),
+                        h('span', { className: 'truncate font-medium' }, d.title)
+                      );
+                    }),
+
+                    // Dispatch chips (demand-level)
+                    dayDispatches.map(function (d) {
+                      return h('button', {
+                        key: 'disp-' + d.id,
+                        type: 'button',
+                        title: 'Dispatch · ' + d.title,
+                        onClick: function () { onOpenDemand(d.item); },
+                        className: 'flex w-full items-center gap-1.5 rounded-[7px] border border-[#C7D2FE] bg-[#EEF2FF] px-2 py-1 text-left text-[10.5px] text-[#4338CA] hover:border-[#6366F1] transition-all cursor-pointer'
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#6366F1] px-1 py-0.2 text-[9px] font-bold text-white leading-tight' }, tr('PRD', '下发')),
+                        h('span', { className: 'truncate font-medium' }, d.title)
                       );
                     })
                   );
@@ -951,8 +1113,14 @@
 
                     h('div', { className: 'grid grid-cols-2 gap-2' },
                       h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
-                        h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, 'UAT Date'),
-                        v.record
+                        h('div', { className: 'flex items-center justify-between gap-1 text-[10.5px] text-[#94A3B8]' },
+                          h('span', null, 'UAT Date'),
+                          v.acceptanceAuto && h('span', {
+                            title: 'Auto-calculated from the latest UAT Date among active linked specs',
+                            className: 'rounded-full bg-[#EEF3FE] px-1.5 py-0.2 text-[9px] font-semibold text-[#0022AB]'
+                          }, 'Auto')
+                        ),
+                        (v.record && !v.acceptanceAuto)
                           ? h(window.KorinDateInput, {
                               value: v.acceptanceDate || '',
                               onChange: function (val) { onUpdateVersionDates(v.record, { acceptanceDate: val }); },
@@ -960,11 +1128,20 @@
                               className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11.5px] hover:border-[#CBD5E7] hover:bg-white',
                               valueClassName: 'font-semibold text-[#334155]'
                             })
-                          : h('div', { className: 'mt-0.5 text-[12px] font-semibold text-[#334155] tabular-nums' }, v.acceptanceDate || 'TBD')
+                          : h('div', {
+                              title: v.acceptanceAuto ? 'Derived from latest UAT Date among linked specs' : undefined,
+                              className: 'mt-0.5 text-[12px] font-semibold text-[#334155] tabular-nums'
+                            }, v.acceptanceDate || 'TBD')
                       ),
                       h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
-                        h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, 'Release Date'),
-                        v.record
+                        h('div', { className: 'flex items-center justify-between gap-1 text-[10.5px] text-[#94A3B8]' },
+                          h('span', null, 'Release Date'),
+                          v.launchAuto && h('span', {
+                            title: 'Auto-calculated from the latest Release Date among active linked specs',
+                            className: 'rounded-full bg-[#EEF3FE] px-1.5 py-0.2 text-[9px] font-semibold text-[#0022AB]'
+                          }, 'Auto')
+                        ),
+                        (v.record && !v.launchAuto)
                           ? h(window.KorinDateInput, {
                               value: v.launchDate || '',
                               onChange: function (val) { onUpdateVersionDates(v.record, { launchDate: val }); },
@@ -972,7 +1149,10 @@
                               className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11.5px] hover:border-[#CBD5E7] hover:bg-white',
                               valueClassName: 'font-bold text-[#0022AB]'
                             })
-                          : h('div', { className: 'mt-0.5 text-[12px] font-bold text-[#0022AB] tabular-nums' }, v.launchDate || 'TBD')
+                          : h('div', {
+                              title: v.launchAuto ? 'Derived from latest Release Date among linked specs' : undefined,
+                              className: 'mt-0.5 text-[12px] font-bold text-[#0022AB] tabular-nums'
+                            }, v.launchDate || 'TBD')
                       )
                     ),
 

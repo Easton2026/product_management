@@ -33,6 +33,39 @@ window.__ModuleLoader__.load({
 
     function KorinDeskWorkbench(props) {
       const hidden = Boolean(props && props.hidden);
+      const iframeRef = React.useRef(null);
+
+      React.useEffect(() => {
+        if (hidden) return undefined;
+        const onKeyDown = (e) => {
+          if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+          const activeEl = document.activeElement;
+          if (
+            activeEl &&
+            activeEl !== iframeRef.current &&
+            (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT' || activeEl.isContentEditable)
+          ) {
+            return;
+          }
+          const k = e.key;
+          const c = e.code;
+          let action = '';
+          if (k === '-' || k === '_' || c === 'Minus' || c === 'NumpadSubtract') action = 'out';
+          else if (k === '=' || k === '+' || c === 'Equal' || c === 'NumpadAdd') action = 'in';
+          else if (k === '0' || c === 'Digit0' || c === 'Numpad0') action = 'reset';
+          if (!action) return;
+          const win = iframeRef.current && iframeRef.current.contentWindow;
+          if (!win) return;
+          e.preventDefault();
+          e.stopPropagation();
+          try {
+            win.postMessage({ type: 'korin-desk:zoom', action }, window.location.origin);
+          } catch {}
+        };
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => window.removeEventListener('keydown', onKeyDown, true);
+      }, [hidden]);
+
       return h(
         'div',
         {
@@ -47,6 +80,7 @@ window.__ModuleLoader__.load({
           },
         },
         h('iframe', {
+          ref: iframeRef,
           src: ENTRY_URL,
           title: 'Korin Desk',
           style: {

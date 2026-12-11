@@ -7,6 +7,9 @@
   var useEffect = React.useEffect;
   var useMemo = React.useMemo;
   var useRef = React.useRef;
+  function tr(en, zh) {
+    return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
+  }
 
   function pad2(n) {
     return n < 10 ? '0' + n : '' + n;
@@ -654,13 +657,13 @@
             style: { background: '#ECFDF5', color: '#059669' },
             className: 'flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold'
           }, '3'),
-          h('h3', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, 'Completed This Week')
+          h('h3', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, tr('Completed This Week', '本周已完成任务'))
         ),
-        affairs.length > 0 && h('span', { className: 'text-[12px] text-[#059669] tabular-nums' }, affairs.length + (affairs.length === 1 ? ' item' : ' items'))
+        affairs.length > 0 && h('span', { className: 'text-[12px] text-[#059669] tabular-nums' }, tr(affairs.length + (affairs.length === 1 ? ' item' : ' items'), affairs.length + ' 项'))
       ),
 
       affairs.length === 0
-        ? h('div', { className: 'rounded-[14px] border border-[#E9EEF5] bg-white px-5 py-4 text-[13px] text-[#94A3B8]' }, 'No completed tasks this week')
+        ? h('div', { className: 'rounded-[14px] border border-[#E9EEF5] bg-white px-5 py-4 text-[13px] text-[#94A3B8]' }, tr('No completed tasks this week', '本周暂无已完成任务'))
         : h('div', { className: 'overflow-hidden rounded-[14px] border border-[#E5ECF8] bg-white divide-y divide-[#F1F5F9]' },
             affairs.map(function (item) {
               var doneShort = item.completedDate ? item.completedDate.slice(5).replace('-', '/') : '';
@@ -669,7 +672,7 @@
                 key: item.key,
                 type: 'button',
                 onClick: function () {
-                  if (item.kind === 'pz' && onOpenTasks) onOpenTasks();
+                  if (item.kind === 'pz' && onOpenTasks) onOpenTasks(item.pzId || '');
                   else if (item.itemId && onOpenItemById) onOpenItemById(item.itemId);
                 },
                 className: 'group flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition hover:bg-[#F7FDF9]'
@@ -739,13 +742,13 @@
             style: { background: '#EEF2FF', color: '#0022AB' },
             className: 'flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold'
           }, '4'),
-          h('h3', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, 'Ongoing Tasks')
+          h('h3', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, tr('Ongoing Tasks', '进行中任务'))
         ),
-        affairs.length > 0 && h('span', { className: 'text-[12px] text-[#94A3B8] tabular-nums' }, affairs.length + (affairs.length === 1 ? ' item' : ' items') + ' · by due date')
+        affairs.length > 0 && h('span', { className: 'text-[12px] text-[#94A3B8] tabular-nums' }, tr(affairs.length + (affairs.length === 1 ? ' item' : ' items') + ' · by due date', affairs.length + ' 项 · 按截止日期排序'))
       ),
 
       groups.length === 0
-        ? h('div', { className: 'rounded-[14px] border border-[#E9EEF5] bg-white px-5 py-4 text-[13px] text-[#94A3B8]' }, 'No ongoing tasks this week')
+        ? h('div', { className: 'rounded-[14px] border border-[#E9EEF5] bg-white px-5 py-4 text-[13px] text-[#94A3B8]' }, tr('No ongoing tasks this week', '本周暂无进行中任务'))
         : h('div', { className: 'overflow-hidden rounded-[14px] border border-[#E5ECF8] bg-white divide-y divide-[#EEF2F8]' },
             groups.map(function (g) {
               return h('div', { key: g.key },
@@ -762,7 +765,7 @@
                       key: item.key,
                       type: 'button',
                       onClick: function () {
-                        if (item.kind === 'pz' && onOpenTasks) onOpenTasks();
+                        if (item.kind === 'pz' && onOpenTasks) onOpenTasks(item.pzId || '');
                         else if (item.itemId && onOpenItemById) onOpenItemById(item.itemId);
                       },
                       className: 'group flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition hover:bg-[#F8FAFF]'
@@ -1446,7 +1449,7 @@
 
     var openPillTarget = function (p) {
       if (p.kind === 'pz' && onOpenTasks) {
-        onOpenTasks();
+        onOpenTasks(p.pzId || '');
         return;
       }
       if (p.kind === 'special' && onOpenSpecial) {
@@ -1483,10 +1486,10 @@
       h('header', { className: 'space-y-1.5' },
         h('div', { className: 'flex flex-wrap items-end justify-between gap-4' },
           h('div', null,
-            h('h1', { className: 'text-[26px] font-bold tracking-[-0.03em] text-[#0F172A]' }, selectedWeek.weekKey + ' Weekly Review'),
+            h('h1', { className: 'text-[26px] font-bold tracking-[-0.03em] text-[#0F172A]' }, selectedWeek.weekKey + tr(' Weekly Review', ' 本周汇报')),
             h('div', { className: 'mt-1 flex items-center gap-2 text-[13px] text-[#64748B] tabular-nums' },
               h('span', null, selectedWeek.weekStart + ' – ' + selectedWeek.weekEnd),
-              isCurrentWeek && h('span', { className: 'rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, 'This Week')
+              isCurrentWeek && h('span', { className: 'rounded-full bg-[#EEF2FF] px-2 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, tr('This Week', '本周'))
             )
           ),
 
@@ -1496,10 +1499,10 @@
               type: 'button',
               onClick: function () { setNoticeOpen(function (v) { return !v; }); },
               className: 'inline-flex h-8 items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3 text-[12px] font-semibold text-[#0022AB] transition hover:border-[#0022AB] hover:bg-[#E0E9FE]'
-            }, '+ Notice'),
+            }, tr('+ Notice', '+ 重点同步')),
             h('button', {
               type: 'button',
-              title: 'Previous week',
+              title: tr('Previous week', '上一周'),
               onClick: function () { setSelectedWeek(function (w) { return shiftWeekMeta(w, -1); }); },
               className: 'flex h-8 w-8 items-center justify-center rounded-full hover:bg-white hover:text-[#0F172A] transition'
             }, '‹'),
@@ -1508,12 +1511,12 @@
               onClick: function () { setHistoryOpen(function (v) { return !v; }); },
               className: 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-3.5 text-[12.5px] font-medium text-[#334155] shadow-[0_2px_8px_rgba(15,23,42,0.03)] transition hover:border-[#0022AB]/40 hover:text-[#0022AB]'
             },
-              h('span', null, 'History'),
+              h('span', null, tr('History', '历史周报')),
               h('span', { className: 'text-[10px] opacity-70' }, '▾')
             ),
             h('button', {
               type: 'button',
-              title: 'Next week',
+              title: tr('Next week', '下一周'),
               onClick: function () { setSelectedWeek(function (w) { return shiftWeekMeta(w, 1); }); },
               className: 'flex h-8 w-8 items-center justify-center rounded-full hover:bg-white hover:text-[#0F172A] transition'
             }, '›'),
@@ -1521,7 +1524,7 @@
               type: 'button',
               onClick: function () { setSelectedWeek(currentWeekMeta); },
               className: 'ml-1 text-[12.5px] font-medium text-[#0022AB] hover:underline'
-            }, 'Today'),
+            }, tr('This Week', '回到本周')),
 
             historyOpen && h('div', {
               className: 'absolute right-0 top-[40px] z-50 w-[280px] rounded-[18px] border border-[#E2E8F0] bg-white p-2 shadow-[0_18px_44px_rgba(15,23,42,0.12)]'
@@ -1784,10 +1787,10 @@
       h('section', { className: 'space-y-5' },
         h(VersionDemandGroupCard, {
           index: '1',
-          title: 'Released & Ready for UAT',
+          title: tr('Released & Ready for UAT', '本周上线与可验收'),
           accentBg: '#ECFDF5',
           accentColor: '#059669',
-          emptyText: 'No released or UAT-ready specs this week',
+          emptyText: tr('No released or UAT-ready specs this week', '本周暂无上线或可验收需求'),
           versionGroups: launchedVersionGroups,
           showItemStatus: false,
           onOpenItemById: function (itemId) { openPillTarget({ itemId: itemId }); },
@@ -1796,10 +1799,10 @@
 
         h(VersionDemandGroupCard, {
           index: '2',
-          title: 'In-Progress Specs',
+          title: tr('In-Progress Specs', '推进中需求'),
           accentBg: '#FFF7ED',
           accentColor: '#EA580C',
-          emptyText: 'No in-progress specs this week',
+          emptyText: tr('No in-progress specs this week', '本周暂无推进中需求'),
           versionGroups: inProgressVersionGroups,
           showItemStatus: true,
           onOpenItemById: function (itemId) { openPillTarget({ itemId: itemId }); },
@@ -1821,7 +1824,10 @@
 
       // Quiet Centered Footer
       h('footer', { className: 'pt-2 text-center text-[12px] text-[#94A3B8]' },
-        totalCount + ' items total' + (affectedGroupCount > 0 ? (' · ' + affectedGroupCount + ' business groups impacted') : '') + ' · Auto-archived weekly'
+        tr(
+          totalCount + ' items total' + (affectedGroupCount > 0 ? (' · ' + affectedGroupCount + ' business groups impacted') : '') + ' · Auto-archived weekly',
+          '共 ' + totalCount + ' 项' + (affectedGroupCount > 0 ? (' · 涉及 ' + affectedGroupCount + ' 个业务方') : '') + ' · 每周自动归档'
+        )
       ),
 
       // New Version Editor Modal (same as Releases page)

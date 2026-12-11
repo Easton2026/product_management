@@ -6,6 +6,9 @@
   var useState = React.useState;
   var useMemo = React.useMemo;
   var useRef = React.useRef;
+  function tr(en, zh) {
+    return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
+  }
 
   var KIND_LIST = [
     { id: 'agenda', label: '待聊', en: 'Agenda', bg: '#EEF3FE', color: '#0022AB', border: '#C7D7FE' },
@@ -204,7 +207,7 @@
       onCreateInboxItem(newItem);
       setText('');
       if (tab === 'done') setTab('open');
-      showToast('已记入 Inbox');
+      showToast(tr('Saved to Inbox', '已记入收集箱'));
       if (inputRef.current) inputRef.current.focus();
     };
 
@@ -309,17 +312,17 @@
       h('header', { className: 'flex flex-wrap items-end justify-between gap-4' },
         h('div', null,
           h('div', { className: 'flex items-center gap-2.5' },
-            h('h1', { className: 'text-[26px] font-bold tracking-[-0.03em] text-[#0F172A]' }, 'Inbox'),
-            h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#0022AB] tabular-nums' }, openRows.length + ' open'),
+            h('h1', { className: 'text-[26px] font-bold tracking-[-0.03em] text-[#0F172A]' }, tr('Inbox', '收集箱')),
+            h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#0022AB] tabular-nums' }, tr(openRows.length + ' open', openRows.length + ' 项待处理')),
             toast && h('span', { className: 'rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-semibold text-[#147A56]' }, toast)
           ),
-          h('p', { className: 'mt-1 text-[12.5px] text-[#64748B]' }, 'Ideas, feedback & 1:1 talking points · capture quickly, promote to Task or Spec anytime')
+          h('p', { className: 'mt-1 text-[12.5px] text-[#64748B]' }, tr('Ideas, feedback & 1:1 talking points · capture quickly, promote to Task or Spec anytime', '灵感、反馈与 1:1 议题 · 随手记录，随时转为任务或需求'))
         ),
         h('button', {
           type: 'button',
           onClick: onOpenTasks,
           className: 'text-[12px] font-medium text-[#64748B] hover:text-[#0022AB] transition cursor-pointer'
-        }, 'Go to Task →')
+        }, tr('Go to Task →', '前往任务列表 →'))
       ),
 
       // 2. Full-width Quick Capture Bar
@@ -351,8 +354,10 @@
             value: text,
             onChange: function (e) { setText(e.target.value); },
             placeholder: kind === 'agenda'
-              ? '记录下次见面要聊的议题，回车直接入表...'
-              : (kind === 'feedback' ? '记录业务方或用户反馈，回车入表...' : '记录一个产品灵感或半成品想法，回车入表...'),
+              ? tr('Add a 1:1 or meeting talking point and press Enter...', '记录下次见面要聊的议题，回车直接入表...')
+              : (kind === 'feedback'
+                  ? tr('Add stakeholder or user feedback and press Enter...', '记录业务方或用户反馈，回车入表...')
+                  : tr('Capture a product idea or rough note and press Enter...', '记录一个产品灵感或半成品想法，回车入表...')),
             className: 'h-9 min-w-[220px] flex-1 bg-transparent px-1.5 text-[13.5px] font-medium text-[#0F172A] placeholder:font-normal placeholder:text-[#94A3B8] outline-none'
           }),
 
@@ -364,7 +369,7 @@
               value: person,
               list: 'inbox-known-people',
               onChange: function (e) { setPerson(e.target.value); },
-              placeholder: '关联人 (选填)',
+              placeholder: tr('Person (optional)', '关联人 (选填)'),
               className: 'w-[100px] bg-transparent text-[12px] text-[#0F172A] placeholder:text-[#94A3B8] outline-none'
             }),
             h('datalist', { id: 'inbox-known-people' },
@@ -381,12 +386,12 @@
                 ? 'bg-[#F1F5F9] text-[#94A3B8] cursor-not-allowed'
                 : 'bg-[#0022AB] text-white hover:bg-[#00187A] cursor-pointer shadow-[0_2px_8px_rgba(0,34,171,0.2)]'
             )
-          }, '记一条')
+          }, tr('Capture', '记一条'))
         ),
 
         // Quick-pick known people chips
         knownPeople.length > 0 && h('div', { className: 'flex flex-wrap items-center gap-1.5 border-t border-[#F1F5F9] pt-2 text-[11px]' },
-          h('span', { className: 'text-[#94A3B8]' }, '常用对象:'),
+          h('span', { className: 'text-[#94A3B8]' }, tr('Frequent:', '常用对象:')),
           knownPeople.map(function (p) {
             var active = person.trim() === p;
             return h('button', {
@@ -482,7 +487,7 @@
       visibleRows.length === 0
         ? h('div', { className: 'rounded-[16px] border border-dashed border-[#C7D3E8] bg-white/80 py-14 text-center space-y-1.5' },
             h('div', { className: 'text-[13.5px] font-semibold text-[#334155]' },
-              tab === 'done' ? '暂无已处理记录' : 'Inbox 空空如也'
+              tab === 'done' ? tr('No processed items yet', '暂无已处理记录') : tr('Inbox is empty', '收集箱空空如也')
             ),
             h('p', { className: 'text-[12px] text-[#94A3B8]' },
               '开会前冒出的待聊事项、业务方随口反馈、产品灵感，都可以直接在上方敲一行记下来'

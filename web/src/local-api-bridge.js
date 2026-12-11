@@ -4,7 +4,8 @@
 
   window.KorinLabels = {
     status: function (s) {
-      var map = {
+      var isZh = Boolean(window.KorinI18n && window.KorinI18n.isZh());
+      var enMap = {
         '规划中': 'Planned',
         '需求中': 'Planned',
         '研发中': 'In Dev',
@@ -13,22 +14,40 @@
         '已上线': 'Released',
         '已发生产': 'Released',
         '已取消': 'Canceled',
+        '推进中': 'In Progress',
         '进行中': 'In Progress',
         '处理中': 'In Progress',
         '已完成': 'Done'
       };
+      var zhMap = {
+        'Planned': '规划中',
+        'In Dev': '研发中',
+        'Testing': '测试中',
+        'UAT': '验收中',
+        'Released': '已上线',
+        'Live': '已上线',
+        'Canceled': '已取消',
+        'In Progress': '推进中',
+        'Done': '已完成',
+        '需求中': '规划中',
+        '已发生产': '已上线',
+        '处理中': '进行中'
+      };
       var key = String(s || '').trim();
-      return map[key] || key;
+      if (isZh) return zhMap[key] || key;
+      return enMap[key] || key;
     },
     system: function (s) {
-      var map = {
+      var isZh = Boolean(window.KorinI18n && window.KorinI18n.isZh());
+      var enMap = {
         '智链平台': 'IChain',
         '业务中台': 'Biz',
         '技术中台': 'Tech',
         '全部系统': 'All'
       };
       var key = String(s || '').trim();
-      return map[key] || key;
+      if (isZh) return key === 'All' ? '全部系统' : key;
+      return enMap[key] || key;
     }
   };
 

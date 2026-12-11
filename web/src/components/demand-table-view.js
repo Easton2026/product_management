@@ -7,6 +7,9 @@
   var useEffect = React.useEffect;
   var useRef = React.useRef;
 
+  function tr(en, zh) {
+    return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
+  }
   function trStatus(s) {
     return (window.KorinLabels && window.KorinLabels.status) ? window.KorinLabels.status(s) : s;
   }
@@ -310,12 +313,17 @@
           var moduleText = String(f.system_module || f.module || '').trim();
           var modules = splitModules(moduleText);
           var milestone = String(it.special || '').trim();
-          var acceptanceDate = linkedVer
+          var dispatchDate = String(f.dispatch_date || '').slice(0, 10);
+          var devDate = String(f.dev_date || '').slice(0, 10);
+          var sitDate = String(f.sit_date || '').slice(0, 10);
+          var ownAcc = String(f.acceptance_date || '').slice(0, 10);
+          var ownRel = String(f.planned_launch_date || f.expected_launch_date || '').slice(0, 10);
+          var acceptanceDate = ownAcc || (linkedVer
             ? String(vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10)
-            : (version ? String(f.acceptance_date || '').slice(0, 10) : '');
-          var releaseDate = linkedVer
+            : '');
+          var releaseDate = ownRel || (linkedVer
             ? String(vf.planned_launch_time || linkedVer.planned_launch_time || vf.actual_launch_time || linkedVer.actual_launch_time || '').slice(0, 10)
-            : (version ? String(f.planned_launch_date || f.expected_launch_date || '').slice(0, 10) : '');
+            : '');
           var derivedFromAcc = acceptanceDate ? deriveQuarterFromDate(acceptanceDate) : '';
           var quarter = derivedFromAcc || normalizeQuarterFormat(f.wecom_quarter) || deriveQuarterFromDate(releaseDate);
           var remark = extractRemark(it);
@@ -339,6 +347,9 @@
             businessSideText: businessSides.join('、'),
             milestone: milestone,
             quarter: quarter,
+            dispatchDate: dispatchDate,
+            devDate: devDate,
+            sitDate: sitDate,
             acceptanceDate: acceptanceDate,
             releaseDate: releaseDate,
             remark: remark,
@@ -590,16 +601,17 @@
                   className: 'accent-[#0022AB] cursor-pointer'
                 })
               ),
-              h('th', { className: 'min-w-[230px] py-2.5 px-2.5' }, 'Spec / Details'),
-              h('th', { className: 'w-[92px] py-2.5 px-2' }, 'Status'),
-              h('th', { className: 'w-[60px] py-2.5 px-2 text-center' }, 'Priority'),
-              h('th', { className: 'w-[82px] py-2.5 px-2' }, 'Version'),
-              h('th', { className: 'w-[86px] py-2.5 px-2 whitespace-nowrap' }, 'System'),
-              h('th', { className: 'min-w-[140px] py-2.5 px-2' }, 'Module'),
-              h('th', { className: 'min-w-[130px] py-2.5 px-2' }, 'Milestone'),
-              h('th', { className: 'w-[76px] py-2.5 px-2' }, 'Quarter'),
-              h('th', { className: 'w-[108px] py-2.5 px-2' }, 'UAT Date'),
-              h('th', { className: 'w-[108px] py-2.5 pl-2 pr-3' }, 'Release Date')
+              h('th', { className: 'min-w-[230px] py-2.5 px-2.5' }, tr('Spec / Details', '需求 / 详情')),
+              h('th', { className: 'w-[92px] py-2.5 px-2' }, tr('Status', '状态')),
+              h('th', { className: 'w-[60px] py-2.5 px-2 text-center' }, tr('Priority', '优先级')),
+              h('th', { className: 'w-[82px] py-2.5 px-2' }, tr('Version', '版本')),
+              h('th', { className: 'w-[86px] py-2.5 px-2 whitespace-nowrap' }, tr('System', '系统')),
+              h('th', { className: 'min-w-[140px] py-2.5 px-2' }, tr('Module', '模块')),
+              h('th', { className: 'min-w-[130px] py-2.5 px-2' }, tr('Milestone', '里程碑')),
+              h('th', { className: 'w-[76px] py-2.5 px-2' }, tr('Quarter', '季度')),
+              h('th', { className: 'w-[114px] py-2.5 px-2 whitespace-nowrap' }, tr('Dispatch Date', '需求下发')),
+              h('th', { className: 'w-[108px] py-2.5 px-2 whitespace-nowrap' }, tr('UAT Date', '验收时间')),
+              h('th', { className: 'w-[108px] py-2.5 pl-2 pr-3 whitespace-nowrap' }, tr('Release Date', '上线时间'))
             )
           ),
           h('tbody', { className: 'divide-y divide-[#EEF2F8] text-[12px]' },
@@ -827,14 +839,30 @@
                     : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
                 ),
 
-                // Acceptance Date (Derived from Version, Read-Only)
+                // Dispatch Date (Inline Editable)
+                h('td', { className: 'py-2 px-2 align-top whitespace-nowrap' },
+                  window.KorinDateInput
+                    ? h(window.KorinDateInput, {
+                        value: r.dispatchDate || '',
+                        placeholder: '—',
+                        showIcon: 'hover',
+                        onChange: function (val) { onUpdateItem(r.id, { dispatch_date: val }); },
+                        className: 'h-[24px] w-[104px] rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11px] hover:border-[#CBD5E7] hover:bg-white',
+                        valueClassName: r.dispatchDate ? 'font-medium text-[#4F46E5]' : 'text-[#94A3B8]'
+                      })
+                    : (r.dispatchDate
+                        ? h('span', { className: 'text-[11px] font-medium text-[#4F46E5] tabular-nums' }, r.dispatchDate)
+                        : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—'))
+                ),
+
+                // UAT Date
                 h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
                   r.acceptanceDate
                     ? h('span', { className: 'text-[11px] text-[#334155] tabular-nums' }, r.acceptanceDate)
                     : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
                 ),
 
-                  // Release Date (Derived from Version, Read-Only)
+                  // Release Date
                   h('td', { className: 'py-2.5 pl-2 pr-3 align-top whitespace-nowrap' },
                     r.releaseDate
                       ? h('span', { className: 'text-[11px] font-medium text-[#0022AB] tabular-nums' }, r.releaseDate)
@@ -870,8 +898,9 @@
           var isNamedVersion = verKey.indexOf('Unscheduled') !== 0;
           var doneCount = list.filter(function (r) { return r.status === '已上线'; }).length;
           var pct = list.length ? Math.round((doneCount / list.length) * 100) : 0;
-          var accDates = list.map(function (r) { return r.acceptanceDate; }).filter(Boolean).sort();
-          var relDates = list.map(function (r) { return r.releaseDate; }).filter(Boolean).sort();
+          var activeList = list.filter(function (r) { return r.status !== '已取消'; });
+          var accDates = activeList.map(function (r) { return r.acceptanceDate; }).filter(Boolean).sort();
+          var relDates = activeList.map(function (r) { return r.releaseDate; }).filter(Boolean).sort();
           var latestAcc = accDates.length ? accDates[accDates.length - 1] : '';
           var latestRel = relDates.length ? relDates[relDates.length - 1] : '';
 
@@ -1121,12 +1150,12 @@
             h('button', {
               type: 'button',
               className: 'rounded-full bg-[#0F172A] px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-white shadow-[0_2px_8px_rgba(15,23,42,0.18)] transition-all'
-            }, 'Backlog'),
+            }, tr('Backlog', '需求列表')),
             h('button', {
               type: 'button',
               onClick: onOpenReleases,
               className: 'rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] text-[#64748B] hover:text-[#0F172A] transition-all'
-            }, 'Releases')
+            }, tr('Releases', '发版日历'))
           )
         ),
         h('div', { className: 'flex items-center gap-2 shrink-0' },
@@ -1134,17 +1163,17 @@
             type: 'button',
             onClick: onCreateDemand,
             className: 'h-[34px] px-4 rounded-full bg-[#0022AB] hover:bg-[#00187A] text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(0,34,171,0.22)] transition-all cursor-pointer'
-          }, '+ New Spec')
+          }, tr('+ New Spec', '+ 新建需求'))
         )
       ),
 
       // 2. 4 张舒展呼吸感 KPI 卡（固定单行 4 列平铺）
       h('section', { className: 'grid grid-cols-2 gap-3.5 sm:grid-cols-4' },
         [
-          { label: 'All Specs', val: stats.total, note: stats.poolCount + ' unscheduled', accent: '#0F172A', active: !filterStatus && !onlyBlockers && subView === 'all', onClick: function () { setFilterStatus(''); setOnlyBlockers(false); setSubView('all'); } },
-          { label: 'In Dev / UAT', val: stats.activeCount, note: 'Track UAT dates', accent: '#0022AB', active: filterStatus === '测试中', onClick: function () { setFilterStatus(filterStatus === '测试中' ? '' : '测试中'); setOnlyBlockers(false); } },
-          { label: 'Released', val: stats.releasedCount, note: 'Delivered', accent: '#147A56', active: filterStatus === '已上线', onClick: function () { setFilterStatus(filterStatus === '已上线' ? '' : '已上线'); setOnlyBlockers(false); } },
-          { label: 'Blockers', val: stats.blockerCount, note: 'Has blocker note', accent: '#C2410C', active: onlyBlockers, onClick: function () { setOnlyBlockers(!onlyBlockers); setFilterStatus(''); } }
+          { label: tr('All Specs', '全部需求'), val: stats.total, note: tr(stats.poolCount + ' unscheduled', stats.poolCount + ' 项未排期'), accent: '#0F172A', active: !filterStatus && !onlyBlockers && subView === 'all', onClick: function () { setFilterStatus(''); setOnlyBlockers(false); setSubView('all'); } },
+          { label: tr('In Dev / UAT', '研发与测试中'), val: stats.activeCount, note: tr('Track UAT dates', '关注验收节点'), accent: '#0022AB', active: filterStatus === '测试中', onClick: function () { setFilterStatus(filterStatus === '测试中' ? '' : '测试中'); setOnlyBlockers(false); } },
+          { label: tr('Released', '已上线'), val: stats.releasedCount, note: tr('Delivered', '已交付生产'), accent: '#147A56', active: filterStatus === '已上线', onClick: function () { setFilterStatus(filterStatus === '已上线' ? '' : '已上线'); setOnlyBlockers(false); } },
+          { label: tr('Blockers', '存在卡点'), val: stats.blockerCount, note: tr('Has blocker note', '需重点协调'), accent: '#C2410C', active: onlyBlockers, onClick: function () { setOnlyBlockers(!onlyBlockers); setFilterStatus(''); } }
         ].map(function (kpi) {
           return h('button', {
             key: kpi.label,
@@ -1169,9 +1198,9 @@
         h('div', { className: 'flex flex-wrap items-center justify-between gap-3' },
           h('div', { className: 'inline-flex flex-wrap items-center gap-1 rounded-full bg-[#E9EEF7] p-1' },
             [
-              { id: 'all', label: 'All' },
-              { id: 'by_milestone', label: 'By Milestone' },
-              { id: 'pool', label: 'Backlog Pool' }
+              { id: 'all', label: tr('All', '全部') },
+              { id: 'by_milestone', label: tr('By Milestone', '按里程碑') },
+              { id: 'pool', label: tr('Backlog Pool', '未排期池') }
             ].map(function (tab) {
               var active = subView === tab.id;
               return h('button', {

@@ -112,6 +112,15 @@
     var _businessSides = useState([]);
     var businessSides = _businessSides[0], setBusinessSides = _businessSides[1];
 
+    var _dispatchDate = useState('');
+    var dispatchDate = _dispatchDate[0], setDispatchDate = _dispatchDate[1];
+
+    var _devDate = useState('');
+    var devDate = _devDate[0], setDevDate = _devDate[1];
+
+    var _sitDate = useState('');
+    var sitDate = _sitDate[0], setSitDate = _sitDate[1];
+
     var _aiMatching = useState(false);
     var aiMatching = _aiMatching[0], setAiMatching = _aiMatching[1];
 
@@ -138,6 +147,9 @@
       setQuarter('');
       setVersionId('');
       setBusinessSides([]);
+      setDispatchDate('');
+      setDevDate('');
+      setSitDate('');
       setAiMatching(false);
       setAiHint('');
       setError('');
@@ -311,7 +323,10 @@
         quarter: quarter,
         versionId: chosenVer ? chosenVer.id : '',
         versionNo: chosenVer ? chosenVer.versionNo : '',
-        businessSides: businessSides
+        businessSides: businessSides,
+        dispatch_date: dispatchDate,
+        dev_date: devDate,
+        sit_date: sitDate
       });
       if (keepOpen) {
         resetForm(true);
@@ -524,6 +539,40 @@
                   onChange: handleSelectVersion,
                   className: 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] outline-none cursor-pointer'
                 })
+              )
+            ),
+
+            // 阶段时间节点（可选：需求下发 / DEV / SIT）
+            h('div', null,
+              h('label', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, 'Milestones Dates (Optional)'),
+              h('div', { className: 'grid grid-cols-3 gap-2' },
+                h('div', null,
+                  h('div', { className: 'mb-1 text-[10.5px] font-medium text-[#64748B]' }, 'Dispatch'),
+                  h(window.KorinDateInput, {
+                    value: dispatchDate,
+                    onChange: setDispatchDate,
+                    placeholder: 'TBD',
+                    className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2 text-[11.5px]'
+                  })
+                ),
+                h('div', null,
+                  h('div', { className: 'mb-1 text-[10.5px] font-medium text-[#64748B]' }, 'DEV'),
+                  h(window.KorinDateInput, {
+                    value: devDate,
+                    onChange: setDevDate,
+                    placeholder: 'TBD',
+                    className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2 text-[11.5px]'
+                  })
+                ),
+                h('div', null,
+                  h('div', { className: 'mb-1 text-[10.5px] font-medium text-[#64748B]' }, 'SIT'),
+                  h(window.KorinDateInput, {
+                    value: sitDate,
+                    onChange: setSitDate,
+                    placeholder: 'TBD',
+                    className: 'h-[32px] w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2 text-[11.5px]'
+                  })
+                )
               )
             ),
 

@@ -7,6 +7,9 @@
   var useEffect = React.useEffect;
 
   var PLUGIN_VERSION = 'v1.0.1';
+  function tr(en, zh) {
+    return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
+  }
 
   function normalizeMsList(list) {
     return (Array.isArray(list) ? list : []).map(function (m) {
@@ -52,8 +55,9 @@
 
     var api = window.CoreStudioDesktopApi;
 
-    var _activeMenu = useState('systems'); // 'systems' | 'stakeholders' | 'integrations' | 'about'
+    var _activeMenu = useState('general'); // 'general' | 'systems' | 'stakeholders' | 'integrations' | 'about'
     var activeMenu = _activeMenu[0], setActiveMenu = _activeMenu[1];
+    var currentLang = window.KorinI18n ? window.KorinI18n.getLang() : 'en';
 
     // Workspace config state
     var _systems = useState([]);
@@ -428,22 +432,23 @@
 
     var navGroups = [
       {
-        title: 'WORKSPACE',
+        title: tr('WORKSPACE', '工作台'),
         items: [
-          { key: 'systems', label: 'Systems', count: systems.length },
-          { key: 'stakeholders', label: 'Stakeholders', count: stakeholders.length }
+          { key: 'general', label: tr('General', '通用与语言') },
+          { key: 'systems', label: tr('Systems', '系统与模块'), count: systems.length },
+          { key: 'stakeholders', label: tr('Stakeholders', '业务方'), count: stakeholders.length }
         ]
       },
       {
-        title: 'CONNECTIONS',
+        title: tr('CONNECTIONS', '外部集成'),
         items: [
-          { key: 'integrations', label: 'MCP & CLI', count: pzRemoved ? 0 : (pzStatus.ok ? 1 : 0) }
+          { key: 'integrations', label: tr('MCP & CLI', 'MCP 与 CLI'), count: pzRemoved ? 0 : (pzStatus.ok ? 1 : 0) }
         ]
       },
       {
-        title: 'ABOUT',
+        title: tr('ABOUT', '关于'),
         items: [
-          { key: 'about', label: 'About' }
+          { key: 'about', label: tr('About', '版本与更新') }
         ]
       }
     ];
@@ -615,6 +620,53 @@
 
         // RIGHT CONTENT PANEL
         h('main', { className: 'min-w-0 space-y-4' },
+          // General & Language
+          activeMenu === 'general' && h('div', { className: 'space-y-4' },
+            h('section', { className: 'rounded-[20px] border border-[#E2E8F0] bg-white p-6 shadow-[0_4px_20px_rgba(15,23,42,0.03)] space-y-5' },
+              h('div', { className: 'space-y-1' },
+                h('h2', { className: 'text-[16px] font-bold tracking-[-0.015em] text-[#0F172A]' }, tr('Interface Language', '界面语言')),
+                h('p', { className: 'text-[12.5px] text-[#64748B]' }, tr('Switch all system UI labels between English and Simplified Chinese. Your own specs and tasks stay unchanged.', '切换工作台系统界面语言（英文 / 简体中文），仅影响系统菜单与提示，不改动已录入的业务数据。'))
+              ),
+              h('div', { className: 'grid grid-cols-1 sm:grid-cols-2 gap-3' },
+                [
+                  { id: 'en', title: 'English', subtitle: 'Default · Clean English workspace' },
+                  { id: 'zh', title: '简体中文', subtitle: '全量统一中文界面' }
+                ].map(function (opt) {
+                  var selected = currentLang === opt.id;
+                  return h('button', {
+                    key: opt.id,
+                    type: 'button',
+                    onClick: function () {
+                      if (window.KorinI18n) window.KorinI18n.setLang(opt.id);
+                      flashToast(opt.id === 'zh' ? '已切换为简体中文' : 'Switched to English');
+                    },
+                    className: 'flex items-center justify-between rounded-[14px] border p-4 text-left transition-all cursor-pointer ' + (
+                      selected
+                        ? 'border-[#0022AB] bg-[#EEF3FE]/65 shadow-[0_4px_14px_rgba(0,34,171,0.08)]'
+                        : 'border-[#E2E8F0] bg-[#FAFBFD] hover:border-[#94A3B8] hover:bg-white'
+                    )
+                  },
+                    h('div', { className: 'space-y-0.5' },
+                      h('div', { className: 'text-[14px] font-bold ' + (selected ? 'text-[#0022AB]' : 'text-[#0F172A]') }, opt.title),
+                      h('div', { className: 'text-[11.5px] text-[#64748B]' }, opt.subtitle)
+                    ),
+                    h('span', {
+                      className: 'flex h-5 w-5 items-center justify-center rounded-full border text-[11px] font-bold ' + (
+                        selected
+                          ? 'border-[#0022AB] bg-[#0022AB] text-white'
+                          : 'border-[#CBD5E1] bg-white text-transparent'
+                      )
+                    }, '✓')
+                  );
+                })
+              ),
+              h('div', { className: 'rounded-[12px] border border-[#EEF2F8] bg-[#F8FAFD] px-4 py-3 text-[12px] text-[#64748B] flex flex-wrap items-center justify-between gap-2' },
+                h('span', null, tr('Display Zoom Shortcuts (saved per device):', '界面缩放快捷键（本机独立记忆）：')),
+                h('span', { className: 'font-mono text-[11.5px] text-[#334155]' }, 'Cmd/Ctrl + - / + / 0 · Ctrl + Scroll')
+              )
+            )
+          ),
+
           // Systems (Unified Single-Canvas: System Switcher + Info + Modules + Milestones)
           activeMenu === 'systems' && h('div', { className: 'space-y-4' },
             // Top bar: System selector pills + Add System

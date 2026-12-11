@@ -8,6 +8,9 @@
 
   var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   var PRIORITY_OPTIONS = ['P0', 'P1', 'P2', 'P3'];
+  function tr(en, zh) {
+    return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
+  }
   function getSystemOptionsList() {
     return window.KorinSystems ? window.KorinSystems.getSystemIds() : ['业务中台', '智链平台', '技术中台'];
   }
@@ -277,12 +280,17 @@
       return Boolean(versionInput && vNo && vNo === versionInput.toUpperCase());
     }) || null;
     var linkedVerFields = (linkedVersionRec && linkedVersionRec.fields) || {};
-    var acceptanceDate = linkedVersionRec
+    var dispatchDate = String(fields.dispatch_date || '').slice(0, 10);
+    var devDate = String(fields.dev_date || '').slice(0, 10);
+    var sitDate = String(fields.sit_date || '').slice(0, 10);
+    var ownAcceptanceDate = String(fields.acceptance_date || '').slice(0, 10);
+    var ownReleaseDate = String(fields.planned_launch_date || fields.expected_launch_date || '').slice(0, 10);
+    var acceptanceDate = ownAcceptanceDate || (linkedVersionRec
       ? String(linkedVerFields.acceptance_date || linkedVerFields.dev_test_time || linkedVerFields.acceptance_time || '').slice(0, 10)
-      : (versionInput ? String(fields.acceptance_date || '').slice(0, 10) : '');
-    var releaseDate = linkedVersionRec
+      : '');
+    var releaseDate = ownReleaseDate || (linkedVersionRec
       ? String(linkedVerFields.planned_launch_time || linkedVersionRec.planned_launch_time || linkedVerFields.actual_launch_time || linkedVersionRec.actual_launch_time || '').slice(0, 10)
-      : (versionInput ? String(fields.planned_launch_date || fields.expected_launch_date || '').slice(0, 10) : '');
+      : '');
     var derivedQuarter = acceptanceDate ? deriveQuarterFromDate(acceptanceDate) : '';
     var effectiveQuarter = derivedQuarter || normalizeQuarterFormat(quarterInput);
     var modules = splitModules(fields.system_module || fields.module || '');
@@ -1034,15 +1042,31 @@
             // 默认只读展示态（呼吸感、松弛感）
             !editingInfo
               ? h('div', { className: 'space-y-6' },
-                  // 高亮双时间卡（独立双块 + 舒展留白）
-                  h('div', { className: 'grid grid-cols-2 gap-3' },
-                    h('div', { className: 'rounded-[14px] bg-[#F5F8FE] px-4 py-3.5' },
-                      h('div', { className: 'text-[11px] font-medium text-[#64748B]' }, 'UAT Date'),
-                      h('div', { className: 'mt-1.5 text-[14.5px] font-bold text-[#0F172A] tabular-nums' }, acceptanceDate || 'TBD')
+                  // 高亮双时间卡（起点：需求下发 + 终点：上线时间）+ 中间阶段三节点（DEV / SIT / UAT）
+                  h('div', { className: 'space-y-2.5' },
+                    h('div', { className: 'grid grid-cols-2 gap-3' },
+                      h('div', { className: 'rounded-[14px] bg-[#F5F8FE] px-4 py-3.5' },
+                        h('div', { className: 'text-[11px] font-medium text-[#64748B]' }, tr('Dispatch Date', '需求下发时间')),
+                        h('div', { className: 'mt-1.5 text-[14.5px] font-bold tabular-nums ' + (dispatchDate ? 'text-[#0F172A]' : 'text-[#94A3B8]') }, dispatchDate || tr('TBD', '待定'))
+                      ),
+                      h('div', { className: 'rounded-[14px] bg-[#F0F5FF] px-4 py-3.5' },
+                        h('div', { className: 'text-[11px] font-medium text-[#0022AB]/80' }, tr('Release Date', '上线时间')),
+                        h('div', { className: 'mt-1.5 text-[14.5px] font-bold text-[#0022AB] tabular-nums' }, releaseDate || tr('TBD', '待定'))
+                      )
                     ),
-                    h('div', { className: 'rounded-[14px] bg-[#F0F5FF] px-4 py-3.5' },
-                      h('div', { className: 'text-[11px] font-medium text-[#0022AB]/80' }, 'Release Date'),
-                      h('div', { className: 'mt-1.5 text-[14.5px] font-bold text-[#0022AB] tabular-nums' }, releaseDate || 'TBD')
+                    h('div', { className: 'grid grid-cols-3 gap-2' },
+                      h('div', { className: 'rounded-[11px] border border-[#EEF2F8] bg-[#FAFBFD] px-2.5 py-2' },
+                        h('div', { className: 'text-[10.5px] font-medium text-[#64748B]' }, tr('DEV', 'DEV 时间')),
+                        h('div', { className: 'mt-1 text-[12px] font-semibold tabular-nums ' + (devDate ? 'text-[#0F172A]' : 'text-[#94A3B8]') }, devDate || tr('TBD', '待定'))
+                      ),
+                      h('div', { className: 'rounded-[11px] border border-[#EEF2F8] bg-[#FAFBFD] px-2.5 py-2' },
+                        h('div', { className: 'text-[10.5px] font-medium text-[#64748B]' }, tr('SIT', 'SIT 时间')),
+                        h('div', { className: 'mt-1 text-[12px] font-semibold tabular-nums ' + (sitDate ? 'text-[#B45309]' : 'text-[#94A3B8]') }, sitDate || tr('TBD', '待定'))
+                      ),
+                      h('div', { className: 'rounded-[11px] border border-[#EEF2F8] bg-[#FAFBFD] px-2.5 py-2' },
+                        h('div', { className: 'text-[10.5px] font-medium text-[#64748B]' }, tr('UAT', '验收时间')),
+                        h('div', { className: 'mt-1 text-[12px] font-semibold tabular-nums ' + (acceptanceDate ? 'text-[#0F766E]' : 'text-[#94A3B8]') }, acceptanceDate || tr('TBD', '待定'))
+                      )
                     )
                   ),
 
@@ -1123,6 +1147,68 @@
                   )
                 )
               : h('div', { className: 'space-y-3' },
+                  // Schedule Dates (Dispatch / Release + DEV / SIT / UAT)
+                  h('div', { className: 'space-y-2 rounded-[12px] border border-[#E6ECF6] bg-[#FAFBFD] p-2.5' },
+                    h('div', { className: 'grid grid-cols-2 gap-2' },
+                      h('div', null,
+                        h('label', { className: 'mb-1 block text-[10.5px] font-semibold text-[#64748B]' }, tr('Dispatch Date', '需求下发时间')),
+                        h(window.KorinDateInput, {
+                          value: dispatchDate,
+                          placeholder: tr('TBD', '待定'),
+                          onChange: function (val) { saveFieldPatch({ dispatch_date: val || '' }, {}, tr('Dispatch Date updated', '已更新需求下发时间')); },
+                          className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-white px-2 text-[11.5px]'
+                        })
+                      ),
+                      h('div', null,
+                        h('label', { className: 'mb-1 block text-[10.5px] font-semibold text-[#0022AB]' }, tr('Release Date', '上线时间')),
+                        h(window.KorinDateInput, {
+                          value: ownReleaseDate || releaseDate || '',
+                          placeholder: tr('TBD', '待定'),
+                          onChange: function (val) {
+                            saveFieldPatch({ planned_launch_date: val || '', expected_launch_date: val || '' }, {}, tr('Release Date updated', '已更新上线时间'));
+                          },
+                          className: 'h-[30px] w-full rounded-[8px] border border-[#D4DFEE] bg-white px-2 text-[11.5px]'
+                        })
+                      )
+                    ),
+                    h('div', { className: 'grid grid-cols-3 gap-1.5' },
+                      h('div', null,
+                        h('label', { className: 'mb-1 block text-[10.5px] font-medium text-[#64748B]' }, tr('DEV', 'DEV 时间')),
+                        h(window.KorinDateInput, {
+                          value: devDate,
+                          placeholder: tr('TBD', '待定'),
+                          onChange: function (val) { saveFieldPatch({ dev_date: val || '' }, {}, tr('DEV Date updated', '已更新 DEV 时间')); },
+                          className: 'h-[28px] w-full rounded-[8px] border border-[#D4DFEE] bg-white px-1.5 text-[11px]'
+                        })
+                      ),
+                      h('div', null,
+                        h('label', { className: 'mb-1 block text-[10.5px] font-medium text-[#64748B]' }, tr('SIT', 'SIT 时间')),
+                        h(window.KorinDateInput, {
+                          value: sitDate,
+                          placeholder: tr('TBD', '待定'),
+                          onChange: function (val) { saveFieldPatch({ sit_date: val || '' }, {}, tr('SIT Date updated', '已更新 SIT 时间')); },
+                          className: 'h-[28px] w-full rounded-[8px] border border-[#D4DFEE] bg-white px-1.5 text-[11px]'
+                        })
+                      ),
+                      h('div', null,
+                        h('label', { className: 'mb-1 block text-[10.5px] font-medium text-[#64748B]' }, tr('UAT', '验收时间')),
+                        h(window.KorinDateInput, {
+                          value: ownAcceptanceDate || acceptanceDate || '',
+                          placeholder: tr('TBD', '待定'),
+                          onChange: function (val) {
+                            var patch = { acceptance_date: val || '' };
+                            if (val) {
+                              var q = deriveQuarterFromDate(val);
+                              if (q) { patch.wecom_quarter = q; setQuarterInput(q); }
+                            }
+                            saveFieldPatch(patch, {}, tr('UAT Date updated', '已更新验收时间'));
+                          },
+                          className: 'h-[28px] w-full rounded-[8px] border border-[#D4DFEE] bg-white px-1.5 text-[11px]'
+                        })
+                      )
+                    )
+                  ),
+
                   // Status & Priority
                   h('div', { className: 'grid grid-cols-2 gap-2' },
                     h('div', null,
