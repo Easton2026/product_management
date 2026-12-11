@@ -208,6 +208,8 @@
     // Tasks state
     var _tasks = useState([]);
     var tasks = _tasks[0], setTasks = _tasks[1];
+    var _assignedTasks = useState([]);
+    var assignedTasks = _assignedTasks[0], setAssignedTasks = _assignedTasks[1];
     var _loadingTasks = useState(true);
     var loadingTasks = _loadingTasks[0], setLoadingTasks = _loadingTasks[1];
 
@@ -242,15 +244,28 @@
       if (!silent) setLoadingTasks(true);
       Promise.all([
         api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
-        api.pzListTasks ? api.pzListTasks('all').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] })
+        api.pzListTasks ? api.pzListTasks('all').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
+        api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] })
       ]).then(function (results) {
+        var rawAssigned = (results[2] && Array.isArray(results[2].data)) ? results[2].data : [];
+        var assignedLeaderById = {};
+        rawAssigned.forEach(function (a) {
+          if (a && a.id) assignedLeaderById[String(a.id)] = a.leaderName || a.assignerName || '';
+        });
         var localList = (results[0] && Array.isArray(results[0].data))
-          ? results[0].data.map(function (t) { return Object.assign({}, t, { __source: 'local' }); })
+          ? results[0].data.map(function (t) {
+              var ldr = t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName) || (t.sourceAssignedId ? assignedLeaderById[String(t.sourceAssignedId)] : '') || '';
+              return Object.assign({}, t, { __source: 'local', __assigned: Boolean(t.sourceAssignedId), leaderName: ldr });
+            })
           : [];
         var pzList = (results[1] && Array.isArray(results[1].data))
           ? results[1].data.map(function (t) { return Object.assign({}, t, { __source: 'pz' }); })
           : [];
+        var assignedList = rawAssigned.map(function (t) {
+          return Object.assign({}, t, { __assigned: true, __source: 'assigned' });
+        });
         setTasks(localList.concat(pzList));
+        setAssignedTasks(assignedList);
         setLoadingTasks(false);
       }).catch(function () {
         setLoadingTasks(false);
@@ -459,7 +474,7 @@
               eventType: 'UAT',
               date: uatDate,
               delta: du,
-              title: it.title || '未命名需求',
+              title: it.title || tr('Untitled Spec', '未命名需求'),
               subtitle: shortSystemLabel(sys) + tr(' · Spec UAT', ' · 需求验收'),
               item: it
             });
@@ -474,7 +489,7 @@
               eventType: 'Release',
               date: relDate,
               delta: dr,
-              title: it.title || '未命名需求',
+              title: it.title || tr('Untitled Spec', '未命名需求'),
               subtitle: shortSystemLabel(sys) + tr(' · Spec Release', ' · 需求上线'),
               item: it
             });
@@ -502,7 +517,7 @@
           id: 'spec_' + it.id,
           kind: 'spec',
           item: it,
-          title: it.title || '未命名需求',
+          title: it.title || tr('Untitled Spec', '未命名需求'),
           systemShort: shortSystemLabel(sys),
           blocker: blocker
         });
@@ -560,7 +575,9 @@
         return;
       }
       if (typeof taskOrId === 'string') {
-        var found = tasks.find(function (t) { return String(t.id) === String(taskOrId); }) || null;
+        var found = tasks.find(function (t) { return String(t.id) === String(taskOrId); })
+          || assignedTasks.find(function (t) { return String(t.id) === String(taskOrId); })
+          || null;
         setModalSpecId('');
         setModalVersionNo('');
         setModalTask({ id: taskOrId, task: found });
@@ -679,7 +696,11 @@
           items: items,
           versionRecords: versionRecords,
           onClose: function () { setModalTask(null); },
-          onChanged: function () { loadTasks(true); },
+          onOpenDetails: function (t) {
+            var tid = t && t.id ? t.id : modalTask.id;
+            setModalTask(null);
+            onOpenTasks(tid);
+          },
           onOpenItem: function (it) { openSpecModal(it); },
           onOpenVersion: function (vNo) { openVersionModal(vNo); }
         }));
@@ -701,22 +722,15 @@
                 item: liveModalSpec,
                 allItems: items,
                 versionRecords: versionRecords,
-                versionSuggestions: versionSuggestions,
-                milestoneSuggestions: milestoneSuggestions,
-                moduleOptions: moduleOptions,
-                onAiMatchMeta: onAiMatchMeta ? function (payload) { return onAiMatchMeta(payload, liveModalSpec.id); } : null,
-                onOpenMetaDict: onOpenMetaDict,
-                onBack: function () { setModalSpecId(''); },
-                onOpenItem: function (target) { if (target && target.id) setModalSpecId(String(target.id)); },
-                onCreateSubSpec: onCreateSubSpec,
-                onReorderSubSpecs: onReorderSubSpecs,
-                onSaveItem: function (updatedItem) {
-                  if (onSaveItem) onSaveItem(updatedItem);
-                },
-                onDeleteItem: function (id) {
+                readOnly: true,
+                onOpenDetails: function () {
+                  var target = liveModalSpec;
                   setModalSpecId('');
-                  if (onDeleteItem) onDeleteItem(id);
-                }
+                  onOpenItem(target);
+                },
+                onClosePreview: function () { setModalSpecId(''); },
+                onBack: function () { setModalSpecId(''); },
+                onOpenItem: function (target) { if (target && target.id) setModalSpecId(String(target.id)); }
               })
             )
           )
@@ -740,16 +754,20 @@
               h('div', { className: 'min-w-0 space-y-1' },
                 h('div', { className: 'flex flex-wrap items-center gap-2' },
                   v.system && h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, shortSystemLabel(v.system)),
-                  h('span', { className: 'rounded-full border border-[#E2E8F4] bg-[#F8FAFD] px-2.5 py-0.5 text-[11px] font-semibold text-[#475569]' }, v.status)
+                  h('span', { className: 'rounded-full border border-[#E2E8F4] bg-[#F8FAFD] px-2.5 py-0.5 text-[11px] font-semibold text-[#475569]' }, (window.KorinLabels ? window.KorinLabels.status(v.status) : v.status))
                 ),
                 h('h3', { className: 'text-[17px] font-bold tracking-[-0.015em] text-[#0F172A]' }, v.versionNo)
               ),
               h('div', { className: 'flex items-center gap-2 shrink-0' },
-                window.VersionEditorModal && h('button', {
+                h('button', {
                   type: 'button',
-                  onClick: function () { setEditingVersionModal(v); },
-                  className: 'rounded-full border border-[#D4DFEE] bg-white px-3 py-1 text-[11.5px] font-semibold text-[#334155] hover:border-[#0022AB] hover:text-[#0022AB] cursor-pointer'
-                }, 'Edit Release'),
+                  onClick: function () {
+                    var vNo = v.versionNo;
+                    setModalVersionNo('');
+                    onOpenVersion(vNo);
+                  },
+                  className: 'inline-flex h-[28px] items-center rounded-full bg-[#0022AB] px-3.5 text-[11.5px] font-semibold text-white shadow-[0_3px_10px_rgba(0,34,171,0.2)] hover:bg-[#00187A] cursor-pointer'
+                }, tr('Open Details →', '进入详情 →')),
                 h('button', {
                   type: 'button',
                   onClick: function () { setModalVersionNo(''); },
@@ -763,33 +781,33 @@
               h('div', { className: 'grid grid-cols-3 gap-3' },
                 h('div', { className: 'rounded-[12px] border border-[#EEF2F8] bg-[#FAFBFD] px-3.5 py-2.5' },
                   h('div', { className: 'flex items-center justify-between text-[10.5px] text-[#64748B]' },
-                    h('span', null, 'UAT Date'),
+                    h('span', null, tr('UAT Date', '验收时间')),
                     v.acceptanceAuto && h('span', { className: 'rounded-full bg-[#EEF3FE] px-1.5 py-0.2 text-[9.5px] font-semibold text-[#0022AB]' }, 'Auto')
                   ),
                   h('div', { className: 'mt-1 text-[13.5px] font-bold text-[#0F172A] tabular-nums' }, v.acceptanceDate || 'TBD')
                 ),
                 h('div', { className: 'rounded-[12px] border border-[#D4E1FC] bg-[#F5F8FF] px-3.5 py-2.5' },
                   h('div', { className: 'flex items-center justify-between text-[10.5px] text-[#0022AB]/80' },
-                    h('span', null, 'Release Date'),
+                    h('span', null, tr('Release Date', '上线时间')),
                     v.launchAuto && h('span', { className: 'rounded-full bg-white px-1.5 py-0.2 text-[9.5px] font-semibold text-[#0022AB]' }, 'Auto')
                   ),
                   h('div', { className: 'mt-1 text-[13.5px] font-bold text-[#0022AB] tabular-nums' }, v.launchDate || 'TBD')
                 ),
                 h('div', { className: 'rounded-[12px] border border-[#EEF2F8] bg-[#FAFBFD] px-3.5 py-2.5' },
-                  h('div', { className: 'text-[10.5px] text-[#64748B]' }, 'Progress'),
+                  h('div', { className: 'text-[10.5px] text-[#64748B]' }, tr('Progress', '上线进度')),
                   h('div', { className: 'mt-1 text-[13.5px] font-bold text-[#0F172A] tabular-nums' }, v.doneCount + ' / ' + v.totalCount + ' (' + v.pct + '%)')
                 )
               ),
 
               // Linked Specs
               h('div', { className: 'space-y-2' },
-                h('div', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Included Specs (' + v.linkedDemands.length + ')'),
+                h('div', { className: 'text-[11.5px] font-semibold text-[#475569]' }, tr('Included Specs (', '包含需求（') + v.linkedDemands.length + tr(')', '）')),
                 v.linkedDemands.length === 0
-                  ? h('div', { className: 'rounded-[12px] border border-dashed border-[#DFE6F3] bg-[#FAFBFD] py-6 text-center text-[12px] text-[#94A3B8]' }, '暂无关联需求')
+                  ? h('div', { className: 'rounded-[12px] border border-dashed border-[#DFE6F3] bg-[#FAFBFD] py-6 text-center text-[12px] text-[#94A3B8]' }, tr('No linked specs', '暂无关联需求'))
                   : h('div', { className: 'divide-y divide-[#F1F5F9] overflow-hidden rounded-[12px] border border-[#E5ECF8] bg-white' },
                       v.linkedDemands.map(function (it) {
                         var df = it.demand_fields || {};
-                        var dst = String(df.status || it.status || '规划中').trim();
+                        var dst = (window.KorinLabels ? window.KorinLabels.status(String(df.status || it.status || '规划中').trim()) : String(df.status || it.status || '规划中').trim());
                         var pri = String(df.priority || 'P1').trim();
                         return h('button', {
                           key: it.id,
@@ -798,7 +816,7 @@
                           className: 'flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[#F8FAFF] transition cursor-pointer'
                         },
                           h('div', { className: 'min-w-0 flex-1' },
-                            h('div', { className: 'truncate text-[13px] font-semibold text-[#0F172A] hover:text-[#0022AB]' }, it.title || '未命名需求')
+                            h('div', { className: 'truncate text-[13px] font-semibold text-[#0F172A] hover:text-[#0022AB]' }, it.title || tr('Untitled Spec', '未命名需求'))
                           ),
                           h('div', { className: 'flex shrink-0 items-center gap-2' },
                             h('span', { className: 'rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-bold text-[#475569]' }, pri),
@@ -812,29 +830,6 @@
           )
         );
         portals.push((ReactDOM && ReactDOM.createPortal && document.body) ? ReactDOM.createPortal(verOverlay, document.body) : verOverlay);
-      }
-
-      // 4. Version Editor Modal (when clicking Edit Release inside Version Detail)
-      if (editingVersionModal && window.VersionEditorModal) {
-        portals.push(h(window.VersionEditorModal, {
-          key: 'daily-ver-editor',
-          open: true,
-          editingVersion: editingVersionModal,
-          defaultSystem: editingVersionModal.system || '智链平台',
-          items: items,
-          versionRecords: versionRecords,
-          onClose: function () { setEditingVersionModal(null); },
-          onSave: function (payload) {
-            onSaveVersion(payload);
-            setEditingVersionModal(null);
-            if (payload && payload.versionNo) setModalVersionNo(payload.versionNo);
-          },
-          onDelete: function (rec) {
-            onDeleteVersion(rec);
-            setEditingVersionModal(null);
-            setModalVersionNo('');
-          }
-        }));
       }
 
       return portals;
@@ -869,8 +864,8 @@
           onOpenVersion: openVersionModal,
           onSaveVersion: onSaveVersion,
           onDeleteVersion: onDeleteVersion,
-          onOpenTasks: function (taskId) {
-            if (taskId) openTaskModal(taskId);
+          onOpenTasks: function (taskOrId) {
+            if (taskOrId) openTaskModal(taskOrId);
             else onOpenTasks();
           }
         }),
@@ -1071,6 +1066,9 @@
                               className: 'rounded-full border px-1.5 py-0.5 text-[10px] font-semibold',
                               style: { backgroundColor: qMeta.bg, color: qMeta.color, borderColor: qMeta.border }
                             }, 'Q1'),
+                            (t.__assigned || t.sourceAssignedId) && h('span', {
+                              className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309]'
+                            }, tr('Assigned', '领导指派') + ((t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName)) ? (' · ' + (t.leaderName || t.originalAssigned.leaderName)) : '')),
                             wBadges.map(function (b, idx) {
                               return h('span', {
                                 key: 'wb-' + idx,
@@ -1116,7 +1114,10 @@
                     type: 'button',
                     onClick: function () { openTaskModal(t); },
                     className: 'text-left text-[12.5px] text-[#94A3B8] line-through truncate hover:text-[#0022AB] transition cursor-pointer'
-                  }, t.title)
+                  }, t.title),
+                  (t.__assigned || t.sourceAssignedId) && h('span', {
+                    className: 'shrink-0 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#B45309]'
+                  }, tr('Assigned', '领导指派') + ((t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName)) ? (' · ' + (t.leaderName || t.originalAssigned.leaderName)) : ''))
                 );
               })
             )

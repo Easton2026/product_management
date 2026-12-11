@@ -95,6 +95,7 @@
   function isDemandItem(item) {
     if (!item) return false;
     var sys = normalizeSystem((item.demand_fields && item.demand_fields.system) || item.tags || '');
+    if (window.KorinSystems) return window.KorinSystems.isDemandSystem(sys);
     return sys === '智链平台' || sys === '业务中台' || sys === '技术中台';
   }
 
@@ -150,6 +151,12 @@
     return [explicitRemark.slice(0, 140)];
   }
 
+  function extractPureVer(raw) {
+    var s = String(raw || '').trim();
+    var m = s.match(/V\s*\d+(?:\.\d+){1,3}/i);
+    return m ? m[0].replace(/\s+/g, '').toUpperCase() : s.toUpperCase();
+  }
+
   function extractLiveWeeklyData(items, versionRecords, dailyAffairs, dailySpecials, weekMeta, pzTasks) {
     var rangeStart = weekMeta.weekStart;
     var rangeEnd = weekMeta.weekEnd;
@@ -165,26 +172,59 @@
       if (!v) return;
       var vf = v.fields || {};
       var vNo = String(v.version_no || vf.version_no || v.name || '').trim();
+      var vSys = normalizeSystem(v.system || vf.system || '');
+      var vPure = extractPureVer(vNo);
       var vStatus = String(v.status || vf.status || '').trim();
-      var vLaunch = String(v.launch_date || vf.launch_date || vf.actual_launch_date || vf.planned_launch_date || '').slice(0, 10);
-      var vAccept = String(v.acceptance_date || vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10);
-      var vInfo = { versionNo: vNo, versionStatus: vStatus, launchDate: vLaunch, acceptanceDate: vAccept };
+      var fallbackLaunch = String(v.launch_date || vf.launch_date || vf.actual_launch_time || v.actual_launch_time || vf.planned_launch_time || v.planned_launch_time || vf.actual_launch_date || vf.planned_launch_date || vf.target_date || v.target_date || '').slice(0, 10);
+      var fallbackAccept = String(v.acceptance_date || vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10);
 
       var rawLinked = v.linked_demand_ids;
-      var linkedIds = Array.isArray(rawLinked) ? rawLinked : (rawLinked ? [rawLinked] : []);
-      linkedIds.forEach(function (id) {
-        var key = String(id);
+      var linkedIds = Array.isArray(rawLinked) ? rawLinked.map(String) : (rawLinked ? [String(rawLinked)] : []);
+      var matchedItems = [];
+      demandItems.forEach(function (item) {
+        var idStr = String(item.id);
+        var matched = linkedIds.indexOf(idStr) >= 0;
+        if (!matched && vNo) {
+          var df = item.demand_fields || {};
+          var itemSys = normalizeSystem(df.system || item.tags || '');
+          var itemVerText = [df.iteration_version, df.version_no, df.version, df.release_version, df.planned_version].filter(Boolean).join(' ').trim();
+          if (itemVerText) {
+            if (itemVerText === vNo || itemVerText.toUpperCase().indexOf(vNo.toUpperCase()) >= 0) {
+              matched = true;
+            } else if (vPure && (!vSys || !itemSys || vSys === itemSys)) {
+              var iPure = extractPureVer(itemVerText);
+              if (iPure && iPure === vPure) matched = true;
+            }
+          }
+        }
+        if (matched) matchedItems.push(item);
+      });
+
+      var activeAccs = [];
+      var activeRels = [];
+      matchedItems.forEach(function (item) {
+        var df = item.demand_fields || {};
+        var st = String(df.status || item.status || '').trim();
+        if (st.indexOf('取消') >= 0 || st.indexOf('暂缓') >= 0 || st.indexOf('作废') >= 0) return;
+        var a = String(df.acceptance_date || '').slice(0, 10);
+        var r = String(df.planned_launch_date || df.expected_launch_date || df.actual_launch_date || df.launch_date || '').slice(0, 10);
+        if (a) activeAccs.push(a);
+        if (r) activeRels.push(r);
+      });
+      activeAccs.sort();
+      activeRels.sort();
+
+      var vInfo = {
+        versionNo: vNo,
+        versionStatus: vStatus,
+        launchDate: (activeRels.length ? activeRels[activeRels.length - 1] : '') || fallbackLaunch,
+        acceptanceDate: (activeAccs.length ? activeAccs[activeAccs.length - 1] : '') || fallbackAccept
+      };
+
+      matchedItems.forEach(function (item) {
+        var key = String(item.id);
         if (!demandVersionMap[key]) demandVersionMap[key] = vInfo;
       });
-      if (vNo) {
-        demandItems.forEach(function (item) {
-          var df = item.demand_fields || {};
-          var itemVer = String(df.version_no || df.release_version || '').trim();
-          if (itemVer && itemVer === vNo && !demandVersionMap[String(item.id)]) {
-            demandVersionMap[String(item.id)] = vInfo;
-          }
-        });
-      }
     });
 
     var launchedOrReady = [];
@@ -198,7 +238,7 @@
       var vInfo = demandVersionMap[String(item.id)] || null;
       if (vInfo && vInfo.versionStatus.indexOf('取消') >= 0) return;
 
-      var launchDate = (vInfo && vInfo.launchDate) || String(df.actual_launch_date || df.launch_date || '').slice(0, 10);
+      var launchDate = (vInfo && vInfo.launchDate) || String(df.planned_launch_date || df.expected_launch_date || df.actual_launch_date || df.launch_date || '').slice(0, 10);
       var acceptanceDate = (vInfo && vInfo.acceptanceDate) || String(df.acceptance_date || '').slice(0, 10);
 
       var launchHit = inWeek(launchDate);
@@ -289,6 +329,8 @@
       pzTasks.forEach(function (t) {
         if (!t) return;
         var isDone = t.status === 'done' || Boolean(t.completedAt && t.status !== 'todo' && t.status !== 'in_progress');
+        var isAssignedTask = Boolean(t.__assigned || t.sourceAssignedId);
+        var leader = String(t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName) || '').trim();
         var steps = Array.isArray(t.steps) ? t.steps : [];
         var doneSteps = steps.filter(function (s) { return s && (s.done || s.completed); }).length;
 
@@ -299,10 +341,11 @@
             key: 'pz_done_' + t.id,
             kind: 'pz',
             pzId: t.id,
+            pzTask: t,
             isDone: true,
             completedDate: doneYmd,
-            isAssigned: Boolean(t.__assigned),
-            leaderName: String(t.leaderName || '').trim(),
+            isAssigned: isAssignedTask,
+            leaderName: leader,
             title: t.title || '未命名任务',
             deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
             quadrant: t.quadrant || 'not_urgent_not_important',
@@ -311,15 +354,15 @@
             stepsCount: steps.length,
             doneStepsCount: doneSteps,
             status: '已完成',
-            relation: t.__assigned ? ('主管指派·' + (t.leaderName || '')) : (t.okrName || (Array.isArray(t.stakeholders) && t.stakeholders.length ? t.stakeholders.join('、') : '')),
+            relation: isAssignedTask ? ('主管指派' + (leader ? ('·' + leader) : '')) : (t.okrName || (Array.isArray(t.stakeholders) && t.stakeholders.length ? t.stakeholders.join('、') : '')),
             latestProgress: String(t.latestProgress || '').trim(),
             summary: cleanHtmlText(t.description || '')
           });
           return;
         }
 
-        var st = t.__assigned ? ('指派' + (t.leaderName ? ('·' + t.leaderName) : '')) : (qLabelMap[t.quadrant] || '进行中');
-        if (!t.__assigned) {
+        var st = isAssignedTask ? ('指派' + (leader ? ('·' + leader) : '')) : (qLabelMap[t.quadrant] || '进行中');
+        if (!isAssignedTask) {
           if (Array.isArray(t.blockedReasons) && t.blockedReasons.length) st = '等待中';
           else if (Number(t.meetingStage) === 1) st = '待约会';
           else if (Number(t.materialsPending) === 1) st = '待收材料';
@@ -328,8 +371,9 @@
           key: 'pz_' + t.id,
           kind: 'pz',
           pzId: t.id,
-          isAssigned: Boolean(t.__assigned),
-          leaderName: String(t.leaderName || '').trim(),
+          pzTask: t,
+          isAssigned: isAssignedTask,
+          leaderName: leader,
           title: t.title || '未命名任务',
           deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
           quadrant: t.quadrant || 'not_urgent_not_important',
@@ -338,7 +382,7 @@
           stepsCount: steps.length,
           doneStepsCount: doneSteps,
           status: st,
-          relation: t.__assigned ? ('主管指派·' + (t.leaderName || '')) : (t.okrName || (Array.isArray(t.stakeholders) && t.stakeholders.length ? t.stakeholders.join('、') : '')),
+          relation: isAssignedTask ? ('主管指派' + (leader ? ('·' + leader) : '')) : (t.okrName || (Array.isArray(t.stakeholders) && t.stakeholders.length ? t.stakeholders.join('、') : '')),
           latestProgress: String(t.latestProgress || '').trim(),
           summary: cleanHtmlText(t.description || '')
         });
@@ -672,7 +716,7 @@
                 key: item.key,
                 type: 'button',
                 onClick: function () {
-                  if (item.kind === 'pz' && onOpenTasks) onOpenTasks(item.pzId || '');
+                  if (item.kind === 'pz' && onOpenTasks) onOpenTasks(item.pzTask || item.pzId || '');
                   else if (item.itemId && onOpenItemById) onOpenItemById(item.itemId);
                 },
                 className: 'group flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition hover:bg-[#F7FDF9]'
@@ -680,13 +724,18 @@
                 h('div', { className: 'flex min-w-0 flex-1 items-start gap-2.5' },
                   h('span', { className: 'mt-0.5 shrink-0 text-[12px] font-bold text-[#059669]' }, '✓'),
                   h('div', { className: 'min-w-0 flex-1 space-y-0.5' },
-                    h('div', { className: 'text-[13.5px] font-medium text-[#0F172A] group-hover:text-[#047857] transition leading-snug' }, item.title),
+                    h('div', { className: 'flex flex-wrap items-center gap-1.5' },
+                      h('span', { className: 'text-[13.5px] font-medium text-[#0F172A] group-hover:text-[#047857] transition leading-snug' }, item.title),
+                      item.isAssigned && h('span', {
+                        className: 'inline-flex shrink-0 items-center rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[10px] font-semibold text-[#B45309]'
+                      }, tr('Assigned', '领导指派') + (item.leaderName ? (' · ' + item.leaderName) : ''))
+                    ),
                     desc && h('div', { className: 'text-[12px] text-[#64748B] leading-relaxed line-clamp-1' }, desc)
                   )
                 ),
                 h('div', { className: 'flex shrink-0 items-center gap-2.5 pt-0.5 text-[11.5px] text-[#94A3B8] tabular-nums' },
                   item.stepsCount > 0 && h('span', null, item.doneStepsCount + '/' + item.stepsCount),
-                  doneShort && h('span', { className: 'text-[#059669] font-medium' }, 'Done ' + doneShort)
+                  doneShort && h('span', { className: 'text-[#059669] font-medium' }, tr('Done ', '完成于 ') + doneShort)
                 )
               );
             })
@@ -723,14 +772,14 @@
       var leader = assignedItems[0].leaderName;
       groups.push({
         key: 'assigned',
-        title: 'Assigned' + (leader ? (' · ' + leader) : ''),
+        title: tr('Assigned', '领导指派') + (leader ? (' · ' + leader) : ''),
         items: assignedItems
       });
     }
     if (personalItems.length > 0) {
       groups.push({
         key: 'personal',
-        title: 'My Tasks',
+        title: tr('My Tasks', '我的任务'),
         items: personalItems
       });
     }
@@ -765,7 +814,7 @@
                       key: item.key,
                       type: 'button',
                       onClick: function () {
-                        if (item.kind === 'pz' && onOpenTasks) onOpenTasks(item.pzId || '');
+                        if (item.kind === 'pz' && onOpenTasks) onOpenTasks(item.pzTask || item.pzId || '');
                         else if (item.itemId && onOpenItemById) onOpenItemById(item.itemId);
                       },
                       className: 'group flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition hover:bg-[#F8FAFF]'
@@ -1037,11 +1086,26 @@
               api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] })
             ]).then(function (remoteRes) {
               if (cancelled) return;
+              var rawAssigned = (remoteRes[1] && Array.isArray(remoteRes[1].data)) ? remoteRes[1].data : [];
+              var assignedLeaderById = {};
+              rawAssigned.forEach(function (a) {
+                if (a && a.id) assignedLeaderById[String(a.id)] = a.leaderName || a.assignerName || '';
+              });
+              var adoptedAssignedIds = {};
+              var enrichedLocal = localOwn.map(function (t) {
+                if (t && t.sourceAssignedId) {
+                  adoptedAssignedIds[String(t.sourceAssignedId)] = true;
+                  var ldr = t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName) || assignedLeaderById[String(t.sourceAssignedId)] || '';
+                  return Object.assign({}, t, { __assigned: true, leaderName: ldr });
+                }
+                return t;
+              });
               var pzOwn = (remoteRes[0] && Array.isArray(remoteRes[0].data)) ? applyProgress(remoteRes[0].data, pMap) : [];
-              var assigned = (remoteRes[1] && Array.isArray(remoteRes[1].data))
-                ? applyProgress(remoteRes[1].data.map(function (t) { return Object.assign({}, t, { __assigned: true }); }), pMap)
-                : [];
-              setPzTasks(localOwn.concat(pzOwn, assigned));
+              var unassignedRemote = rawAssigned.filter(function (t) {
+                return t && !adoptedAssignedIds[String(t.id)];
+              });
+              var assigned = applyProgress(unassignedRemote.map(function (t) { return Object.assign({}, t, { __assigned: true }); }), pMap);
+              setPzTasks(enrichedLocal.concat(pzOwn, assigned));
             }).catch(function () {});
           }
         }).catch(function () {});
@@ -1418,12 +1482,6 @@
       return (items || []).find(function (it) { return String(it.id) === String(id); }) || null;
     };
 
-    var extractPureVer = function (raw) {
-      var s = String(raw || '').trim();
-      var m = s.match(/V\s*\d+(?:\.\d+){1,3}/i);
-      return m ? m[0].replace(/\s+/g, '').toUpperCase() : s.toUpperCase();
-    };
-
     var findVersionByNo = function (vNo) {
       var target = String(vNo || '').trim();
       if (!target) return null;
@@ -1449,7 +1507,7 @@
 
     var openPillTarget = function (p) {
       if (p.kind === 'pz' && onOpenTasks) {
-        onOpenTasks(p.pzId || '');
+        onOpenTasks(p.pzTask || p.pzId || '');
         return;
       }
       if (p.kind === 'special' && onOpenSpecial) {

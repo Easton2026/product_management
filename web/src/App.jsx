@@ -795,7 +795,7 @@ function AppleWorkstation() {
       });
     });
     return (items || []).filter(function (it) {
-      return it && DEMAND_CATS.indexOf(String(it.tags || '').trim()) >= 0;
+      return it && isDemandCategory(it.tags);
     }).map(function (it) {
       var f = it.demand_fields || {};
       var modText = String(f.system_module || f.module || '').trim();
@@ -1333,6 +1333,10 @@ function AppleWorkstation() {
     _useStateFocusReleaseVersion2 = _slicedToArray(_useStateFocusReleaseVersion, 2),
     focusReleaseVersion = _useStateFocusReleaseVersion2[0],
     setFocusReleaseVersion = _useStateFocusReleaseVersion2[1];
+  var _useStateFocusTask = useState(null),
+    _useStateFocusTask2 = _slicedToArray(_useStateFocusTask, 2),
+    focusTask = _useStateFocusTask2[0],
+    setFocusTask = _useStateFocusTask2[1];
   var _useStateVersionActionMenuId = useState(null),
     _useStateVersionActionMenuId2 = _slicedToArray(_useStateVersionActionMenuId, 2),
     versionActionMenuId = _useStateVersionActionMenuId2[0],
@@ -7004,7 +7008,7 @@ function AppleWorkstation() {
         }).filter(Boolean))),
         childSystems: Array.from(new Set(shellItems.map(function (item) {
           return normalizeDemandCategory(item.tags);
-        }).filter(function (system) { return DEMAND_CATEGORIES.includes(system); }))),
+        }).filter(function (system) { return isDemandCategory(system); }))),
         childProgresses: Array.from(new Set(shellItems.map(function (item) {
           return getDemandProgress(item.status || '处理中');
         }).filter(Boolean))),
@@ -7075,7 +7079,7 @@ function AppleWorkstation() {
       return row.version;
     }))).filter(Boolean)));
     var demandProgressOptions = DEMAND_STATUS_OPTIONS;
-    var demandSystemOptions = DEMAND_CATEGORIES;
+    var demandSystemOptions = window.KorinSystems ? window.KorinSystems.getSystemIds() : DEMAND_CATEGORIES;
     var selectedStatus = currentSortOption.status;
     var demandTitleKeyword = !isAffairCatalogList ? String(demandThemeFilterQuery || '').trim().toLowerCase() : '';
     var catalogRowsBeforeFilter = currentTab === 'demand' && demandOverviewMode === 'versions' ? versionRows : [].concat(_toConsumableArray(currentTab === 'demand' && demandOverviewMode !== 'all' ? [] : specialShells), _toConsumableArray(affairRows.filter(function (row) {
@@ -7479,7 +7483,8 @@ function AppleWorkstation() {
     };
     var renderDemandAnnualPlanView = function renderDemandAnnualPlanView() { return null; };
     var renderDemandSummaryView = function renderDemandSummaryView() {
-      var groups = DEMAND_CATEGORIES.map(function (system) {
+      var summarySystems = window.KorinSystems ? window.KorinSystems.getSystemIds() : DEMAND_CATEGORIES;
+      var groups = summarySystems.map(function (system) {
         var rows = demandIterationItems.filter(function (item) { return normalizeDemandCategory(item.tags) === system; });
         var doneRows = rows.filter(function (item) { return getDemandOverviewStatus(item) === 'done'; });
         var canceled = rows.filter(function (item) { return getDemandOverviewStatus(item) === 'canceled'; }).length;
@@ -10191,7 +10196,11 @@ function AppleWorkstation() {
       versionRecords: versionRecords,
       dailyAffairs: (items || []).filter(function (it) { return isWenyuanItem(it) && !isQuickNoteItem(it); }),
       dailySpecials: (adminSpecialShells || []).filter(function (sp) { return isWenyuanSpecialShell(sp); }),
-      onOpenItem: function (it) { setActiveItemPage(it); },
+      onOpenItem: function (it) {
+        if (!it) return;
+        openTopMenuHome('demand');
+        setActiveItemPage(it);
+      },
       onOpenSpecial: function (name) { setActiveSpecialPage(name); },
       onOpenVersion: function (vNo) {
         openTopMenuHome('demand');
@@ -10203,7 +10212,10 @@ function AppleWorkstation() {
       },
       onSaveVersion: handleSaveVersionFromModal,
       onDeleteVersion: handleDeleteVersionRecord,
-      onOpenTasks: function () { openTopMenuHome('wenyuan'); },
+      onOpenTasks: function (taskId) {
+        openTopMenuHome('wenyuan');
+        if (taskId) setFocusTask({ id: taskId, ts: Date.now() });
+      },
       versionSuggestions: Array.from(new Set(
         (versionRecords || []).map(function (v) {
           var raw = String(v && (v.version_no || v.fields && v.fields.version_no) || '');
@@ -10336,7 +10348,12 @@ function AppleWorkstation() {
     }) : currentTab === 'meeting' ? renderMeetingCollabPage() : currentTab === 'wenyuan' ? (window.TaskView ? /*#__PURE__*/React.createElement(window.TaskView, {
       items: items,
       versionRecords: versionRecords,
-      onOpenItem: function (it) { setActiveItemPage(it); },
+      focusTask: focusTask,
+      onOpenItem: function (it) {
+        if (!it) return;
+        openTopMenuHome('demand');
+        setActiveItemPage(it);
+      },
       onOpenVersion: function (vNo) {
         openTopMenuHome('demand');
         setDemandOverviewMode('versions');

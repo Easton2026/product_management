@@ -171,6 +171,15 @@
     var onSaveItem = props.onSaveItem || function () {};
     var onDeleteItem = props.onDeleteItem || function () {};
     var onPreviewFile = props.onPreviewFile || function () {};
+    var readOnly = Boolean(props.readOnly);
+    var onOpenDetails = props.onOpenDetails || null;
+    var onClosePreview = props.onClosePreview || function () {};
+    if (readOnly) {
+      onAiMatchMeta = null;
+      onCreateSubSpec = null;
+      onLinkSubSpec = null;
+      onReorderSubSpecs = null;
+    }
 
     var _newSubTitle = useState('');
     var newSubTitle = _newSubTitle[0], setNewSubTitle = _newSubTitle[1];
@@ -639,11 +648,12 @@
       h('header', { className: 'space-y-4' },
         h('div', { className: 'flex flex-wrap items-center justify-between gap-2' },
           h('div', { className: 'flex flex-wrap items-center gap-2' },
-            h('button', {
+            !readOnly && h('button', {
               type: 'button',
               onClick: onBack,
               className: 'inline-flex h-[26px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-2.5 text-[11.5px] font-medium text-[#334155] hover:border-[#0022AB]/40 hover:text-[#0022AB] transition-colors'
-            }, '← Back to Specs'),
+            }, tr('← Back to Specs', '← 返回需求列表')),
+            readOnly && h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, tr('Preview', '预览')),
             parentItem && h('div', { className: 'inline-flex items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px]' },
               h('span', { className: 'text-[#64748B]' }, 'Parent:'),
               h('button', {
@@ -661,17 +671,27 @@
           ),
           h('div', { className: 'flex items-center gap-2.5' },
             toast && h('span', { className: 'rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-semibold text-[#147A56]' }, toast),
-            h('button', {
+            !readOnly && h('button', {
               type: 'button',
               onClick: function () { onDeleteItem(item); },
               className: 'rounded-full px-2 py-0.5 text-[11px] font-medium text-[#94A3B8] hover:bg-[#FEF2F2] hover:text-[#DC2626] transition-colors'
-            }, 'Delete')
+            }, tr('Delete', '删除')),
+            readOnly && onOpenDetails && h('button', {
+              type: 'button',
+              onClick: onOpenDetails,
+              className: 'inline-flex h-[28px] items-center gap-1 rounded-full bg-[#0022AB] px-3.5 text-[11.5px] font-semibold text-white shadow-[0_3px_10px_rgba(0,34,171,0.2)] hover:bg-[#00187A] transition-colors cursor-pointer'
+            }, tr('Open Details →', '进入详情 →')),
+            readOnly && h('button', {
+              type: 'button',
+              onClick: onClosePreview,
+              className: 'flex h-7 w-7 items-center justify-center rounded-full text-[16px] text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer'
+            }, '×')
           )
         ),
 
         h('div', { className: 'flex flex-wrap items-baseline justify-between gap-3' },
           h('div', { className: 'min-w-0 flex-1' },
-            editingTitle
+            (editingTitle && !readOnly)
               ? h('input', {
                   type: 'text',
                   autoFocus: true,
@@ -682,9 +702,9 @@
                   className: 'w-full max-w-[760px] rounded-[9px] border border-[#0022AB] bg-white px-3 py-1 text-[20px] font-bold text-[#0F172A] outline-none shadow-[0_0_0_3px_rgba(0,34,171,0.08)]'
                 })
               : h('h1', {
-                  onClick: function () { setEditingTitle(true); },
-                  title: 'Click to edit title',
-                  className: 'cursor-text text-[21px] font-bold leading-snug tracking-[-0.025em] text-[#0F172A] hover:text-[#0022AB] transition-colors sm:text-[23px]'
+                  onClick: function () { if (!readOnly) setEditingTitle(true); },
+                  title: readOnly ? '' : 'Click to edit title',
+                  className: (readOnly ? 'cursor-default' : 'cursor-text hover:text-[#0022AB]') + ' text-[21px] font-bold leading-snug tracking-[-0.025em] text-[#0F172A] transition-colors sm:text-[23px]'
                 }, item.title || 'Untitled Spec')
           ),
           h('span', { className: 'shrink-0 text-[11.5px] text-[#94A3B8] tabular-nums' }, 'Updated ' + (item.updated_at || '-'))
@@ -700,7 +720,7 @@
           h('span', { className: 'mt-0.5 shrink-0 rounded-full bg-[#C2410C] px-2 py-0.5 text-[10px] font-bold text-white' }, 'Blocker / Risk'),
           h('p', { className: 'text-[12.5px] font-medium text-[#7C2D12] leading-relaxed' }, remarkText)
         ),
-        h('button', {
+        !readOnly && h('button', {
           type: 'button',
           onClick: function () { handleSaveRemark(''); },
           className: 'shrink-0 rounded-full border border-[#FDBA74] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#C2410C] hover:bg-[#FFEDD5]'
@@ -718,13 +738,14 @@
                 h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
                 h('h2', { className: 'text-[14px] font-bold tracking-[-0.01em] text-[#0F172A]' }, 'Background & Specification')
               ),
-              h('button', {
+              !readOnly && h('button', {
                 type: 'button',
                 onClick: handleInsertTemplate,
                 className: 'rounded-full border border-[#D4DFEE] bg-[#F6F8FC] px-3 py-1 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#E9EFFD] transition-colors'
               }, '+ Insert Template')
             ),
             h('textarea', {
+              readOnly: readOnly,
               value: specText,
               onChange: function (e) { setSpecText(e.target.value); setSpecDirty(true); },
               rows: 3,
@@ -852,11 +873,11 @@
                 h('h2', { className: 'text-[14px] font-bold tracking-[-0.01em] text-[#0F172A]' }, 'Updates & Decisions'),
                 h('span', { className: 'rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10.5px] font-semibold text-[#475569] tabular-nums' }, logs.length)
               ),
-              h('span', { className: 'text-[11px] text-[#94A3B8]' }, 'Cmd+V paste image · Cmd+Enter to post')
+              !readOnly && h('span', { className: 'text-[11px] text-[#94A3B8]' }, 'Cmd+V paste image · Cmd+Enter to post')
             ),
 
             // Quick Composer
-            h('div', { className: 'rounded-[12px] border border-[#DCE5F5] bg-[#F6F8FC] p-3 space-y-2.5' },
+            !readOnly && h('div', { className: 'rounded-[12px] border border-[#DCE5F5] bg-[#F6F8FC] p-3 space-y-2.5' },
               h('div', { className: 'flex flex-wrap items-center justify-between gap-2' },
                 h('div', { className: 'flex items-center gap-1.5' },
                   LOG_TYPES.map(function (t) {
@@ -934,7 +955,7 @@
                           }, lt.label || lt.id),
                           h('span', { className: 'text-[11px] text-[#64748B] tabular-nums' }, entry.date || '')
                         ),
-                        h('button', {
+                        !readOnly && h('button', {
                           type: 'button',
                           onClick: function () { handleDeleteLog(idx); },
                           className: 'opacity-0 group-hover:opacity-100 text-[11px] text-[#94A3B8] hover:text-[#DC2626] transition-opacity'
@@ -980,7 +1001,7 @@
                   onClick: handleRunAiMatch,
                   className: 'rounded-full border border-[#0022AB]/25 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0022AB] hover:bg-[#EEF3FE] disabled:opacity-50 transition-colors'
                 }, aiMatching ? 'Matching...' : '✨ AI Match'),
-                h('button', {
+                !readOnly && h('button', {
                   type: 'button',
                   onClick: function () {
                     if (editingInfo) {
@@ -1370,7 +1391,7 @@
                 h('span', { className: 'h-4 w-1 rounded-full bg-[#B88655]' }),
                 h('h2', { className: 'text-[14px] font-bold tracking-[-0.01em] text-[#0F172A]' }, 'Links & Attachments')
               ),
-              h('button', {
+              !readOnly && h('button', {
                 type: 'button',
                 onClick: function () { setAddingLink(!addingLink); },
                 className: 'rounded-full bg-[#EEF3FE] px-3 py-1 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#DFE8FD]'
@@ -1378,7 +1399,7 @@
             ),
 
             // Add Link Form
-            addingLink && h('form', { onSubmit: handleAddLink, className: 'rounded-[10px] border border-[#DCE5F5] bg-[#F6F8FC] p-2.5 space-y-2' },
+            (addingLink && !readOnly) && h('form', { onSubmit: handleAddLink, className: 'rounded-[10px] border border-[#DCE5F5] bg-[#F6F8FC] p-2.5 space-y-2' },
               h('div', { className: 'flex gap-1.5' },
                 h('select', {
                   value: linkType,
@@ -1419,7 +1440,7 @@
                     h('span', { className: 'shrink-0 rounded bg-[#E9EFFD] px-1.5 py-0.5 text-[10px] font-bold text-[#0022AB]' }, lnk.type || 'Link'),
                     h('span', { className: 'truncate' }, lnk.title)
                   ),
-                  h('button', {
+                  !readOnly && h('button', {
                     type: 'button',
                     onClick: function () { handleRemoveLink(lnk.id); },
                     className: 'shrink-0 opacity-0 group-hover:opacity-100 text-[11px] text-[#94A3B8] hover:text-[#DC2626]'
@@ -1429,7 +1450,7 @@
             ),
 
             // File Upload Dropzone
-            h('label', {
+            !readOnly && h('label', {
               onDragOver: function (e) { e.preventDefault(); },
               onDrop: function (e) { e.preventDefault(); handleUploadMaterials(e.dataTransfer && e.dataTransfer.files); },
               className: 'flex cursor-pointer flex-col items-center justify-center rounded-[10px] border border-dashed border-[#CBD6EA] bg-[#F8FAFD] px-3 py-3 text-center hover:border-[#0022AB] hover:bg-[#F2F6FE] transition-colors'
@@ -1458,7 +1479,7 @@
                   ),
                   h('div', { className: 'flex items-center justify-between gap-1 px-2 py-1 text-[10px] text-[#475569]' },
                     h('span', { className: 'truncate' }, img.name),
-                    h('button', {
+                    !readOnly && h('button', {
                       type: 'button',
                       onClick: function () { handleRemoveMaterial(realIdx); },
                       className: 'text-[#94A3B8] hover:text-[#DC2626] font-bold'
@@ -1482,7 +1503,7 @@
                     h('span', { className: 'truncate' }, file.name),
                     file.size ? h('span', { className: 'shrink-0 text-[10px] text-[#94A3B8]' }, formatBytes(file.size)) : null
                   ),
-                  h('button', {
+                  !readOnly && h('button', {
                     type: 'button',
                     onClick: function () { handleRemoveMaterial(realIdx); },
                     className: 'shrink-0 opacity-0 group-hover:opacity-100 text-[11px] text-[#94A3B8] hover:text-[#DC2626]'
