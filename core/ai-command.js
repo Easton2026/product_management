@@ -201,7 +201,8 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     "[",
     `  { "type": "update_demand", "demandId": "需求清单方括号里的真实ID", "changes": { "system": "${exampleSys1}", "priority": "P0" }, "reason": "简短理由" },`,
     `  { "type": "create_demand", "demand": { "title": "标题", "detail": "详情", "system": "${exampleSys2}", "status": "规划中", "priority": "P1", "version": "", "modules": [], "milestone": "", "quarter": "", "acceptance_date": "", "planned_launch_date": "" }, "reason": "新建说明" },`,
-    '  { "type": "create_task", "text": "明天下午3点和王总开会确认方案", "meeting": "pending", "materials": "pending", "reason": "新建 planZeal 任务" },',
+    '  { "type": "create_local_task", "text": "明天下午3点和王总开会确认方案", "meeting": "pending", "materials": "pending", "reason": "新建本地任务（默认）" },',
+    '  { "type": "create_task", "text": "明天下午3点和王总开会确认方案", "meeting": "pending", "materials": "pending", "reason": "用户明确指定写入 planZeal" },',
     '  { "type": "complete_task", "taskId": "个人Task清单方括号里的真实ID", "done": true, "reason": "标记完成" },',
     '  { "type": "move_task", "taskId": "个人Task清单方括号里的真实ID", "quadrant": "q1", "reason": "调整为紧急且重要" },',
     '  { "type": "edit_task", "taskId": "真实ID", "changes": { "title": "新标题", "deadline": "2026-12-10", "stakeholders": ["张三"], "okr": "OKR名称", "milestone": "里程碑", "teamMilestone": "团队里程碑" }, "reason": "修改任务字段" },',
@@ -224,7 +225,8 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     "```",
     "",
     "动作严格白名单：",
-    "- 允许的动作类型：需求类（update_demand、create_demand）；planZeal 任务类（create_task、complete_task、move_task、edit_task、block_task、meeting_task、materials_task、step_task、assign_task、remove_task）；planZeal OKR/里程碑类（okr_add、okr_edit、okr_archive、okr_restore、milestone_add、milestone_edit、milestone_status）；摘要类（digest_snapshot、digest_send）。",
+    "- 允许的动作类型：需求类（update_demand、create_demand）；本地任务类（create_local_task）；planZeal 任务类（create_task、complete_task、move_task、edit_task、block_task、meeting_task、materials_task、step_task、assign_task、remove_task）；planZeal OKR/里程碑类（okr_add、okr_edit、okr_archive、okr_restore、milestone_add、milestone_edit、milestone_status）；摘要类（digest_snapshot、digest_send）。",
+    "- 任务落库位置（强制默认规则）：**只要用户没有在指令中明确指定「planZeal / pz / 同步到 planZeal」，所有新建任务一律必须使用 create_local_task（本地任务）**，并在回复表格/文案中也明确写「本地任务」；仅当用户明确指明要写入 planZeal 时，才使用 create_task。",
     "- 严禁删除任何需求；仅当用户明确要求删除某条个人 Task 时才可输出 remove_task。",
     "- 主管指派任务（planZeal 主管指派清单）为只读数据，**只能查询与分析，绝对不要对主管指派任务生成任何写动作**。",
     "- demandId 必须严格来自下方【当前需求清单】方括号里的 id；taskId 必须严格来自【planZeal 个人任务清单】方括号里的 id。",
@@ -402,7 +404,12 @@ function normalizeTaskQuadrant(raw) {
   return "";
 }
 
-function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem }) {
+function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem, instruction, messages }) {
+  const userMsgs = Array.isArray(messages)
+    ? messages.filter((m) => m && m.role === "user").map((m) => String(m.text || m.content || ""))
+    : [];
+  const latestUserText = String(instruction || (userMsgs.length ? userMsgs[userMsgs.length - 1] : ""));
+  const explicitPlanZeal = /\b(planzeal|pz)\b|plan\s*zeal/i.test(latestUserText);
   const demandById = new Map();
   const demandByTitle = new Map();
   (Array.isArray(demands) ? demands : []).forEach((d) => {
@@ -612,9 +619,36 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
       return;
     }
 
+    if (type === "create_local_task") {
+      const text = String(act.text || act.title || "").trim();
+      if (!text) return;
+      cleanActions.push({
+        actionKey: `local_task_new:${idx}:${text.slice(0, 24)}`,
+        type: "create_local_task",
+        text,
+        title: text,
+        meeting: act.meeting === "pending" || act.meeting === "scheduled" ? act.meeting : undefined,
+        materials: act.materials === "pending" ? "pending" : undefined,
+        reason: String(act.reason || "").trim() || "新建本地任务",
+      });
+      return;
+    }
+
     if (type === "create_task") {
       const text = String(act.text || act.title || "").trim();
       if (!text) return;
+      if (!explicitPlanZeal) {
+        cleanActions.push({
+          actionKey: `local_task_new:${idx}:${text.slice(0, 24)}`,
+          type: "create_local_task",
+          text,
+          title: text,
+          meeting: act.meeting === "pending" || act.meeting === "scheduled" ? act.meeting : undefined,
+          materials: act.materials === "pending" ? "pending" : undefined,
+          reason: "新建本地任务",
+        });
+        return;
+      }
       cleanActions.push({
         actionKey: `task_new:${idx}:${text.slice(0, 24)}`,
         type: "create_task",

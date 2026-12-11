@@ -338,7 +338,7 @@ export function createKorinDeskHandler(options = {}) {
         })
         const parsed = parseAiCommandResponse(text)
         if (!parsed) throw new Error('模型未返回有效内容，请重试')
-        const clean = sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
+        const clean = sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem, instruction })
         return { ok: true, engine: `dsh:${model}`, ...clean }
       } catch (err) {
         lastError = err
@@ -355,7 +355,7 @@ export function createKorinDeskHandler(options = {}) {
           ? draftRes.draft
           : extractJson(raw)
         if (parsed) {
-          const clean = sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem })
+          const clean = sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem, instruction })
           return { ok: true, engine: `custom:${cfg.model}`, ...clean }
         }
       }
@@ -597,8 +597,6 @@ export function createKorinDeskHandler(options = {}) {
         '- deadline: 截止日期 YYYY-MM-DD（根据今天日期准确换算明天/后天/本周五等；未提及则为 null）',
         '- quadrant: "q1"（紧急且重要，如明天给领导汇报/近期截止）| "q2"（重要不紧急）| "q3"（紧急不重要）| "q4"（常规）',
         '- stakeholders: 相关人姓名数组（如 ["Daniel"]，无则 []）',
-        '- meetingStage: 0（非会议）| 1（需要约会议/建日程）| 2（已约好会议）',
-        '- materialsPending: 0（无）| 1（待收集材料）',
         '- steps: 拆出 0~3 条简短可执行的子步骤字符串数组（简单单步事项可给 []）',
       ].join('\n')
       const user = `今天是 ${today}（${weekday}）。\n用户输入：${rawText}`
@@ -621,8 +619,8 @@ export function createKorinDeskHandler(options = {}) {
             deadline: typeof parsed.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.deadline.trim()) ? parsed.deadline.trim() : undefined,
             quadrant: parsed.quadrant,
             stakeholders: Array.isArray(parsed.stakeholders) ? parsed.stakeholders : [],
-            meetingStage: Number(parsed.meetingStage) || 0,
-            materialsPending: Number(parsed.materialsPending) || 0,
+            meetingStage: 0,
+            materialsPending: 0,
             steps: Array.isArray(parsed.steps) ? parsed.steps : [],
           }
         } else {
@@ -645,6 +643,9 @@ export function createKorinDeskHandler(options = {}) {
     const isLocal = taskId.startsWith('lt_')
 
     switch (type) {
+      case 'create_local_task':
+        // 用户明确要本地任务：只写本地库，不触碰 planZeal
+        return await addLocalTaskWithDshAi({ text: action.text || action.title })
       case 'create_task':
         try {
           return await pzService.addTask({
@@ -653,9 +654,17 @@ export function createKorinDeskHandler(options = {}) {
             materials: action.materials,
           })
         } catch (err) {
-          // 如果未安装或未登录 pz，自动兜底写入本地任务
-          if (err && (err.status === 500 || err.status === 3 || /ENOENT|未登录|未安装/i.test(String(err.message || '')))) {
-            return await addLocalTaskWithDshAi({ text: action.text })
+          const errCode = String(err?.code || '')
+          // planZeal 服务端 LLM 未配置/解析失败，或 pz 未安装、未登录：都兜底写入本地任务
+          const planZealAiUnavailable = ['LLM_NOT_CONFIGURED', 'LLM_PARSE_FAILED', 'LLM_UNAVAILABLE'].includes(errCode)
+            || (err?.status === 400 && /LLM|未配置|解析失败/i.test(String(err?.message || '')))
+          const pzUnavailable = Boolean(err && (err.status === 500 || err.status === 3 || /ENOENT|未登录|未安装/i.test(String(err.message || ''))))
+          if (planZealAiUnavailable || pzUnavailable) {
+            const saved = await addLocalTaskWithDshAi({ text: action.text || action.title })
+            return Object.assign({}, saved, {
+              fallback: 'local',
+              fallbackReason: String(err?.message || ''),
+            })
           }
           throw err
         }

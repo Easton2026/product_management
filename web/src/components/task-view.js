@@ -24,7 +24,7 @@
   function isWaitingTask(t) {
     if (!t || t.status === 'done') return false;
     var hasBlock = Array.isArray(t.blockedReasons) && t.blockedReasons.length > 0;
-    return hasBlock || Number(t.meetingStage) === 1 || Number(t.materialsPending) === 1;
+    return hasBlock;
   }
 
   function getWaitingBadges(t) {
@@ -38,9 +38,6 @@
         else if (raw) badges.push(raw);
       });
     }
-    if (Number(t.meetingStage) === 1) badges.push('Need Meeting');
-    else if (Number(t.meetingStage) === 2) badges.push('Meeting Set');
-    if (Number(t.materialsPending) === 1) badges.push('Need Docs');
     return badges;
   }
 
@@ -90,27 +87,34 @@
       });
     };
 
+    var tr = function (en, zh) { return window.KorinI18n ? window.KorinI18n.t(en, zh) : en; };
     return h('div', { className: props.cardMode ? 'space-y-3' : 'space-y-2 border-t border-[#F1F5F9] pt-3.5' },
       !props.cardMode && h('div', { className: 'flex items-center justify-between' },
-        h('span', { className: 'text-[11.5px] font-semibold text-[#0F172A]' }, 'Latest Progress' + (entries.length ? (' · ' + entries.length) : ''))
+        h('span', { className: 'text-[11.5px] font-semibold text-[#0F172A]' }, tr('Latest Progress', '最新进展') + (entries.length ? (' · ' + entries.length) : ''))
       ),
-      h('form', { onSubmit: submit, className: 'flex items-center gap-2' },
-        h('input', {
-          type: 'text',
+      h('form', { onSubmit: submit, className: 'flex items-end gap-2' },
+        h('textarea', {
+          rows: props.cardMode ? 3 : 2,
           value: draft,
           disabled: submitting,
           onChange: function (e) { setDraft(e.target.value); },
-          placeholder: 'Add a progress update, decision, or follow-up note, press Enter...',
-          className: (props.cardMode ? 'h-9 text-[13px] ' : 'h-8 text-[11.5px] ') + 'flex-1 rounded-[10px] border border-[#DCE4F2] bg-white px-3 text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:outline-none'
+          onKeyDown: function (e) {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          },
+          placeholder: tr('Add progress updates, decisions, or follow-up notes (Enter for new line, Cmd/Ctrl + Enter to log)...', '记录进展、结论或跟进要点（支持回车换行，Cmd/Ctrl + Enter 快速提交）...'),
+          className: (props.cardMode ? 'min-h-[74px] text-[13px] py-2 ' : 'min-h-[56px] text-[11.5px] py-1.5 ') + 'flex-1 resize-y rounded-[10px] border border-[#DCE4F2] bg-white px-3 leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:outline-none'
         }),
         h('button', {
           type: 'submit',
           disabled: submitting || !draft.trim(),
-          className: (props.cardMode ? 'h-9 px-4 text-[12px] ' : 'h-8 px-3 text-[11.5px] ') + 'rounded-[10px] bg-[#0022AB] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40 cursor-pointer'
-        }, 'Log')
+          className: (props.cardMode ? 'h-9 px-4 text-[12px] ' : 'h-8 px-3 text-[11.5px] ') + 'shrink-0 rounded-[10px] bg-[#0022AB] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40 cursor-pointer'
+        }, tr('Log', '记录'))
       ),
       entries.length === 0
-        ? (props.cardMode ? h('div', { className: 'py-2 text-[12.5px] text-[#94A3B8]' }, 'No progress updates yet.') : null)
+        ? (props.cardMode ? h('div', { className: 'py-2 text-[12.5px] text-[#94A3B8]' }, tr('No progress updates yet.', '暂无进展记录。')) : null)
         : h('div', { className: props.cardMode ? 'space-y-2 pt-0.5' : 'space-y-1.5 max-h-[180px] overflow-y-auto pt-0.5' },
             entries.map(function (entry, idx) {
               var dt = formatDateTime(entry.createdAt);
@@ -963,31 +967,6 @@
                     onChange: function (v) { onEdit({ id: task.id, teamMilestone: v || 'none' }); },
                     className: 'h-7 max-w-[190px] rounded-full border border-[#EEF2F8] bg-[#FAFBFD] px-2.5 text-[11.5px] font-medium text-[#334155] cursor-pointer'
                   })
-                ),
-                !isDone && h('div', { className: 'flex items-center justify-between gap-2' },
-                  h('span', { className: 'text-[#94A3B8] shrink-0' }, 'Meeting'),
-                  h('button', {
-                    type: 'button',
-                    onClick: function () {
-                      var nextStage = Number(task.meetingStage) === 1 ? 'scheduled' : (Number(task.meetingStage) === 2 ? 'none' : 'pending');
-                      onSetMeeting(task.id, nextStage);
-                    },
-                    className: 'rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition cursor-pointer hover:bg-[#F1F5F9] ' + (
-                      Number(task.meetingStage) === 1 ? 'text-[#0022AB] font-semibold' : (Number(task.meetingStage) === 2 ? 'text-[#059669] font-semibold' : 'text-[#94A3B8]')
-                    )
-                  }, Number(task.meetingStage) === 1 ? 'Need Meeting' : (Number(task.meetingStage) === 2 ? 'Meeting Set' : 'Not set'))
-                ),
-                !isDone && h('div', { className: 'flex items-center justify-between gap-2' },
-                  h('span', { className: 'text-[#94A3B8] shrink-0' }, 'Materials'),
-                  h('button', {
-                    type: 'button',
-                    onClick: function () {
-                      onSetMaterials(task.id, Number(task.materialsPending) === 1 ? 'received' : 'pending');
-                    },
-                    className: 'rounded-full px-2.5 py-0.5 text-[11.5px] font-medium transition cursor-pointer hover:bg-[#F1F5F9] ' + (
-                      Number(task.materialsPending) === 1 ? 'text-[#C2410C] font-semibold' : 'text-[#94A3B8]'
-                    )
-                  }, Number(task.materialsPending) === 1 ? 'Need Docs' : 'Not set')
                 )
               ),
               !isPzTyped && task.okrName && h('div', { className: 'flex items-center justify-between gap-2' },
@@ -1941,36 +1920,28 @@
             },
             className: 'rounded-full border border-[#DCE4F2] bg-[#F8FAFC] px-2 py-0.5 text-[10.5px] font-medium text-[#64748B] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
           }, 'planZeal'),
-          !isAssigned && !t.sourceAssignedId && !isSub && t.__source === 'local' && (pzConnected
-            ? h('button', {
-                type: 'button',
-                title: t.syncTarget === 'pz' ? 'Pending sync to planZeal · click to switch type' : 'Click to switch task type to planZeal',
-                onClick: function (e) {
-                  e.stopPropagation();
-                  setListConvert({
-                    mode: 'switch_local',
-                    targetType: t.syncTarget === 'pz' ? 'local' : 'pz',
-                    currentType: t.syncTarget === 'pz' ? 'pz' : 'local',
-                    task: t,
-                    title: t.title || '',
-                    deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
-                    stakeholders: Array.isArray(t.stakeholders) ? t.stakeholders.join(', ') : '',
-                    teamMilestone: t.teamMilestoneId || '',
-                    meeting: Number(t.meetingStage) === 1 ? 'pending' : (Number(t.meetingStage) === 2 ? 'scheduled' : ''),
-                    materials: Number(t.materialsPending) === 1 ? 'pending' : '',
-                    busy: false,
-                    error: ''
-                  });
-                },
-                className: 'rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ' + (
-                  t.syncTarget === 'pz'
-                    ? 'border-[#C7D7FE] bg-[#EEF3FE] text-[#0022AB] hover:bg-[#0022AB] hover:text-white'
-                    : 'border-[#C7D7FE] bg-[#EEF3FE] text-[#0022AB] hover:bg-[#0022AB] hover:text-white'
-                )
-              }, t.syncTarget === 'pz' ? 'planZeal · Pending' : 'Local')
-            : h('span', {
-                className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]'
-              }, 'Local')),
+          !isAssigned && !t.sourceAssignedId && !isSub && t.__source === 'local' && t.syncTarget === 'pz' && pzConnected && h('button', {
+            type: 'button',
+            title: 'Pending sync to planZeal · click to switch type',
+            onClick: function (e) {
+              e.stopPropagation();
+              setListConvert({
+                mode: 'switch_local',
+                targetType: 'local',
+                currentType: 'pz',
+                task: t,
+                title: t.title || '',
+                deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
+                stakeholders: Array.isArray(t.stakeholders) ? t.stakeholders.join(', ') : '',
+                teamMilestone: t.teamMilestoneId || '',
+                meeting: '',
+                materials: '',
+                busy: false,
+                error: ''
+              });
+            },
+            className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition cursor-pointer'
+          }, 'planZeal · Pending'),
           badges.map(function (b) {
             return h('span', {
               key: b,

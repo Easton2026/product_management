@@ -267,7 +267,7 @@
     var _toast = useState('');
     var toast = _toast[0], setToast = _toast[1];
 
-    var _visibleTypes = useState({ release: true, uat: true, sit: true, dispatch: true });
+    var _visibleTypes = useState({ release: true, uat: true, sit: true, dev: true, dispatch: true });
     var visibleTypes = _visibleTypes[0], setVisibleTypes = _visibleTypes[1];
     function toggleEventType(key) {
       setVisibleTypes(function (prev) {
@@ -338,14 +338,31 @@
         var activeLinked = linked.filter(function (d) {
           return d.status.indexOf('取消') < 0 && d.status.indexOf('作废') < 0;
         });
+        var dDispatches = activeLinked.map(function (d) { return d.dispatchDate; }).filter(Boolean).sort();
+        var dDevs = activeLinked.map(function (d) { return d.devDate; }).filter(Boolean).sort();
+        var dSits = activeLinked.map(function (d) { return d.sitDate; }).filter(Boolean).sort();
         var dRels = activeLinked.map(function (d) { return d.releaseDate; }).filter(Boolean).sort();
         var dAccs = activeLinked.map(function (d) { return d.acceptanceDate; }).filter(Boolean).sort();
+        var derivedDispatch = dDispatches.length ? dDispatches[dDispatches.length - 1] : '';
+        var derivedDev = dDevs.length ? dDevs[dDevs.length - 1] : '';
+        var derivedSit = dSits.length ? dSits[dSits.length - 1] : '';
         var derivedLaunch = dRels.length ? dRels[dRels.length - 1] : '';
         var derivedAcceptance = dAccs.length ? dAccs[dAccs.length - 1] : '';
+        var fallbackDispatch = extractIsoDate(f.dispatch_date || f.review_time);
+        var fallbackDev = extractIsoDate(f.dev_date || f.dev_start_time);
+        var fallbackSit = extractIsoDate(f.sit_date || f.sit_test_time);
         var fallbackLaunch = extractIsoDate(f.actual_launch_time || v.actual_launch_time || f.planned_launch_time || v.planned_launch_time || f.target_date || v.target_date);
         var fallbackAcceptance = extractIsoDate(f.dev_test_time || f.acceptance_time || f.acceptance_date);
-        var launchDate = derivedLaunch || fallbackLaunch;
-        var acceptanceDate = derivedAcceptance || fallbackAcceptance;
+        var dispatchManual = Boolean(f.dispatch_manual);
+        var devManual = Boolean(f.dev_manual);
+        var sitManual = Boolean(f.sit_manual);
+        var launchManual = Boolean(f.launch_manual);
+        var acceptanceManual = Boolean(f.uat_manual);
+        var dispatchDate = dispatchManual ? fallbackDispatch : (derivedDispatch || fallbackDispatch);
+        var devDate = devManual ? fallbackDev : (derivedDev || fallbackDev);
+        var sitDate = sitManual ? fallbackSit : (derivedSit || fallbackSit);
+        var launchDate = launchManual ? fallbackLaunch : (derivedLaunch || fallbackLaunch);
+        var acceptanceDate = acceptanceManual ? fallbackAcceptance : (derivedAcceptance || fallbackAcceptance);
 
         var key = sys + '::' + verNo;
         map[key] = {
@@ -354,11 +371,24 @@
           displayName: formatVersionDisplayName(sys, verNo),
           system: sys,
           status: normalizeVersionStatus(v.status || f.status),
+          dispatchDate: dispatchDate,
+          devDate: devDate,
+          sitDate: sitDate,
           launchDate: launchDate,
           acceptanceDate: acceptanceDate,
-          launchAuto: Boolean(derivedLaunch),
-          acceptanceAuto: Boolean(derivedAcceptance),
-          reviewDate: extractIsoDate(f.review_time),
+          derivedDispatch: derivedDispatch,
+          derivedDev: derivedDev,
+          derivedSit: derivedSit,
+          derivedLaunch: derivedLaunch,
+          derivedAcceptance: derivedAcceptance,
+          dispatchManual: dispatchManual,
+          devManual: devManual,
+          sitManual: sitManual,
+          launchManual: launchManual,
+          acceptanceManual: acceptanceManual,
+          launchAuto: !launchManual && Boolean(derivedLaunch),
+          acceptanceAuto: !acceptanceManual && Boolean(derivedAcceptance),
+          reviewDate: dispatchDate,
           linkedDemands: linked,
           record: v,
           isVirtual: false
@@ -393,6 +423,9 @@
         var activeDemands = b.demands.filter(function (d) {
           return d.status.indexOf('取消') < 0 && d.status.indexOf('作废') < 0;
         });
+        var dispatches = activeDemands.map(function (d) { return d.dispatchDate; }).filter(Boolean).sort();
+        var devs = activeDemands.map(function (d) { return d.devDate; }).filter(Boolean).sort();
+        var sits = activeDemands.map(function (d) { return d.sitDate; }).filter(Boolean).sort();
         var rels = activeDemands.map(function (d) { return d.releaseDate; }).filter(Boolean).sort();
         var accs = activeDemands.map(function (d) { return d.acceptanceDate; }).filter(Boolean).sort();
         var allDone = b.demands.length > 0 && b.demands.every(function (d) { return d.status === '已上线'; });
@@ -407,11 +440,14 @@
           displayName: formatVersionDisplayName(b.sys, b.verNo),
           system: b.sys,
           status: derivedStatus,
+          dispatchDate: dispatches.length ? dispatches[dispatches.length - 1] : '',
+          devDate: devs.length ? devs[devs.length - 1] : '',
+          sitDate: sits.length ? sits[sits.length - 1] : '',
           launchDate: rels.length ? rels[rels.length - 1] : '',
           acceptanceDate: accs.length ? accs[accs.length - 1] : '',
           launchAuto: Boolean(rels.length),
           acceptanceAuto: Boolean(accs.length),
-          reviewDate: '',
+          reviewDate: dispatches.length ? dispatches[dispatches.length - 1] : '',
           linkedDemands: b.demands,
           record: null,
           isVirtual: true
@@ -602,8 +638,39 @@
       return map;
     }, [allVersions]);
 
+    var sitByDate = useMemo(function () {
+      var map = {};
+      allVersions.forEach(function (v) {
+        if (!v.sitDate) return;
+        if (!map[v.sitDate]) map[v.sitDate] = [];
+        map[v.sitDate].push(v);
+      });
+      return map;
+    }, [allVersions]);
+
+    var devByDate = useMemo(function () {
+      var map = {};
+      allVersions.forEach(function (v) {
+        if (!v.devDate) return;
+        if (!map[v.devDate]) map[v.devDate] = [];
+        map[v.devDate].push(v);
+      });
+      return map;
+    }, [allVersions]);
+
+    var dispatchByDate = useMemo(function () {
+      var map = {};
+      allVersions.forEach(function (v) {
+        if (!v.dispatchDate) return;
+        if (!map[v.dispatchDate]) map[v.dispatchDate] = [];
+        map[v.dispatchDate].push(v);
+      });
+      return map;
+    }, [allVersions]);
+
     var demandEventsByDate = useMemo(function () {
       var dispatchMap = {};
+      var devMap = {};
       var sitMap = {};
       var standaloneUatMap = {};
       var versionedDemandIds = {};
@@ -615,6 +682,7 @@
 
       (items || []).forEach(function (it) {
         if (!it) return;
+        if (versionedDemandIds[String(it.id)]) return;
         var sys = String(it.tags || '').trim();
         var isDem = window.KorinSystems ? window.KorinSystems.isDemandSystem(sys) : (['业务中台', '智链平台', '技术中台'].indexOf(sys) >= 0);
         if (!isDem) return;
@@ -625,6 +693,7 @@
 
         var title = cleanDemandTitle(it.title || '未命名需求') || String(it.title || '未命名需求');
         var dispatchDate = extractIsoDate(f.dispatch_date);
+        var devDate = extractIsoDate(f.dev_date);
         var sitDate = extractIsoDate(f.sit_date);
         var uatDate = extractIsoDate(f.acceptance_date);
 
@@ -632,17 +701,21 @@
           if (!dispatchMap[dispatchDate]) dispatchMap[dispatchDate] = [];
           dispatchMap[dispatchDate].push({ id: String(it.id), title: title, system: sys, item: it });
         }
+        if (devDate) {
+          if (!devMap[devDate]) devMap[devDate] = [];
+          devMap[devDate].push({ id: String(it.id), title: title, system: sys, item: it });
+        }
         if (sitDate) {
           if (!sitMap[sitDate]) sitMap[sitDate] = [];
           sitMap[sitDate].push({ id: String(it.id), title: title, system: sys, item: it });
         }
-        if (uatDate && !versionedDemandIds[String(it.id)]) {
+        if (uatDate) {
           if (!standaloneUatMap[uatDate]) standaloneUatMap[uatDate] = [];
           standaloneUatMap[uatDate].push({ id: String(it.id), title: title, system: sys, item: it });
         }
       });
 
-      return { dispatchMap: dispatchMap, sitMap: sitMap, standaloneUatMap: standaloneUatMap };
+      return { dispatchMap: dispatchMap, devMap: devMap, sitMap: sitMap, standaloneUatMap: standaloneUatMap };
     }, [items, allVersions, activeSystem]);
 
     var undatedVersions = useMemo(function () {
@@ -822,9 +895,10 @@
             ),
             h('div', { className: 'flex flex-wrap items-center gap-1.5' },
               [
-                { key: 'release', label: tr('Release', '上线'), dot: '#0022AB', activeBg: '#EEF3FE', activeBorder: '#C7D7FE', activeText: '#0022AB' },
-                { key: 'uat', label: tr('UAT', '验收'), dot: '#0D9488', activeBg: '#F0FDFA', activeBorder: '#99F6E4', activeText: '#0F766E' },
+                { key: 'release', label: tr('Live', '上线'), dot: '#059669', activeBg: '#ECFDF5', activeBorder: '#A7F3D0', activeText: '#047857' },
+                { key: 'uat', label: 'UAT', dot: '#0D9488', activeBg: '#F0FDFA', activeBorder: '#99F6E4', activeText: '#0F766E' },
                 { key: 'sit', label: 'SIT', dot: '#D97706', activeBg: '#FFFBEB', activeBorder: '#FDE68A', activeText: '#B45309' },
+                { key: 'dev', label: 'DEV', dot: '#EA580C', activeBg: '#FFF7ED', activeBorder: '#FED7AA', activeText: '#C2410C' },
                 { key: 'dispatch', label: tr('Dispatch', '需求下发'), dot: '#6366F1', activeBg: '#EEF2FF', activeBorder: '#C7D2FE', activeText: '#4338CA' }
               ].map(function (opt) {
                 var on = Boolean(visibleTypes[opt.key]);
@@ -865,9 +939,13 @@
               var dayReleases = visibleTypes.release ? (launchByDate[cell.ymd] || []) : [];
               var dayUatVersions = visibleTypes.uat ? (acceptByDate[cell.ymd] || []) : [];
               var dayUatDemands = visibleTypes.uat ? (demandEventsByDate.standaloneUatMap[cell.ymd] || []) : [];
+              var daySitVersions = visibleTypes.sit ? (sitByDate[cell.ymd] || []) : [];
               var daySits = visibleTypes.sit ? (demandEventsByDate.sitMap[cell.ymd] || []) : [];
+              var dayDevVersions = visibleTypes.dev ? (devByDate[cell.ymd] || []) : [];
+              var dayDevs = visibleTypes.dev ? (demandEventsByDate.devMap[cell.ymd] || []) : [];
+              var dayDispatchVersions = visibleTypes.dispatch ? (dispatchByDate[cell.ymd] || []) : [];
               var dayDispatches = visibleTypes.dispatch ? (demandEventsByDate.dispatchMap[cell.ymd] || []) : [];
-              var totalDayEvents = dayReleases.length + dayUatVersions.length + dayUatDemands.length + daySits.length + dayDispatches.length;
+              var totalDayEvents = dayReleases.length + dayUatVersions.length + dayUatDemands.length + daySitVersions.length + daySits.length + dayDevVersions.length + dayDevs.length + dayDispatchVersions.length + dayDispatches.length;
 
               return h('div', {
                 key: cell.ymd,
@@ -894,7 +972,7 @@
                   return h('div', { className: 'flex flex-col ' + (isCompact ? 'gap-1' : 'gap-1.5') },
                     dayReleases.map(function (v) {
                       var selected = selectedVersion && selectedVersion.versionKey === v.versionKey;
-                      var vSt = getStatusStyle(v.status);
+                      var vSt = getStatusStyle(v.status === '已取消' ? '已取消' : '已上线');
                       var sysMeta = getSystemMeta(v.system);
                       var summaryText = getVersionDisplaySummary(v);
                       var isGen = Boolean(generatingKeys[v.versionKey]);
@@ -927,9 +1005,10 @@
                               className: 'h-1.5 w-1.5 rounded-full bg-[#EA580C]'
                             }),
                             h('span', {
+                              title: v.status === '已取消' ? 'Canceled' : 'Live / Release',
                               className: 'text-[9.5px] font-semibold',
-                              style: { color: vSt.color }
-                            }, vSt.shortLabel)
+                              style: { color: v.status === '已取消' ? '#64748B' : '#047857' }
+                            }, v.status === '已取消' ? 'Cancel' : 'Live')
                           )
                         ),
                         h('div', {
@@ -973,7 +1052,25 @@
                       );
                     }),
 
-                    // SIT chips (demand-level)
+                    // SIT chips (version-level)
+                    daySitVersions.map(function (v) {
+                      var selected = selectedVersion && selectedVersion.versionKey === v.versionKey;
+                      return h('button', {
+                        key: 'sit-v-' + v.versionKey,
+                        type: 'button',
+                        title: 'SIT · ' + v.displayName,
+                        onClick: function () { setSelectedKey(v.versionKey); },
+                        className: 'flex w-full items-center gap-1.5 rounded-[7px] border px-2 py-1 text-left text-[10.5px] transition-all cursor-pointer ' +
+                          (selected
+                            ? 'border-[#D97706] bg-[#FEF3C7] text-[#B45309] font-semibold'
+                            : 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] hover:border-[#D97706]')
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#D97706] px-1 py-0.2 text-[9px] font-bold text-white leading-tight' }, 'SIT'),
+                        h('span', { className: 'truncate font-medium tabular-nums' }, v.displayName)
+                      );
+                    }),
+
+                    // SIT chips (standalone unversioned demands)
                     daySits.map(function (d) {
                       return h('button', {
                         key: 'sit-' + d.id,
@@ -987,12 +1084,62 @@
                       );
                     }),
 
-                    // Dispatch chips (demand-level)
+                    // DEV chips (version-level)
+                    dayDevVersions.map(function (v) {
+                      var selected = selectedVersion && selectedVersion.versionKey === v.versionKey;
+                      return h('button', {
+                        key: 'dev-v-' + v.versionKey,
+                        type: 'button',
+                        title: 'DEV · ' + v.displayName,
+                        onClick: function () { setSelectedKey(v.versionKey); },
+                        className: 'flex w-full items-center gap-1.5 rounded-[7px] border px-2 py-1 text-left text-[10.5px] transition-all cursor-pointer ' +
+                          (selected
+                            ? 'border-[#EA580C] bg-[#FFEDD5] text-[#C2410C] font-semibold'
+                            : 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C] hover:border-[#EA580C]')
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#EA580C] px-1 py-0.2 text-[9px] font-bold text-white leading-tight' }, 'DEV'),
+                        h('span', { className: 'truncate font-medium tabular-nums' }, v.displayName)
+                      );
+                    }),
+
+                    // DEV chips (standalone unversioned demands)
+                    dayDevs.map(function (d) {
+                      return h('button', {
+                        key: 'dev-' + d.id,
+                        type: 'button',
+                        title: 'DEV · ' + d.title,
+                        onClick: function () { onOpenDemand(d.item); },
+                        className: 'flex w-full items-center gap-1.5 rounded-[7px] border border-[#FED7AA] bg-[#FFF7ED] px-2 py-1 text-left text-[10.5px] text-[#C2410C] hover:border-[#EA580C] transition-all cursor-pointer'
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#EA580C] px-1 py-0.2 text-[9px] font-bold text-white leading-tight' }, 'DEV'),
+                        h('span', { className: 'truncate font-medium' }, d.title)
+                      );
+                    }),
+
+                    // Dispatch chips (version-level)
+                    dayDispatchVersions.map(function (v) {
+                      var selected = selectedVersion && selectedVersion.versionKey === v.versionKey;
+                      return h('button', {
+                        key: 'disp-v-' + v.versionKey,
+                        type: 'button',
+                        title: tr('Dispatch', '需求下发') + ' · ' + v.displayName,
+                        onClick: function () { setSelectedKey(v.versionKey); },
+                        className: 'flex w-full items-center gap-1.5 rounded-[7px] border px-2 py-1 text-left text-[10.5px] transition-all cursor-pointer ' +
+                          (selected
+                            ? 'border-[#6366F1] bg-[#E0E7FF] text-[#4338CA] font-semibold'
+                            : 'border-[#C7D2FE] bg-[#EEF2FF] text-[#4338CA] hover:border-[#6366F1]')
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#6366F1] px-1 py-0.2 text-[9px] font-bold text-white leading-tight' }, tr('PRD', '下发')),
+                        h('span', { className: 'truncate font-medium tabular-nums' }, v.displayName)
+                      );
+                    }),
+
+                    // Dispatch chips (standalone unversioned demands)
                     dayDispatches.map(function (d) {
                       return h('button', {
                         key: 'disp-' + d.id,
                         type: 'button',
-                        title: 'Dispatch · ' + d.title,
+                        title: tr('Dispatch', '需求下发') + ' · ' + d.title,
                         onClick: function () { onOpenDemand(d.item); },
                         className: 'flex w-full items-center gap-1.5 rounded-[7px] border border-[#C7D2FE] bg-[#EEF2FF] px-2 py-1 text-left text-[10.5px] text-[#4338CA] hover:border-[#6366F1] transition-all cursor-pointer'
                       },
@@ -1111,48 +1258,140 @@
                       )
                     ),
 
-                    h('div', { className: 'grid grid-cols-2 gap-2' },
-                      h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
-                        h('div', { className: 'flex items-center justify-between gap-1 text-[10.5px] text-[#94A3B8]' },
-                          h('span', null, 'UAT Date'),
-                          v.acceptanceAuto && h('span', {
-                            title: 'Auto-calculated from the latest UAT Date among active linked specs',
-                            className: 'rounded-full bg-[#EEF3FE] px-1.5 py-0.2 text-[9px] font-semibold text-[#0022AB]'
-                          }, 'Auto')
+                    h('div', { className: 'space-y-2' },
+                      h('div', { className: 'grid grid-cols-2 gap-2' },
+                        h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
+                          h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, tr('Dispatch Date', '需求下发')),
+                          h(window.KorinDateInput, {
+                            value: v.dispatchDate || '',
+                            placeholder: 'TBD',
+                            onChange: function (val) {
+                              var target = v.record || {
+                                isVirtual: true,
+                                system: v.system,
+                                displayName: v.displayName,
+                                versionNo: v.versionNo,
+                                status: v.status,
+                                dispatchDate: v.dispatchDate,
+                                devDate: v.devDate,
+                                sitDate: v.sitDate,
+                                acceptanceDate: v.acceptanceDate,
+                                launchDate: v.launchDate,
+                                linkedDemandIds: (v.linkedDemands || []).map(function (d) { return d.id; })
+                              };
+                              onUpdateVersionDates(target, { dispatchDate: val, dispatchManual: true });
+                            },
+                            showIcon: true,
+                            className: 'mt-1 h-[26px] w-full rounded-[7px] border border-[#E2E8F4] bg-white px-2 text-[11.5px] hover:border-[#93B4F8]',
+                            valueClassName: 'font-semibold text-[#334155]'
+                          })
                         ),
-                        (v.record && !v.acceptanceAuto)
-                          ? h(window.KorinDateInput, {
-                              value: v.acceptanceDate || '',
-                              onChange: function (val) { onUpdateVersionDates(v.record, { acceptanceDate: val }); },
-                              showIcon: 'hover',
-                              className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11.5px] hover:border-[#CBD5E7] hover:bg-white',
-                              valueClassName: 'font-semibold text-[#334155]'
-                            })
-                          : h('div', {
-                              title: v.acceptanceAuto ? 'Derived from latest UAT Date among linked specs' : undefined,
-                              className: 'mt-0.5 text-[12px] font-semibold text-[#334155] tabular-nums'
-                            }, v.acceptanceDate || 'TBD')
+                        h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
+                          h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, tr('Release Date', '上线时间')),
+                          h(window.KorinDateInput, {
+                            value: v.launchDate || '',
+                            placeholder: 'TBD',
+                            onChange: function (val) {
+                              var target = v.record || {
+                                isVirtual: true,
+                                system: v.system,
+                                displayName: v.displayName,
+                                versionNo: v.versionNo,
+                                status: v.status,
+                                dispatchDate: v.dispatchDate,
+                                devDate: v.devDate,
+                                sitDate: v.sitDate,
+                                acceptanceDate: v.acceptanceDate,
+                                launchDate: v.launchDate,
+                                linkedDemandIds: (v.linkedDemands || []).map(function (d) { return d.id; })
+                              };
+                              onUpdateVersionDates(target, { launchDate: val, launchManual: true });
+                            },
+                            showIcon: true,
+                            className: 'mt-1 h-[26px] w-full rounded-[7px] border border-[#D4E1FC] bg-white px-2 text-[11.5px] hover:border-[#6B93F5]',
+                            valueClassName: 'font-bold text-[#0022AB]'
+                          })
+                        )
                       ),
-                      h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2.5 py-2' },
-                        h('div', { className: 'flex items-center justify-between gap-1 text-[10.5px] text-[#94A3B8]' },
-                          h('span', null, 'Release Date'),
-                          v.launchAuto && h('span', {
-                            title: 'Auto-calculated from the latest Release Date among active linked specs',
-                            className: 'rounded-full bg-[#EEF3FE] px-1.5 py-0.2 text-[9px] font-semibold text-[#0022AB]'
-                          }, 'Auto')
+                      h('div', { className: 'grid grid-cols-3 gap-1.5' },
+                        h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2 py-1.5' },
+                          h('div', { className: 'text-[10px] text-[#94A3B8]' }, 'DEV'),
+                          h(window.KorinDateInput, {
+                            value: v.devDate || '',
+                            placeholder: 'TBD',
+                            onChange: function (val) {
+                              var target = v.record || {
+                                isVirtual: true,
+                                system: v.system,
+                                displayName: v.displayName,
+                                versionNo: v.versionNo,
+                                status: v.status,
+                                dispatchDate: v.dispatchDate,
+                                devDate: v.devDate,
+                                sitDate: v.sitDate,
+                                acceptanceDate: v.acceptanceDate,
+                                launchDate: v.launchDate,
+                                linkedDemandIds: (v.linkedDemands || []).map(function (d) { return d.id; })
+                              };
+                              onUpdateVersionDates(target, { devDate: val, devManual: true });
+                            },
+                            showIcon: false,
+                            className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-[#E2E8F4] bg-white px-1.5 text-[11px] hover:border-[#93B4F8]',
+                            valueClassName: 'font-semibold text-[#334155]'
+                          })
                         ),
-                        (v.record && !v.launchAuto)
-                          ? h(window.KorinDateInput, {
-                              value: v.launchDate || '',
-                              onChange: function (val) { onUpdateVersionDates(v.record, { launchDate: val }); },
-                              showIcon: 'hover',
-                              className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11.5px] hover:border-[#CBD5E7] hover:bg-white',
-                              valueClassName: 'font-bold text-[#0022AB]'
-                            })
-                          : h('div', {
-                              title: v.launchAuto ? 'Derived from latest Release Date among linked specs' : undefined,
-                              className: 'mt-0.5 text-[12px] font-bold text-[#0022AB] tabular-nums'
-                            }, v.launchDate || 'TBD')
+                        h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2 py-1.5' },
+                          h('div', { className: 'text-[10px] text-[#94A3B8]' }, 'SIT'),
+                          h(window.KorinDateInput, {
+                            value: v.sitDate || '',
+                            placeholder: 'TBD',
+                            onChange: function (val) {
+                              var target = v.record || {
+                                isVirtual: true,
+                                system: v.system,
+                                displayName: v.displayName,
+                                versionNo: v.versionNo,
+                                status: v.status,
+                                dispatchDate: v.dispatchDate,
+                                devDate: v.devDate,
+                                sitDate: v.sitDate,
+                                acceptanceDate: v.acceptanceDate,
+                                launchDate: v.launchDate,
+                                linkedDemandIds: (v.linkedDemands || []).map(function (d) { return d.id; })
+                              };
+                              onUpdateVersionDates(target, { sitDate: val, sitManual: true });
+                            },
+                            showIcon: false,
+                            className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-[#E2E8F4] bg-white px-1.5 text-[11px] hover:border-[#93B4F8]',
+                            valueClassName: 'font-semibold text-[#334155]'
+                          })
+                        ),
+                        h('div', { className: 'rounded-[10px] border border-[#EEF2F8] bg-[#F8FAFD] px-2 py-1.5' },
+                          h('div', { className: 'text-[10px] text-[#94A3B8]' }, 'UAT'),
+                          h(window.KorinDateInput, {
+                            value: v.acceptanceDate || '',
+                            placeholder: 'TBD',
+                            onChange: function (val) {
+                              var target = v.record || {
+                                isVirtual: true,
+                                system: v.system,
+                                displayName: v.displayName,
+                                versionNo: v.versionNo,
+                                status: v.status,
+                                dispatchDate: v.dispatchDate,
+                                devDate: v.devDate,
+                                sitDate: v.sitDate,
+                                acceptanceDate: v.acceptanceDate,
+                                launchDate: v.launchDate,
+                                linkedDemandIds: (v.linkedDemands || []).map(function (d) { return d.id; })
+                              };
+                              onUpdateVersionDates(target, { acceptanceDate: val, uatManual: true });
+                            },
+                            showIcon: false,
+                            className: 'mt-0.5 h-[24px] w-full rounded-[6px] border border-[#E2E8F4] bg-white px-1.5 text-[11px] hover:border-[#93B4F8]',
+                            valueClassName: 'font-semibold text-[#334155]'
+                          })
+                        )
                       )
                     ),
 

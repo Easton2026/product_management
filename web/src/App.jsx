@@ -664,6 +664,122 @@ function AppleWorkstation() {
     var q = Math.ceil(Number(m[2]) / 3);
     return m[1] + '-Q' + q;
   };
+  var syncVersionDatesFromDemands = function syncVersionDatesFromDemands(sourceItems, sourceVersions) {
+    if (!Array.isArray(sourceVersions) || !sourceVersions.length) return sourceVersions;
+    var extractIso = function (val) {
+      var m = String(val || '').trim().match(/\d{4}-\d{2}-\d{2}/);
+      return m ? m[0] : '';
+    };
+    var demandList = (sourceItems || []).filter(function (it) {
+      return it && isDemandCategory(it.tags);
+    });
+    var today = new Date().toISOString().split('T')[0];
+    var anyChanged = false;
+
+    var nextVersions = sourceVersions.map(function (v) {
+      if (!v) return v;
+      var vf = v.fields || {};
+      var dispatchManual = Boolean(vf.dispatch_manual);
+      var devManual = Boolean(vf.dev_manual);
+      var sitManual = Boolean(vf.sit_manual);
+      var uatManual = Boolean(vf.uat_manual);
+      var launchManual = Boolean(vf.launch_manual);
+      if (dispatchManual && devManual && sitManual && uatManual && launchManual) return v;
+
+      var sys = String(v.system || '').trim();
+      var rawVer = String(v.version_no || vf.version_no || '').trim();
+      var pureM = rawVer.match(/V\d+(?:\.\d+){1,3}/i);
+      var pureCode = pureM ? pureM[0].toUpperCase() : '';
+      var pureRe = pureCode ? new RegExp('(^|[^A-Z0-9])' + pureCode.replace(/\./g, '\\.') + '([^0-9]|$)', 'i') : null;
+      var explicitIds = Array.isArray(v.linked_demand_ids) ? v.linked_demand_ids.map(String) : [];
+
+      var linked = demandList.filter(function (it) {
+        if (explicitIds.indexOf(String(it.id)) >= 0) return true;
+        var df = it.demand_fields || {};
+        var vText = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ').toUpperCase();
+        if (!vText) return false;
+        var itSys = String(it.tags || df.system || '').trim();
+        var sysMatches = !sys || !itSys || itSys === sys;
+        if (!sysMatches) return false;
+        if (pureRe && pureRe.test(vText)) return true;
+        return Boolean(rawVer && vText.indexOf(rawVer.toUpperCase()) >= 0);
+      });
+
+      var activeLinked = linked.filter(function (it) {
+        var df = it.demand_fields || {};
+        var st = String(df.status || it.status || '').trim();
+        return st.indexOf('取消') < 0 && st.indexOf('作废') < 0;
+      });
+      if (!activeLinked.length) return v;
+
+      var dispatches = activeLinked.map(function (it) {
+        return extractIso((it.demand_fields || {}).dispatch_date);
+      }).filter(Boolean).sort();
+      var devs = activeLinked.map(function (it) {
+        return extractIso((it.demand_fields || {}).dev_date);
+      }).filter(Boolean).sort();
+      var sits = activeLinked.map(function (it) {
+        return extractIso((it.demand_fields || {}).sit_date);
+      }).filter(Boolean).sort();
+      var accs = activeLinked.map(function (it) {
+        return extractIso((it.demand_fields || {}).acceptance_date);
+      }).filter(Boolean).sort();
+      var rels = activeLinked.map(function (it) {
+        var df = it.demand_fields || {};
+        return extractIso(df.planned_launch_date || df.expected_launch_date);
+      }).filter(Boolean).sort();
+
+      var derivedDispatch = dispatches.length ? dispatches[dispatches.length - 1] : '';
+      var derivedDev = devs.length ? devs[devs.length - 1] : '';
+      var derivedSit = sits.length ? sits[sits.length - 1] : '';
+      var derivedAcc = accs.length ? accs[accs.length - 1] : '';
+      var derivedLaunch = rels.length ? rels[rels.length - 1] : '';
+
+      var curDispatch = extractIso(vf.dispatch_date || vf.review_time);
+      var curDev = extractIso(vf.dev_date || vf.dev_start_time);
+      var curSit = extractIso(vf.sit_date || vf.sit_test_time);
+      var curAcc = extractIso(vf.acceptance_date || vf.dev_test_time || vf.acceptance_time);
+      var curLaunch = extractIso(vf.planned_launch_time || v.planned_launch_time || vf.actual_launch_time || v.actual_launch_time);
+
+      var needDispatchUpdate = !dispatchManual && derivedDispatch !== curDispatch;
+      var needDevUpdate = !devManual && derivedDev !== curDev;
+      var needSitUpdate = !sitManual && derivedSit !== curSit;
+      var needAccUpdate = !uatManual && derivedAcc !== curAcc;
+      var needLaunchUpdate = !launchManual && derivedLaunch !== curLaunch;
+      if (!needDispatchUpdate && !needDevUpdate && !needSitUpdate && !needAccUpdate && !needLaunchUpdate) return v;
+
+      anyChanged = true;
+      var nextFields = _objectSpread({}, vf);
+      if (needDispatchUpdate) {
+        nextFields.dispatch_date = derivedDispatch;
+        nextFields.review_time = derivedDispatch;
+      }
+      if (needDevUpdate) {
+        nextFields.dev_date = derivedDev;
+        nextFields.dev_start_time = derivedDev;
+      }
+      if (needSitUpdate) {
+        nextFields.sit_date = derivedSit;
+        nextFields.sit_test_time = derivedSit;
+      }
+      if (needAccUpdate) {
+        nextFields.acceptance_date = derivedAcc;
+        nextFields.dev_test_time = derivedAcc;
+      }
+      if (needLaunchUpdate) {
+        nextFields.planned_launch_time = derivedLaunch;
+        nextFields.actual_launch_time = derivedLaunch;
+      }
+      return _objectSpread(_objectSpread({}, v), {}, {
+        planned_launch_time: needLaunchUpdate ? derivedLaunch : v.planned_launch_time,
+        actual_launch_time: needLaunchUpdate ? derivedLaunch : v.actual_launch_time,
+        updated_at: today,
+        fields: nextFields
+      });
+    });
+
+    return anyChanged ? nextVersions : sourceVersions;
+  };
   var handleInlineUpdateDemand = function handleInlineUpdateDemand(itemId, patch) {
     if (!itemId || !patch) return;
     var today = new Date().toISOString().split('T')[0];
@@ -688,8 +804,10 @@ function AppleWorkstation() {
         updated_at: today
       });
     });
+    var nextVersions = syncVersionDatesFromDemands(nextItems, versionRecords);
     setItems(nextItems);
-    saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
+    if (nextVersions !== versionRecords) setVersionRecords(nextVersions);
+    saveAllImmediate(nextItems, adminSpecialShells, nextVersions);
   };
   var handleCreateDemandFromModal = function handleCreateDemandFromModal(payload) {
     if (!payload || !payload.title) return;
@@ -773,6 +891,11 @@ function AppleWorkstation() {
           updated_at: today
         });
       });
+      setVersionRecords(nextVersions);
+    }
+    var syncedVersions = syncVersionDatesFromDemands(nextItems, nextVersions);
+    if (syncedVersions !== nextVersions) {
+      nextVersions = syncedVersions;
       setVersionRecords(nextVersions);
     }
 
@@ -1012,6 +1135,9 @@ function AppleWorkstation() {
 
     var api = window.CoreStudioDesktopApi;
     var taskPromises = taskActions.map(function (act) {
+      if (act.type === 'create_local_task' && api && api.localTaskAdd) {
+        return api.localTaskAdd(act.text || act.title);
+      }
       if (api && api.pzExecuteAction) {
         var payload = Object.assign({}, act);
         if (act.type === 'step_task' && act.stepTitle) payload.title = act.stepTitle;
@@ -1032,8 +1158,12 @@ function AppleWorkstation() {
       return Promise.resolve();
     });
 
-    return Promise.all(taskPromises).then(function () {
-      parts.push('执行 ' + taskActions.length + ' 项 planZeal 操作');
+    return Promise.all(taskPromises).then(function (taskResults) {
+      var localOnlyCount = (Array.isArray(taskResults) ? taskResults : []).filter(function (r) {
+        return r && r.fallback === 'local';
+      }).length;
+      parts.push('执行 ' + taskActions.length + ' 项任务操作');
+      if (localOnlyCount) parts.push(localOnlyCount + ' 项因 planZeal 不可用已自动存为本地任务');
       return '已' + parts.join('、');
     });
   };
@@ -2869,22 +2999,22 @@ function AppleWorkstation() {
     var recordName = getRecordTypeByItem(item);
     if (!window.confirm('Delete this item? This action cannot be undone.')) return;
     var deletingId = item.id;
-    setItems(function (prevItems) {
-      return (prevItems || []).filter(function (row) {
-        return row.id !== deletingId;
-      });
+    var nextItems = (items || []).filter(function (row) {
+      return row.id !== deletingId;
     });
+    setItems(nextItems);
     if (isDemandCategory(item.tags)) {
-      setVersionRecords(function (prevVersions) {
-        return (prevVersions || []).map(function (record) {
-          var linkedIds = record.linked_demand_ids || [];
-          if (!linkedIds.includes(deletingId)) return record;
-          return _objectSpread(_objectSpread({}, record), {}, {
-            linked_demand_ids: linkedIds.filter(function (id) { return id !== deletingId; }),
-            updated_at: new Date().toISOString().split('T')[0]
-          });
+      var nextVersions = (versionRecords || []).map(function (record) {
+        var linkedIds = record.linked_demand_ids || [];
+        if (!linkedIds.includes(deletingId)) return record;
+        return _objectSpread(_objectSpread({}, record), {}, {
+          linked_demand_ids: linkedIds.filter(function (id) { return id !== deletingId; }),
+          updated_at: new Date().toISOString().split('T')[0]
         });
       });
+      nextVersions = syncVersionDatesFromDemands(nextItems, nextVersions);
+      setVersionRecords(nextVersions);
+      saveAllImmediate(nextItems, adminSpecialShells, nextVersions);
     }
     setActiveItemPage(null);
     setDetailItem(null);
@@ -5167,9 +5297,11 @@ function AppleWorkstation() {
           var nextItems = (items || []).map(function (it) {
             return it && String(it.id) === String(updatedItem.id) ? updatedItem : it;
           });
+          var nextVersions = syncVersionDatesFromDemands(nextItems, versionRecords);
           setItems(nextItems);
+          if (nextVersions !== versionRecords) setVersionRecords(nextVersions);
           setActiveItemPage(updatedItem);
-          saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
+          saveAllImmediate(nextItems, adminSpecialShells, nextVersions);
         },
         onDeleteItem: function onDeleteItem(target) { handleDeleteCurrentItem(target); },
         onPreviewFile: function onPreviewFile(file) { setPreviewingFile(file); }
@@ -5210,7 +5342,17 @@ function AppleWorkstation() {
         actual_launch_time: payload.launchDate || '',
         acceptance_date: payload.acceptanceDate || '',
         dev_test_time: payload.acceptanceDate || '',
-        review_time: payload.reviewDate || '',
+        dispatch_date: payload.dispatchDate || payload.reviewDate || '',
+        review_time: payload.dispatchDate || payload.reviewDate || '',
+        dev_date: payload.devDate || '',
+        dev_start_time: payload.devDate || '',
+        sit_date: payload.sitDate || '',
+        sit_test_time: payload.sitDate || '',
+        dispatch_manual: Boolean(payload.dispatchManual),
+        dev_manual: Boolean(payload.devManual),
+        sit_manual: Boolean(payload.sitManual),
+        uat_manual: Boolean(payload.uatManual),
+        launch_manual: Boolean(payload.launchManual),
         summary: payload.note || ''
       })
     };
@@ -5538,25 +5680,85 @@ function AppleWorkstation() {
     };
 
     var handleUpdateVersionDates = function handleUpdateVersionDates(version, patch) {
-      if (!version || !version.id || !patch) return;
-      var nextVersions = (versionRecords || []).map(function (record) {
-        if (record.id !== version.id) return record;
-        var nextFields = _objectSpread({}, record.fields || {});
-        if (patch.launchDate !== undefined) {
-          nextFields.planned_launch_time = patch.launchDate;
-          nextFields.actual_launch_time = patch.launchDate;
-        }
-        if (patch.acceptanceDate !== undefined) {
-          nextFields.dev_test_time = patch.acceptanceDate;
-          nextFields.acceptance_date = patch.acceptanceDate;
-        }
-        return _objectSpread(_objectSpread({}, record), {}, {
-          planned_launch_time: patch.launchDate !== undefined ? patch.launchDate : record.planned_launch_time,
-          actual_launch_time: patch.launchDate !== undefined ? patch.launchDate : record.actual_launch_time,
-          updated_at: today,
-          fields: nextFields
+      if (!version || !patch) return;
+      var nextVersions;
+      if (version.id) {
+        nextVersions = (versionRecords || []).map(function (record) {
+          if (record.id !== version.id) return record;
+          var nextFields = _objectSpread({}, record.fields || {});
+          if (patch.dispatchDate !== undefined) {
+            nextFields.dispatch_date = patch.dispatchDate;
+            nextFields.review_time = patch.dispatchDate;
+            nextFields.dispatch_manual = patch.dispatchManual !== undefined ? Boolean(patch.dispatchManual) : true;
+          }
+          if (patch.devDate !== undefined) {
+            nextFields.dev_date = patch.devDate;
+            nextFields.dev_start_time = patch.devDate;
+            nextFields.dev_manual = patch.devManual !== undefined ? Boolean(patch.devManual) : true;
+          }
+          if (patch.sitDate !== undefined) {
+            nextFields.sit_date = patch.sitDate;
+            nextFields.sit_test_time = patch.sitDate;
+            nextFields.sit_manual = patch.sitManual !== undefined ? Boolean(patch.sitManual) : true;
+          }
+          if (patch.launchDate !== undefined) {
+            nextFields.planned_launch_time = patch.launchDate;
+            nextFields.actual_launch_time = patch.launchDate;
+            nextFields.launch_manual = patch.launchManual !== undefined ? Boolean(patch.launchManual) : true;
+          }
+          if (patch.acceptanceDate !== undefined) {
+            nextFields.dev_test_time = patch.acceptanceDate;
+            nextFields.acceptance_date = patch.acceptanceDate;
+            nextFields.uat_manual = patch.uatManual !== undefined ? Boolean(patch.uatManual) : true;
+          }
+          return _objectSpread(_objectSpread({}, record), {}, {
+            planned_launch_time: patch.launchDate !== undefined ? patch.launchDate : record.planned_launch_time,
+            actual_launch_time: patch.launchDate !== undefined ? patch.launchDate : record.actual_launch_time,
+            updated_at: today,
+            fields: nextFields
+          });
         });
-      });
+      } else {
+        var verTitle = version.displayName || version.versionNo || '';
+        if (!verTitle) return;
+        var initDispatch = patch.dispatchDate !== undefined ? patch.dispatchDate : (version.dispatchDate || '');
+        var initDev = patch.devDate !== undefined ? patch.devDate : (version.devDate || '');
+        var initSit = patch.sitDate !== undefined ? patch.sitDate : (version.sitDate || '');
+        var initAcc = patch.acceptanceDate !== undefined ? patch.acceptanceDate : (version.acceptanceDate || '');
+        var initLaunch = patch.launchDate !== undefined ? patch.launchDate : (version.launchDate || '');
+        var newVerRecord = {
+          id: 'ver-' + Date.now(),
+          version_no: verTitle,
+          system: version.system || '智链平台',
+          status: version.status || '规划中',
+          planned_launch_time: initLaunch,
+          actual_launch_time: initLaunch,
+          linked_demand_ids: Array.isArray(version.linkedDemandIds) ? version.linkedDemandIds.map(String) : [],
+          created_at: today,
+          updated_at: today,
+          attachments: [],
+          fields: {
+            version_no: verTitle,
+            status: version.status || '规划中',
+            planned_launch_time: initLaunch,
+            actual_launch_time: initLaunch,
+            dispatch_date: initDispatch,
+            review_time: initDispatch,
+            dev_date: initDev,
+            dev_start_time: initDev,
+            sit_date: initSit,
+            sit_test_time: initSit,
+            acceptance_date: initAcc,
+            dev_test_time: initAcc,
+            dispatch_manual: patch.dispatchDate !== undefined ? (patch.dispatchManual !== undefined ? Boolean(patch.dispatchManual) : true) : false,
+            dev_manual: patch.devDate !== undefined ? (patch.devManual !== undefined ? Boolean(patch.devManual) : true) : false,
+            sit_manual: patch.sitDate !== undefined ? (patch.sitManual !== undefined ? Boolean(patch.sitManual) : true) : false,
+            uat_manual: patch.acceptanceDate !== undefined ? (patch.uatManual !== undefined ? Boolean(patch.uatManual) : true) : false,
+            launch_manual: patch.launchDate !== undefined ? (patch.launchManual !== undefined ? Boolean(patch.launchManual) : true) : false
+          }
+        };
+        nextVersions = [newVerRecord].concat(versionRecords || []);
+      }
 
       var nextItems = items;
       if (patch.acceptanceDate !== undefined) {
@@ -5612,6 +5814,7 @@ function AppleWorkstation() {
         });
         setItems(nextItems);
       }
+      nextVersions = syncVersionDatesFromDemands(nextItems, nextVersions);
       setVersionRecords(nextVersions);
       saveAllImmediate(nextItems, adminSpecialShells, nextVersions);
       setVersionActionMenuId(null);

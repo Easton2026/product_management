@@ -364,8 +364,6 @@
         var st = isAssignedTask ? ('指派' + (leader ? ('·' + leader) : '')) : (qLabelMap[t.quadrant] || '进行中');
         if (!isAssignedTask) {
           if (Array.isArray(t.blockedReasons) && t.blockedReasons.length) st = '等待中';
-          else if (Number(t.meetingStage) === 1) st = '待约会';
-          else if (Number(t.materialsPending) === 1) st = '待收材料';
         }
         otherAffairs.push({
           key: 'pz_' + t.id,

@@ -581,8 +581,8 @@
       // Top Page Header (matching Inbox & Daily)
       h('header', { className: 'flex flex-wrap items-end justify-between gap-4' },
         h('div', null,
-          h('h1', { className: 'text-[26px] font-bold tracking-[-0.025em] text-[#0F172A] leading-tight' }, 'Settings'),
-          h('p', { className: 'mt-1 text-[12.5px] text-[#64748B]' }, 'Manage systems, modules, milestones, stakeholders, CLI integrations & local data')
+          h('h1', { className: 'text-[26px] font-bold tracking-[-0.025em] text-[#0F172A] leading-tight' }, tr('Settings', '设置')),
+          h('p', { className: 'mt-1 text-[12.5px] text-[#64748B]' }, tr('Manage systems, modules, milestones, stakeholders, CLI integrations & local data', '管理产品系统、模块、里程碑、业务方、外部集成与本地数据'))
         )
       ),
 
@@ -687,18 +687,18 @@
                       }, s.label || s.id);
                     })
                   )
-                : h('div', { className: 'text-[13px] font-medium text-[#64748B]' }, 'No systems yet'),
+                : h('div', { className: 'text-[13px] font-medium text-[#64748B]' }, tr('No systems yet', '暂无产品系统')),
               h('button', {
                 type: 'button',
                 onClick: function () { setModal({ kind: 'system', mode: 'add', name: '', label: '', description: '' }); },
                 className: 'h-9 shrink-0 rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white hover:bg-[#00187A] shadow-[0_3px_10px_rgba(0,34,171,0.2)] transition cursor-pointer'
-              }, '+ Add System')
+              }, tr('+ Add System', '+ 新增系统'))
             ),
 
             !selectedSystem
               ? h('section', { className: 'rounded-[20px] border border-dashed border-[#CBD5E1] bg-white px-6 py-16 text-center' },
-                  h('div', { className: 'text-[14.5px] font-semibold text-[#0F172A]' }, 'No product systems configured'),
-                  h('p', { className: 'mt-1.5 text-[12.5px] text-[#94A3B8]' }, 'Create your first system to organize modules, milestones, and AI routing.')
+                  h('div', { className: 'text-[14.5px] font-semibold text-[#0F172A]' }, tr('No product systems configured', '尚未配置产品系统')),
+                  h('p', { className: 'mt-1.5 text-[12.5px] text-[#94A3B8]' }, tr('Create your first system to organize modules, milestones, and AI routing.', '创建你的第一个产品系统，用于管理模块、里程碑与 AI 智能归类。'))
                 )
               : h('section', { className: 'rounded-[20px] border border-[#E2E8F0] bg-white shadow-[0_4px_20px_rgba(15,23,42,0.03)] divide-y divide-[#F1F5F9]' },
                   // 1. System Overview
@@ -725,7 +725,7 @@
                               });
                             },
                             className: 'text-[12px] text-[#94A3B8] hover:text-[#0022AB] transition cursor-pointer'
-                          }, '+ Add scope / AI routing hint (optional)')
+                          }, tr('+ Add scope / AI routing hint (optional)', '+ 补充系统职责 / AI 归类提示（可选）'))
                     ),
                     h('div', { className: 'flex items-center gap-3 shrink-0 pt-0.5' },
                       h('button', {
@@ -741,12 +741,12 @@
                           });
                         },
                         className: 'text-[12px] font-medium text-[#0022AB] hover:underline cursor-pointer'
-                      }, 'Edit'),
+                      }, tr('Edit', '编辑')),
                       h('button', {
                         type: 'button',
                         onClick: function () { removeSystem(selectedSystem.id); },
                         className: 'text-[12px] font-medium text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
-                      }, 'Remove')
+                      }, tr('Remove', '移除'))
                     )
                   ),
 
@@ -754,17 +754,17 @@
                   h('div', { className: 'px-6 py-5 space-y-3' },
                     h('div', { className: 'flex items-center justify-between gap-3' },
                       h('div', { className: 'flex items-center gap-2' },
-                        h('span', { className: 'text-[13px] font-bold text-[#0F172A]' }, 'Modules'),
+                        h('span', { className: 'text-[13px] font-bold text-[#0F172A]' }, tr('Modules', '功能模块')),
                         h('span', { className: 'text-[11.5px] font-medium text-[#94A3B8] tabular-nums' }, curModules.length)
                       ),
                       h('button', {
                         type: 'button',
                         onClick: function () { setModal({ kind: 'module', mode: 'add', name: '', description: '' }); },
                         className: 'text-[12px] font-semibold text-[#0022AB] hover:underline cursor-pointer'
-                      }, '+ Add Module')
+                      }, tr('+ Add Module', '+ 新增模块'))
                     ),
                     curModules.length === 0
-                      ? h('div', { className: 'py-4 text-[12px] text-[#94A3B8]' }, 'No modules yet.')
+                      ? h('div', { className: 'py-4 text-[12px] text-[#94A3B8]' }, tr('No modules yet.', '暂无模块'))
                       : h('div', { className: 'divide-y divide-[#F1F5F9]' },
                           curModules.map(function (mod) {
                             var desc = modDescs[mod] || '';
@@ -778,12 +778,12 @@
                                   type: 'button',
                                   onClick: function () { setModal({ kind: 'module', mode: 'edit', originalKey: mod, name: mod, description: desc }); },
                                   className: 'text-[12px] font-medium text-[#0022AB] hover:underline cursor-pointer'
-                                }, 'Edit'),
+                                }, tr('Edit', '编辑')),
                                 h('button', {
                                   type: 'button',
                                   onClick: function () { removeModule(mod); },
                                   className: 'text-[12px] text-[#94A3B8] hover:text-[#DC2626] cursor-pointer'
-                                }, 'Remove')
+                                }, tr('Remove', '移除'))
                               )
                             );
                           })
@@ -794,17 +794,17 @@
                   h('div', { className: 'px-6 py-5 space-y-3' },
                     h('div', { className: 'flex items-center justify-between gap-3' },
                       h('div', { className: 'flex items-center gap-2' },
-                        h('span', { className: 'text-[13px] font-bold text-[#0F172A]' }, 'Milestones'),
+                        h('span', { className: 'text-[13px] font-bold text-[#0F172A]' }, tr('Milestones', '里程碑')),
                         h('span', { className: 'text-[11.5px] font-medium text-[#94A3B8] tabular-nums' }, curMilestones.length)
                       ),
                       h('button', {
                         type: 'button',
                         onClick: function () { setModal({ kind: 'milestone', mode: 'add', name: '', quarter: '', targetDate: '', description: '' }); },
                         className: 'text-[12px] font-semibold text-[#0022AB] hover:underline cursor-pointer'
-                      }, '+ Add Milestone')
+                      }, tr('+ Add Milestone', '+ 新增里程碑'))
                     ),
                     curMilestones.length === 0
-                      ? h('div', { className: 'py-4 text-[12px] text-[#94A3B8]' }, 'No milestones yet.')
+                      ? h('div', { className: 'py-4 text-[12px] text-[#94A3B8]' }, tr('No milestones yet.', '暂无里程碑'))
                       : h('div', { className: 'divide-y divide-[#F1F5F9]' },
                           curMilestones.map(function (ms) {
                             return h('div', { key: ms.name, className: 'group flex items-start justify-between gap-4 py-3 first:pt-1 last:pb-1' },
@@ -831,12 +831,12 @@
                                     });
                                   },
                                   className: 'text-[12px] font-medium text-[#0022AB] hover:underline cursor-pointer'
-                                }, 'Edit'),
+                                }, tr('Edit', '编辑')),
                                 h('button', {
                                   type: 'button',
                                   onClick: function () { removeMilestone(ms.name); },
                                   className: 'text-[12px] text-[#94A3B8] hover:text-[#DC2626] cursor-pointer'
-                                }, 'Remove')
+                                }, tr('Remove', '移除'))
                               )
                             );
                           })
@@ -849,17 +849,17 @@
           activeMenu === 'stakeholders' && h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-4' },
             h('div', { className: 'flex flex-wrap items-center justify-between gap-3' },
               h('div', null,
-                h('h2', { className: 'text-[15px] font-bold text-[#0F172A]' }, 'Stakeholders (Notify on Release)'),
-                h('p', { className: 'mt-0.5 text-[12px] text-[#64748B]' }, 'Business teams or stakeholders shown as quick-pick tags in Spec creation & Spec details.')
+                h('h2', { className: 'text-[15px] font-bold text-[#0F172A]' }, tr('Stakeholders (Notify on Release)', '业务方（发版通知对象）')),
+                h('p', { className: 'mt-0.5 text-[12px] text-[#64748B]' }, tr('Business teams or stakeholders shown as quick-pick tags in Spec creation & Spec details.', '在新建需求、需求详情与发版通知中作为快捷标签供选择。'))
               ),
               h('button', {
                 type: 'button',
                 onClick: function () { setModal({ kind: 'stakeholder', mode: 'add', name: '' }); },
                 className: 'h-9 shrink-0 rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white hover:bg-[#00187A] shadow-[0_3px_10px_rgba(0,34,171,0.2)] cursor-pointer'
-              }, '+ Add Stakeholder')
+              }, tr('+ Add Stakeholder', '+ 新增业务方'))
             ),
             stakeholders.length === 0
-              ? h('div', { className: 'py-12 text-center text-[12.5px] text-[#94A3B8]' }, 'No stakeholders configured yet. Click "+ Add Stakeholder" to add one.')
+              ? h('div', { className: 'py-12 text-center text-[12.5px] text-[#94A3B8]' }, tr('No stakeholders configured yet. Click "+ Add Stakeholder" to add one.', '暂无业务方配置，点击「+ 新增业务方」添加。'))
               : h('div', { className: 'flex flex-wrap gap-2' },
                   stakeholders.map(function (st) {
                     return h('span', {
@@ -886,8 +886,8 @@
           activeMenu === 'integrations' && h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-4' },
             h('div', { className: 'flex flex-wrap items-center justify-between gap-3' },
               h('div', null,
-                h('h2', { className: 'text-[15px] font-bold text-[#0F172A]' }, 'MCP & CLI Connections'),
-                h('p', { className: 'mt-0.5 text-[12px] text-[#64748B]' }, 'Connected external CLI tools and MCP servers integrated with Korin Desk.')
+                h('h2', { className: 'text-[15px] font-bold text-[#0F172A]' }, tr('MCP & CLI Connections', 'MCP 与 CLI 集成')),
+                h('p', { className: 'mt-0.5 text-[12px] text-[#64748B]' }, tr('Connected external CLI tools and MCP servers integrated with Korin Desk.', '已接入工作台的外部命令行工具与 MCP 服务。'))
               ),
               h('div', { className: 'flex items-center gap-2' },
                 pzRemoved && h('button', {
@@ -896,20 +896,20 @@
                     try { window.localStorage.removeItem('korin_integration_pz_removed'); } catch (e) {}
                     setPzRemoved(false);
                     loadIntegrations();
-                    flashToast('planZeal CLI reconnected');
+                    flashToast(tr('planZeal CLI reconnected', '已重新连接 planZeal CLI'));
                   },
                   className: 'h-8 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3.5 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition cursor-pointer'
-                }, '+ Reconnect planZeal'),
+                }, tr('+ Reconnect planZeal', '+ 重新连接 planZeal')),
                 h('button', {
                   type: 'button',
                   onClick: loadIntegrations,
                   className: 'h-8 rounded-full border border-[#DCE4F2] bg-white px-3.5 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
-                }, '↻ Refresh')
+                }, tr('↻ Refresh', '↻ 刷新'))
               )
             ),
 
             pzRemoved
-              ? h('div', { className: 'py-12 text-center text-[12.5px] text-[#94A3B8]' }, 'No MCP or CLI connections enabled.')
+              ? h('div', { className: 'py-12 text-center text-[12.5px] text-[#94A3B8]' }, tr('No MCP or CLI connections enabled.', '暂未启用任何 MCP 或 CLI 连接。'))
               : (function () {
                   var isOpen = Boolean(expandedCap.planzeal);
                   var userLabel = pzStatus.ok && pzStatus.data
@@ -1003,20 +1003,20 @@
                 verInfo.currentCommit && h('span', { className: 'rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10.5px] font-mono text-[#64748B]' }, verInfo.currentCommit)
               ),
 
-              h('div', { className: 'space-y-2 text-[12px] text-[#475569]' },
+                              h('div', { className: 'space-y-2 text-[12px] text-[#475569]' },
                 h('div', null,
-                  h('span', { className: 'text-[#94A3B8]' }, 'Local Data Directory: '),
+                  h('span', { className: 'text-[#94A3B8]' }, tr('Local Data Directory: ', '本地数据目录：')),
                   h('code', { className: 'rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[11.5px] text-[#0F172A]' },
                     (storageInfo && (storageInfo.dataDir || storageInfo.dbPath)) || '~/.dsh/korin-desk/'
                   )
                 ),
                 h('p', { className: 'text-[11.5px] leading-relaxed text-[#64748B]' },
-                  'All specs, releases, tasks, progress logs, attachments, and settings are stored locally outside the plugin code folder. Updating or reinstalling Korin Desk will never erase your data.'
+                  tr('All specs, releases, tasks, progress logs, attachments, and settings are stored locally outside the plugin code folder. Updating or reinstalling Korin Desk will never erase your data.', '所有需求、版本、任务、进展记录、附件与配置均保存在插件目录之外的本地路径，更新或重装插件不会丢失数据。')
                 )
               ),
 
               verInfo.needsRestart && h('div', { className: 'rounded-[10px] border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2.5 text-[12px] font-medium text-[#147A56]' },
-                '✓ Update installed (' + verInfo.message + '). Please quit and restart DSH Desktop (Cmd + Q) to apply.'
+                tr('✓ Update installed (' + verInfo.message + '). Please quit and restart DSH Desktop (Cmd + Q) to apply.', '✓ 更新已安装（' + verInfo.message + '），请完全退出并重启桌面端（Cmd + Q）以生效。')
               ),
 
               // Bottom-left single smart action button
@@ -1032,7 +1032,7 @@
                         h('circle', { className: 'opacity-25', cx: '12', cy: '12', r: '10', stroke: 'currentColor', strokeWidth: '3' }),
                         h('path', { className: 'opacity-80', fill: 'currentColor', d: 'M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z' })
                       ),
-                      h('span', null, verInfo.updating ? 'Updating...' : ('Update Now' + (verInfo.remoteVersion ? (' (v' + verInfo.remoteVersion + ')') : '')))
+                      h('span', null, verInfo.updating ? tr('Updating...', '正在更新...') : (tr('Update Now', '立即更新') + (verInfo.remoteVersion ? (' (v' + verInfo.remoteVersion + ')') : '')))
                     )
                   : h('button', {
                       type: 'button',
@@ -1044,7 +1044,7 @@
                         h('circle', { className: 'opacity-25', cx: '12', cy: '12', r: '10', stroke: 'currentColor', strokeWidth: '3' }),
                         h('path', { className: 'opacity-80', fill: 'currentColor', d: 'M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z' })
                       ),
-                      h('span', null, verInfo.checking ? 'Checking for updates...' : 'Check for Updates')
+                      h('span', null, verInfo.checking ? tr('Checking for updates...', '正在检查更新...') : tr('Check for Updates', '检查更新'))
                     )
               )
             )

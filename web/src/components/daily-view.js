@@ -132,7 +132,7 @@
   function isWaitingTask(t) {
     if (!t || t.status === 'done') return false;
     var hasWaitingNote = t.blockerType !== 'blocker' && Boolean(getTaskBlockNote(t));
-    return hasWaitingNote || Number(t.meetingStage) === 1 || Number(t.materialsPending) === 1;
+    return hasWaitingNote;
   }
 
   function getWaitingBadges(t) {
@@ -146,8 +146,6 @@
         else if (raw) badges.push(raw);
       });
     }
-    if (Number(t.meetingStage) === 1) badges.push(tr('Need Meeting', '待约会'));
-    if (Number(t.materialsPending) === 1) badges.push(tr('Need Docs', '待收材料'));
     return badges;
   }
 
@@ -225,6 +223,18 @@
     // Completed section collapse
     var _showCompleted = useState(false);
     var showCompleted = _showCompleted[0], setShowCompleted = _showCompleted[1];
+
+    // Radar cards expand/collapse (default show 5 items per card)
+    var RADAR_PREVIEW_LIMIT = 5;
+    var _expandedRadars = useState({ shipping: false, blockers: false, waiting: false });
+    var expandedRadars = _expandedRadars[0], setExpandedRadars = _expandedRadars[1];
+    function toggleRadarExpand(key) {
+      setExpandedRadars(function (prev) {
+        var next = Object.assign({}, prev);
+        next[key] = !prev[key];
+        return next;
+      });
+    }
 
     // Subtle toast
     var _toast = useState('');
@@ -1009,11 +1019,11 @@
         )
       ),
 
-      // 4. Asymmetric 2-Column Workspace (Left: Action Zone, Right: PM Radar Zone)
-      h('div', { className: 'grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)] items-start' },
+      // 4. Bento Workspace (Top: Full-width Action Zone, Bottom: 3-Column PM Radar Grid)
+      h('div', { className: 'space-y-5' },
 
-        // ================= LEFT COLUMN: ACTION ZONE =================
-        h('div', { className: 'space-y-5 min-w-0' },
+        // ================= TOP: ACTION ZONE =================
+        h('div', { className: 'space-y-4 min-w-0' },
 
           // Today's Focus List
           h('section', { className: 'rounded-[18px] border border-[#E4EAF5] bg-white p-5 shadow-[0_4px_20px_rgba(0,34,171,0.03)] space-y-3.5' },
@@ -1124,22 +1134,23 @@
           )
         ),
 
-        // ================= RIGHT COLUMN: PM RADAR ZONE =================
-        h('aside', { className: 'space-y-4 min-w-0' },
+        // ================= BOTTOM: 3-COLUMN PM RADAR ZONE =================
+        h('div', { className: 'grid grid-cols-1 gap-4 lg:grid-cols-3 items-start min-w-0' },
 
           // Radar 1: Shipping & UAT (Today + next 3 days)
-          h('section', { className: 'rounded-[18px] border border-[#E4EAF5] bg-white p-4 shadow-[0_4px_20px_rgba(0,34,171,0.03)] space-y-3' },
+          h('section', { className: 'rounded-[18px] border border-[#E4EAF5] bg-white p-4 shadow-[0_4px_20px_rgba(0,34,171,0.03)] space-y-3 min-w-0' },
             h('div', { className: 'flex items-center justify-between gap-2' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'h-3.5 w-1 rounded-full bg-[#0022AB]' }),
-                h('h3', { className: 'text-[13.5px] font-bold text-[#0F172A]' }, tr('Shipping & UAT', '发版与验收'))
+                h('h3', { className: 'text-[13.5px] font-bold text-[#0F172A]' }, tr('Shipping & UAT', '发版与 UAT')),
+                shippingRadar.length > 0 && h('span', { className: 'rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB] tabular-nums' }, shippingRadar.length)
               ),
               h('span', { className: 'text-[10.5px] font-medium text-[#94A3B8]' }, tr('Next 3 days', '近 3 天'))
             ),
             shippingRadar.length === 0
-              ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3.5 text-[11.5px] text-[#64748B]' }, tr('All clear — no releases or UAT in the next 3 days', '未来 3 天无待验收或发版事项'))
+              ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3.5 text-[11.5px] text-[#64748B]' }, tr('All clear — no releases or UAT in the next 3 days', '未来 3 天无待 UAT 或发版事项'))
               : h('div', { className: 'space-y-2' },
-                  shippingRadar.map(function (ev) {
+                  (expandedRadars.shipping ? shippingRadar : shippingRadar.slice(0, RADAR_PREVIEW_LIMIT)).map(function (ev) {
                     var isRel = ev.eventType === 'Release';
                     var relLabel = formatRelativeDayLabel(ev.date, todayStr);
                     return h('button', {
@@ -1157,7 +1168,7 @@
                             className: 'rounded-full px-1.5 py-0.5 text-[9.5px] font-bold leading-none ' + (
                               isRel ? 'bg-[#EEF3FE] text-[#0022AB]' : 'bg-[#FEF3C7] text-[#B45309]'
                             )
-                          }, isRel ? tr('Release', '发版') : tr('UAT', '验收')),
+                          }, isRel ? tr('Release', '发版') : 'UAT'),
                           h('span', { className: 'truncate text-[12.5px] font-semibold text-[#0F172A]' }, ev.title)
                         ),
                         h('div', { className: 'text-[11px] text-[#64748B] truncate' }, ev.subtitle)
@@ -1168,12 +1179,19 @@
                         )
                       }, relLabel)
                     );
-                  })
+                  }),
+                  shippingRadar.length > RADAR_PREVIEW_LIMIT && h('button', {
+                    type: 'button',
+                    onClick: function () { toggleRadarExpand('shipping'); },
+                    className: 'w-full rounded-[10px] border border-[#E6ECF5] bg-[#F8FAFD] py-1.5 text-center text-[11px] font-semibold text-[#475569] hover:border-[#0022AB]/30 hover:text-[#0022AB] transition cursor-pointer'
+                  }, expandedRadars.shipping
+                    ? tr('Show less', '收起')
+                    : tr('Show all (+' + (shippingRadar.length - RADAR_PREVIEW_LIMIT) + ')', '展开全部 (+' + (shippingRadar.length - RADAR_PREVIEW_LIMIT) + ')'))
                 )
           ),
 
           // Radar 2: Active Blockers
-          h('section', { className: 'rounded-[18px] border border-[#E4EAF5] bg-white p-4 shadow-[0_4px_20px_rgba(0,34,171,0.03)] space-y-3' },
+          h('section', { className: 'rounded-[18px] border border-[#E4EAF5] bg-white p-4 shadow-[0_4px_20px_rgba(0,34,171,0.03)] space-y-3 min-w-0' },
             h('div', { className: 'flex items-center justify-between gap-2' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'h-3.5 w-1 rounded-full bg-[#EA580C]' }),
@@ -1184,7 +1202,7 @@
             activeBlockers.length === 0
               ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3 text-[11.5px] text-[#64748B]' }, tr('No active blockers', '当前无阻塞卡点'))
               : h('div', { className: 'space-y-2' },
-                  activeBlockers.slice(0, 6).map(function (b) {
+                  (expandedRadars.blockers ? activeBlockers : activeBlockers.slice(0, RADAR_PREVIEW_LIMIT)).map(function (b) {
                     return h('button', {
                       key: b.id,
                       type: 'button',
@@ -1200,12 +1218,19 @@
                       ),
                       h('div', { className: 'text-[11px] text-[#C2410C] line-clamp-2 leading-relaxed' }, b.blocker)
                     );
-                  })
+                  }),
+                  activeBlockers.length > RADAR_PREVIEW_LIMIT && h('button', {
+                    type: 'button',
+                    onClick: function () { toggleRadarExpand('blockers'); },
+                    className: 'w-full rounded-[10px] border border-[#FED7AA]/70 bg-[#FFFBF7] py-1.5 text-center text-[11px] font-semibold text-[#C2410C] hover:border-[#EA580C]/50 hover:bg-[#FFF7ED] transition cursor-pointer'
+                  }, expandedRadars.blockers
+                    ? tr('Show less', '收起')
+                    : tr('Show all (+' + (activeBlockers.length - RADAR_PREVIEW_LIMIT) + ')', '展开全部 (+' + (activeBlockers.length - RADAR_PREVIEW_LIMIT) + ')'))
                 )
           ),
 
           // Radar 3: Waiting On (ball in someone else's court)
-          h('section', { className: 'rounded-[18px] border border-[#E4EAF5] bg-white p-4 shadow-[0_4px_20px_rgba(0,34,171,0.03)] space-y-3' },
+          h('section', { className: 'rounded-[18px] border border-[#E4EAF5] bg-white p-4 shadow-[0_4px_20px_rgba(0,34,171,0.03)] space-y-3 min-w-0' },
             h('div', { className: 'flex items-center justify-between gap-2' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'h-3.5 w-1 rounded-full bg-[#B88655]' }),
@@ -1216,11 +1241,8 @@
             waitingTasks.length === 0
               ? h('div', { className: 'rounded-[11px] bg-[#F8FAFD] px-3 py-3 text-[11.5px] text-[#64748B]' }, tr('No items waiting on others', '暂无等待他人反馈的事项'))
               : h('div', { className: 'space-y-2' },
-                  waitingTasks.map(function (t) {
+                  (expandedRadars.waiting ? waitingTasks : waitingTasks.slice(0, RADAR_PREVIEW_LIMIT)).map(function (t) {
                     var waitingNote = t.blockerType !== 'blocker' ? getTaskBlockNote(t) : '';
-                    var flagBadges = [];
-                    if (Number(t.meetingStage) === 1) flagBadges.push(tr('Need Meeting', '待约会'));
-                    if (Number(t.materialsPending) === 1) flagBadges.push(tr('Need Docs', '待收材料'));
                     var people = Array.isArray(t.stakeholders) && t.stakeholders.length ? t.stakeholders.join(' / ') : '';
                     return h('button', {
                       key: t.id,
@@ -1230,17 +1252,16 @@
                     },
                       h('div', { className: 'text-[12px] font-semibold text-[#0F172A] line-clamp-1' }, t.title),
                       waitingNote && h('div', { className: 'text-[11px] text-[#92400E] line-clamp-2 leading-relaxed' }, waitingNote),
-                      (flagBadges.length > 0 || people) && h('div', { className: 'flex flex-wrap items-center gap-1.5' },
-                        flagBadges.map(function (b, idx) {
-                          return h('span', {
-                            key: 'w-' + idx,
-                            className: 'rounded-full bg-[#FFFBEB] border border-[#FDE68A] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#B45309]'
-                          }, b);
-                        }),
-                        people && h('span', { className: 'text-[10.5px] text-[#64748B] truncate' }, (flagBadges.length > 0 ? '· ' : '') + people)
-                      )
+                      people && h('div', { className: 'text-[10.5px] text-[#64748B] truncate' }, people)
                     );
-                  })
+                  }),
+                  waitingTasks.length > RADAR_PREVIEW_LIMIT && h('button', {
+                    type: 'button',
+                    onClick: function () { toggleRadarExpand('waiting'); },
+                    className: 'w-full rounded-[10px] border border-[#FDE68A] bg-[#FFFDF9] py-1.5 text-center text-[11px] font-semibold text-[#B45309] hover:border-[#B88655]/50 hover:bg-[#FFFBEB] transition cursor-pointer'
+                  }, expandedRadars.waiting
+                    ? tr('Show less', '收起')
+                    : tr('Show all (+' + (waitingTasks.length - RADAR_PREVIEW_LIMIT) + ')', '展开全部 (+' + (waitingTasks.length - RADAR_PREVIEW_LIMIT) + ')'))
                 )
           )
         )
