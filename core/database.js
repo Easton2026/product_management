@@ -65,28 +65,41 @@ function openCoreStudioDatabase(appDataPath) {
   const readRows = (table) =>
     db.prepare(`SELECT payload FROM ${table}`).all().map((row) => JSON.parse(row.payload));
 
-  const replaceRows = (table, keyField, rows) => {
-    runInTransaction(db, () => {
-      const oldRows = new Map(
-        db.prepare(`SELECT ${keyField} AS key, payload FROM ${table}`).all().map((row) => [String(row.key), row.payload])
-      );
-      const historyInsert = db.prepare(
-        "INSERT INTO payload_history (table_name, record_key, payload, saved_at) VALUES (?, ?, ?, ?)"
-      );
-      db.prepare(`DELETE FROM ${table}`).run();
-      const insert = db.prepare(`INSERT INTO ${table} (${keyField}, payload, updated_at) VALUES (?, ?, ?)`);
-      rows.forEach((row) => {
-        const key = row[keyField];
-        if (!key) return;
-        const keyText = String(key);
-        const nextPayload = JSON.stringify(row);
-        const oldPayload = oldRows.get(keyText);
-        if (oldPayload && oldPayload !== nextPayload) {
-          historyInsert.run(table, keyText, oldPayload, new Date().toISOString());
-        }
-        insert.run(keyText, nextPayload, row.updated_at || "");
-      });
-    });
+  const replaceRows = (table, keyField, rows, deletedKeys) => {
+    if (!Array.isArray(rows)) {
+      throw Object.assign(new Error("保存数据不完整，已取消保存"), { status: 400 });
+    }
+    const oldRows = new Map(
+      db.prepare(`SELECT ${keyField} AS key, payload FROM ${table}`).all().map((row) => [String(row.key), row.payload])
+    );
+    // An empty snapshot alone must never erase a populated table.
+    if (!rows.length && oldRows.size) {
+      const removed = new Set(Array.isArray(deletedKeys) ? deletedKeys : []);
+      if (![...oldRows.keys()].every((key) => removed.has(key))) {
+        throw Object.assign(new Error("保存会意外清空已有数据，已拦截。请重新加载后再试。"), { status: 409 });
+      }
+    }
+    const historyInsert = db.prepare(
+      "INSERT INTO payload_history (table_name, record_key, payload, saved_at) VALUES (?, ?, ?, ?)"
+    );
+    db.prepare(`DELETE FROM ${table}`).run();
+    const insert = db.prepare(`INSERT INTO ${table} (${keyField}, payload, updated_at) VALUES (?, ?, ?)`);
+    const seen = new Set();
+    for (const row of rows) {
+      const key = row?.[keyField];
+      if ((typeof key !== "string" && typeof key !== "number") || !String(key).trim() || seen.has(String(key))) {
+        throw Object.assign(new Error("记录标识缺失或重复，已取消保存"), { status: 400 });
+      }
+      const keyText = String(key);
+      seen.add(keyText);
+      const nextPayload = JSON.stringify(row);
+      insert.run(keyText, nextPayload, row.updated_at || "");
+      if (oldRows.get(keyText) === nextPayload) oldRows.delete(keyText);
+    }
+    // Keep previous values for both edits and intentional deletions.
+    for (const [key, payload] of oldRows) {
+      historyInsert.run(table, key, payload, new Date().toISOString());
+    }
   };
 
   const getMeta = (key) => {
@@ -108,14 +121,14 @@ function openCoreStudioDatabase(appDataPath) {
       };
     },
     saveAll(data) {
-      replaceRows("records", "id", Array.isArray(data.records) ? data.records : []);
-      replaceRows("specials", "name", Array.isArray(data.specials) ? data.specials : []);
-      replaceRows("versions", "id", Array.isArray(data.versions) ? data.versions : []);
-      db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)").run("local_initialized", "1");
-      db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)").run(
-        "last_saved_at",
-        new Date().toISOString()
-      );
+      runInTransaction(db, () => {
+        replaceRows("records", "id", data?.records, data?.deletedKeys?.records);
+        replaceRows("specials", "name", data?.specials, data?.deletedKeys?.specials);
+        replaceRows("versions", "id", data?.versions, data?.deletedKeys?.versions);
+        const setMeta = db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)");
+        setMeta.run("local_initialized", "1");
+        setMeta.run("last_saved_at", new Date().toISOString());
+      });
       return { ok: true, dbPath, attachmentsDir };
     },
     close() {

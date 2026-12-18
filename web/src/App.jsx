@@ -514,32 +514,6 @@ function AppleWorkstation() {
       }).catch(function () { setMetaDictLoaded(true); });
     }
   }, []);
-  useEffect(function () {
-    if (!metaDictLoaded) return;
-    if (metaDict && metaDict.systemsConfigured === false) {
-      var legacyLabelMap = { '智链平台': 'IChain', '业务中台': 'Biz', '技术中台': 'Tech' };
-      var inferredMap = {};
-      var inferred = [];
-      (items || []).forEach(function (it) {
-        if (!it || isQuickNoteItem(it)) return;
-        var sys = String((it.demand_fields && it.demand_fields.system) || it.tags || '').trim();
-        if (!sys || sys === '行政' || sys === 'Inbox' || sys === '收件箱' || sys === '文员' || inferredMap[sys]) return;
-        inferredMap[sys] = true;
-        inferred.push({ id: sys, label: legacyLabelMap[sys] || sys });
-      });
-      (versionRecords || []).forEach(function (v) {
-        var sys = String((v && (v.system || (v.fields && v.fields.system))) || '').trim();
-        if (!sys || inferredMap[sys]) return;
-        inferredMap[sys] = true;
-        inferred.push({ id: sys, label: legacyLabelMap[sys] || sys });
-      });
-      if (inferred.length > 0) {
-        if (window.KorinSystems) window.KorinSystems.setSystems(inferred);
-      } else {
-        setOnboardingOpen(true);
-      }
-    }
-  }, [metaDictLoaded, metaDict && metaDict.systemsConfigured, (items || []).length, (versionRecords || []).length]);
   var handleSaveMetaDict = function handleSaveMetaDict(nextDict) {
     if (nextDict && Array.isArray(nextDict.systems) && window.KorinSystems) {
       window.KorinSystems.setSystems(nextDict.systems);
@@ -811,7 +785,8 @@ function AppleWorkstation() {
   };
   var handleCreateDemandFromModal = function handleCreateDemandFromModal(payload) {
     if (!payload || !payload.title) return;
-    var today = new Date().toISOString().split('T')[0];
+    const creation = window.KorinDemandMeta.localStamp();
+    var today = creation.created_at;
     var newId = String(Date.now() + Math.floor(Math.random() * 1000));
     var sys = payload.system || '智链平台';
     var st = payload.status || '规划中';
@@ -848,7 +823,7 @@ function AppleWorkstation() {
       special: String(payload.milestone || '').trim(),
       tags: sys,
       status: st,
-      created_at: today,
+      ...creation,
       updated_at: today,
       attachments: [],
       links: [],
@@ -863,6 +838,7 @@ function AppleWorkstation() {
         system_module: modStr,
         module: modStr,
         business_side: bsStr,
+        requester: String(payload.requester || '').trim(),
         wecom_quarter: derivedQuarter || String(payload.quarter || '').trim(),
         dispatch_date: String(payload.dispatch_date || '').trim(),
         dev_date: String(payload.dev_date || '').trim(),
@@ -983,7 +959,8 @@ function AppleWorkstation() {
   var handleExecuteAiCommandActions = function handleExecuteAiCommandActions(actions) {
     var list = Array.isArray(actions) ? actions : [];
     if (!list.length) return Promise.resolve('未执行任何变更');
-    var today = new Date().toISOString().split('T')[0];
+    const creation = window.KorinDemandMeta.localStamp();
+    var today = creation.created_at;
     var updateMap = {};
     var toCreate = [];
     var taskActions = [];
@@ -1092,7 +1069,7 @@ function AppleWorkstation() {
         special: d.milestone || '',
         tags: sys,
         status: st,
-        created_at: today,
+        ...creation,
         updated_at: today,
         attachments: [],
         demand_fields: {
@@ -1169,7 +1146,8 @@ function AppleWorkstation() {
   };
   var handleSyncWecomSheet = function handleSyncWecomSheet(parsed, options) {
     var opts = options || {};
-    var today = new Date().toISOString().split('T')[0];
+    const creation = window.KorinDemandMeta.localStamp();
+    var today = creation.created_at;
     var sourceDemands = opts.dedupe !== false ? (parsed.dedupedDemands || []) : (parsed.demands || []);
     var systemName = opts.targetSystem || '业务中台';
 
@@ -1239,7 +1217,7 @@ function AppleWorkstation() {
           special: d.milestone || '',
           tags: systemName,
           demand_fields: nextDemandFields,
-          created_at: today,
+          ...creation,
           updated_at: today,
           attachments: [],
           status: d.status || '规划中'
@@ -1652,6 +1630,36 @@ function AppleWorkstation() {
     _useStateDesktopDataReady2 = _slicedToArray(_useStateDesktopDataReady, 2),
     desktopDataReady = _useStateDesktopDataReady2[0],
     setDesktopDataReady = _useStateDesktopDataReady2[1];
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const loadedSnapshot = React.useRef(null);
+  const pendingDeletes = React.useRef({ records: new Set(), specials: new Set(), versions: new Set() });
+  useEffect(function () {
+    if (!metaDictLoaded || !desktopDataReady) return;
+    if (metaDict && metaDict.systemsConfigured === false) {
+      var legacyLabelMap = { '智链平台': 'IChain', '业务中台': 'Biz', '技术中台': 'Tech' };
+      var inferredMap = {};
+      var inferred = [];
+      (items || []).forEach(function (it) {
+        if (!it || isQuickNoteItem(it)) return;
+        var sys = String((it.demand_fields && it.demand_fields.system) || it.tags || '').trim();
+        if (!sys || sys === '行政' || sys === 'Inbox' || sys === '收件箱' || sys === '文员' || inferredMap[sys]) return;
+        inferredMap[sys] = true;
+        inferred.push({ id: sys, label: legacyLabelMap[sys] || sys });
+      });
+      (versionRecords || []).forEach(function (v) {
+        var sys = String((v && (v.system || (v.fields && v.fields.system))) || '').trim();
+        if (!sys || inferredMap[sys]) return;
+        inferredMap[sys] = true;
+        inferred.push({ id: sys, label: legacyLabelMap[sys] || sys });
+      });
+      if (inferred.length > 0) {
+        if (window.KorinSystems) window.KorinSystems.setSystems(inferred);
+      } else {
+        setOnboardingOpen(true);
+      }
+    }
+  }, [desktopDataReady, metaDictLoaded, metaDict && metaDict.systemsConfigured, (items || []).length, (versionRecords || []).length]);
   var _useStateAiConfig = useState({ enabled: false, baseUrl: '', model: '', apiKey: '', hasApiKey: false, apiKeyMasked: '' }),
     _useStateAiConfig2 = _slicedToArray(_useStateAiConfig, 2),
     aiConfig = _useStateAiConfig2[0],
@@ -2278,46 +2286,72 @@ function AppleWorkstation() {
   useEffect(function () {
     if (!desktopApi) return;
     var cancelled = false;
-    desktopApi.loadAll().then(function (data) {
+    Promise.resolve().then(function () { return desktopApi.loadAll(); }).then(function (data) {
       if (cancelled) return;
-      data = data || {};
-      if (Array.isArray(data.records) && (data.records.length > 0 || data.initialized)) setItems(sanitizeBrokenLoadedData(data.records));
-      if (Array.isArray(data.specials) && (data.specials.length > 0 || data.initialized)) setAdminSpecialShells(sanitizeBrokenLoadedData(data.specials));
-      if (Array.isArray(data.versions) && (data.versions.length > 0 || data.initialized)) setVersionRecords(sanitizeBrokenLoadedData(data.versions));
+      function readTable(rows, key) {
+        if (!Array.isArray(rows)) throw new Error('Incomplete local data');
+        const clean = sanitizeBrokenLoadedData(rows);
+        const seen = new Set();
+        for (const row of clean) {
+          const id = row?.[key];
+          if ((typeof id !== 'string' && typeof id !== 'number') || !String(id).trim() || seen.has(String(id))) {
+            throw new Error('Invalid local record key');
+          }
+          seen.add(String(id));
+        }
+        return clean;
+      }
+      // Validate the full response before exposing any editable data.
+      const snapshot = {
+        records: readTable(data.records, 'id'),
+        specials: readTable(data.specials, 'name'),
+        versions: readTable(data.versions, 'id')
+      };
+      loadedSnapshot.current = snapshot;
+      setItems(snapshot.records);
+      setAdminSpecialShells(snapshot.specials);
+      setVersionRecords(snapshot.versions);
       setDesktopDataReady(true);
     }).catch(function (err) {
+      if (cancelled) return;
       console.error('CoreStudio local database load failed', err);
-      setDesktopDataReady(true);
+      setLoadFailed(true);
     });
     return function () {
       cancelled = true;
     };
   }, []);
+  function saveSnapshot(records, specials, versions) {
+    if (!desktopDataReady || !desktopApi || !desktopApi.saveAll) return;
+    const deletedKeys = {};
+    for (const [table, keys] of Object.entries(pendingDeletes.current)) {
+      if (keys.size) deletedKeys[table] = Array.from(keys);
+    }
+    desktopApi.saveAll({ records, specials, versions, deletedKeys }).then(function () {
+      for (const [table, keys] of Object.entries(deletedKeys)) {
+        keys.forEach(key => pendingDeletes.current[table].delete(key));
+      }
+      setSaveFailed(false);
+    }).catch(function (err) {
+      console.error('CoreStudio local database save failed', err);
+      setSaveFailed(true);
+    });
+  }
   useEffect(function () {
     if (!desktopApi || !desktopDataReady) return;
+    // Opening the workbench is a read, including when the database is empty.
+    const initial = loadedSnapshot.current;
+    if (initial && initial.records === items && initial.specials === adminSpecialShells && initial.versions === versionRecords) return;
+    loadedSnapshot.current = null;
     var saveTimer = setTimeout(function () {
-      desktopApi.saveAll({
-        records: items,
-        specials: adminSpecialShells,
-        versions: versionRecords
-      }).catch(function (err) {
-        console.error('CoreStudio local database save failed', err);
-      });
+      saveSnapshot(items, adminSpecialShells, versionRecords);
     }, 500);
     return function () {
       clearTimeout(saveTimer);
     };
   }, [items, adminSpecialShells, versionRecords, desktopDataReady]);
   var saveAllImmediate = function saveAllImmediate(nextItems, nextSpecials, nextVersions) {
-    if (!desktopApi || !desktopApi.saveAll) return;
-    desktopApi.saveAll({
-      records: nextItems || items,
-      specials: nextSpecials || adminSpecialShells,
-      versions: nextVersions || versionRecords
-    }).catch(function (err) {
-      console.error('CoreStudio local database immediate save failed', err);
-      if (typeof window !== 'undefined' && window.alert) window.alert('Save failed: ' + (err && err.message ? err.message : String(err)));
-    });
+    saveSnapshot(nextItems || items, nextSpecials || adminSpecialShells, nextVersions || versionRecords);
   };
   useEffect(function () {
     try {
@@ -2999,6 +3033,7 @@ function AppleWorkstation() {
     var recordName = getRecordTypeByItem(item);
     if (!window.confirm('Delete this item? This action cannot be undone.')) return;
     var deletingId = item.id;
+    pendingDeletes.current.records.add(String(deletingId));
     var nextItems = (items || []).filter(function (row) {
       return row.id !== deletingId;
     });
@@ -3226,6 +3261,7 @@ function AppleWorkstation() {
         associated_party: partyStr,
         special: specialStr,
         tags: selectedInputCategory || '业务中台',
+        ...(isDemandCategory(selectedInputCategory) ? window.KorinDemandMeta.localStamp() : {}),
         demand_fields: isDemandCategory(selectedInputCategory) ? _objectSpread(_objectSpread({}, normalizedDemandFields), {}, {
           system: selectedInputCategory,
           record_type: demandWizardType,
@@ -4946,7 +4982,8 @@ function AppleWorkstation() {
   var handleAiBulkVersionDemandCommand = function handleAiBulkVersionDemandCommand(text) {
     var parsed = parseAiBulkVersionDemandCommand(text);
     if (!parsed) return false;
-    var today = new Date().toISOString().split('T')[0];
+    const creation = window.KorinDemandMeta.localStamp();
+    var today = creation.created_at;
     var existingItems = items || [];
     var createdOrUpdatedItems = [];
     var nextItems = existingItems.slice();
@@ -4975,7 +5012,7 @@ function AppleWorkstation() {
         special: '',
         tags: parsed.system,
         attachments: [],
-        created_at: today,
+        ...(baseItem ? {} : creation),
         start_date: '',
         start_time: '',
         end_date: ''
@@ -5191,6 +5228,41 @@ function AppleWorkstation() {
       }, row.value));
     }));
   };
+  function createSubSpec(parentIt, subTitle, subOrder, requester) {
+    if (!parentIt || !subTitle) return;
+    var pf = parentIt.demand_fields || {};
+    const creation = window.KorinDemandMeta.localStamp();
+    var sys = String(parentIt.tags || pf.system || '智链平台');
+    var newSub = {
+      id: String(Date.now()) + '_' + Math.random().toString(36).slice(2, 6),
+      title: String(subTitle).trim(),
+      pinyin: String(subTitle).trim().toLowerCase(),
+      tags: sys,
+      status: '规划中',
+      special: parentIt.special || '',
+      current_log: '暂无进展记录',
+      ...creation,
+      updated_at: creation.created_at,
+      logs: [],
+      attachments: [],
+      links: [],
+      demand_fields: {
+        system: sys,
+        status: '规划中',
+        priority: pf.priority || 'P1',
+        system_module: pf.system_module || pf.module || '',
+        module: pf.system_module || pf.module || '',
+        wecom_quarter: pf.wecom_quarter || '',
+        requester: String(requester || '').trim(),
+        parent_id: String(parentIt.id),
+        sub_order: Number(subOrder || 1)
+      }
+    };
+    var nextItems = [newSub].concat(items || []);
+    setItems(nextItems);
+    saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
+  }
+
   var renderDemandItemDetail = function renderDemandItemDetail(item) {
     if (!item) return null;
     if (window.DemandDetailView) {
@@ -5229,38 +5301,7 @@ function AppleWorkstation() {
         onOpenMetaDict: function onOpenMetaDict() { setMetaDictOpen(true); },
         onBack: function onBack() { setActiveItemPage(null); },
         onOpenItem: function onOpenItem(target) { if (target) setActiveItemPage(target); },
-        onCreateSubSpec: function onCreateSubSpec(parentIt, subTitle, subOrder) {
-          if (!parentIt || !subTitle) return;
-          var pf = parentIt.demand_fields || {};
-          var today = new Date().toISOString().slice(0, 10);
-          var sys = String(parentIt.tags || pf.system || '智链平台');
-          var newSub = {
-            id: String(Date.now()) + '_' + Math.random().toString(36).slice(2, 6),
-            title: String(subTitle).trim(),
-            pinyin: String(subTitle).trim().toLowerCase(),
-            tags: sys,
-            status: '规划中',
-            special: parentIt.special || '',
-            current_log: '暂无进展记录',
-            updated_at: today,
-            logs: [],
-            attachments: [],
-            links: [],
-            demand_fields: {
-              system: sys,
-              status: '规划中',
-              priority: pf.priority || 'P1',
-              system_module: pf.system_module || pf.module || '',
-              module: pf.system_module || pf.module || '',
-              wecom_quarter: pf.wecom_quarter || '',
-              parent_id: String(parentIt.id),
-              sub_order: Number(subOrder || 1)
-            }
-          };
-          var nextItems = [newSub].concat(items || []);
-          setItems(nextItems);
-          saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
-        },
+        onCreateSubSpec: createSubSpec,
         onLinkSubSpec: function onLinkSubSpec(childId, nextParentId, nextOrder) {
           if (!childId) return;
           var nextItems = (items || []).map(function (it) {
@@ -5408,6 +5449,7 @@ function AppleWorkstation() {
 
   var handleDeleteVersionRecord = function handleDeleteVersionRecord(record) {
     if (!record || !record.id) return;
+    pendingDeletes.current.versions.add(String(record.id));
     var today = new Date().toISOString().slice(0, 10);
     var delVerUpper = String(record.version_no || (record.fields && record.fields.version_no) || '').trim().toUpperCase();
     var delLinkedSet = new Set(Array.isArray(record.linked_demand_ids) ? record.linked_demand_ids.map(String) : []);
@@ -5586,6 +5628,7 @@ function AppleWorkstation() {
     var handleDeleteVersionItem = function handleDeleteVersionItem(version) {
       if (!version || !version.id) return;
       if (!window.confirm('Delete this release? It will be removed from Releases.')) return;
+      pendingDeletes.current.versions.add(String(version.id));
       setVersionRecords(function (prev) {
         var nextVersions = (prev || []).filter(function (record) { return record.id !== version.id; });
         saveAllImmediate(items, adminSpecialShells, nextVersions);
@@ -6262,6 +6305,7 @@ function AppleWorkstation() {
       var deleteLabel = isQuickNoteItem(activeItemPage) ? '\u968F\u624B\u6742\u8BB0' : '\u5177\u4F53\u4E8B\u52A1';
       if (!window.confirm('Delete this item? This action cannot be undone.')) return;
       var deletingId = activeItemPage.id;
+      pendingDeletes.current.records.add(String(deletingId));
       setItems(function (prevItems) {
         return (prevItems || []).filter(function (item) {
           return item.id !== deletingId;
@@ -6596,6 +6640,7 @@ function AppleWorkstation() {
     var handleDeleteSpecial = function handleDeleteSpecial() {
       if (!window.confirm('Delete this milestone? Linked items will be unlinked.')) return;
       var deletingName = shell && shell.name || activeSpecialPage;
+      pendingDeletes.current.specials.add(String(deletingName));
       setAdminSpecialShells(function (prev) {
         return (prev || []).filter(function (sp) {
           return sp && sp.name !== deletingName;
@@ -9706,6 +9751,7 @@ function AppleWorkstation() {
     return /*#__PURE__*/React.createElement(React.Fragment, null,
       /*#__PURE__*/React.createElement('section', { className: 'space-y-4' },
         /*#__PURE__*/React.createElement('div', { className: 'grid grid-cols-1 sm:grid-cols-2 gap-6' },
+      React.createElement(FloatingInput, { type: 'text', label: tr('Requester', '提出人'), value: demandFields.requester || '', onChange: e => setDemandField('requester', e.target.value) }),
       renderDemandFloatingSelect('优先级', demandFields.priority || demandWizardPriority || 'P1', function (e) { return setDemandField('priority', e.target.value); }, priorityOptions),
       renderDemandFloatingSelect('规划状态', demandFields.status || '规划中', function (e) { return setDemandField('status', e.target.value); }, DEMAND_STATUS_OPTIONS)
     )
@@ -9812,7 +9858,30 @@ function AppleWorkstation() {
     setDemandThemeFilterQuery('');
     setExpandedAdminFilter(null);
   };
-  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  if (!desktopDataReady) {
+    return React.createElement('main', { className: 'min-h-screen grid place-items-center bg-[#F3F6FB] p-6 text-center' },
+      loadFailed ? React.createElement('div', { role: 'alert' },
+        React.createElement('h2', { className: 'font-semibold text-lg' }, tr('Could not load local data', '本地数据读取失败')),
+        React.createElement('p', { className: 'my-3 text-sm text-slate-600' }, tr('Editing and saving are paused to protect your data.', '为保护已有数据，已暂停编辑和保存。')),
+        React.createElement('button', {
+          type: 'button', className: 'rounded-lg bg-[#0022AB] text-white px-4 py-2',
+          onClick: function () { window.location.reload(); }
+        }, tr('Retry', '重新加载'))
+      ) : React.createElement('p', { role: 'status' }, tr('Loading local data…', '正在读取本地数据…'))
+    );
+  }
+  return React.createElement(React.Fragment, null,
+    React.createElement('datalist', { id: 'korin-requesters' },
+      Array.from(new Set(items.map(it => String(it.demand_fields?.requester || '').trim()).filter(Boolean)))
+        .map(name => React.createElement('option', { key: name, value: name }))),
+    saveFailed && React.createElement('div', {
+      role: 'alert', className: 'fixed top-2 left-1/2 -translate-x-1/2 z-[99999] bg-red-50 text-red-800 shadow px-4 py-2 rounded-lg'
+    }, tr('Changes not saved. Keep this page open.', '更改未保存，请先保留当前页面。'),
+      React.createElement('button', {
+        type: 'button', className: 'ml-3 underline',
+        onClick: function () { saveSnapshot(items, adminSpecialShells, versionRecords); }
+      }, tr('Retry save', '重新保存'))),
+    /*#__PURE__*/React.createElement("div", {
     className: "min-h-screen w-full flex flex-col items-center " + (currentTab === 'demand' && demandOverviewMode === 'plan' ? "pb-0" : "pb-16") + " bg-[#F3F6FB]"
   }, /*#__PURE__*/React.createElement("main", {
     className: "w-full ".concat(currentTab === 'archive' ? 'max-w-[1500px]' : ['weekly', 'inbox', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'settings', 'meeting', 'library'].includes(currentTab) || currentTab === 'input' && (!selectedInputCategory || selectedInputCategory === '__demandBugWizard' || selectedInputCategory === '__affairMeetingWizard' || selectedInputCategory === '__dailyAffairWizard' || selectedInputCategory === '__quickNote' || selectedInputCategory === '__materialRecordWizard' || selectedInputCategory === '__versionSpecialWizard' || selectedInputCategory === '__aiAssistant' || isDemandCategory(selectedInputCategory) || selectedInputCategory === '\u884C\u653F' && adminCreateMode !== 'affair') ? 'max-w-[1440px]' : 'max-w-3xl', " px-4 mt-2 flex-1 ").concat(isSearchOpen ? 'pointer-events-none' : '')
@@ -10444,44 +10513,14 @@ function AppleWorkstation() {
       },
       onDeleteItem: function (id) {
         if (!id) return;
+        pendingDeletes.current.records.add(String(id));
         var nextItems = (items || []).filter(function (it) {
           return !(it && String(it.id) === String(id));
         });
         setItems(nextItems);
         saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
       },
-      onCreateSubSpec: function (parentIt, subTitle, subOrder) {
-        if (!parentIt || !subTitle) return;
-        var pf = parentIt.demand_fields || {};
-        var today = new Date().toISOString().slice(0, 10);
-        var sys = String(parentIt.tags || pf.system || '智链平台');
-        var newSub = {
-          id: String(Date.now()) + '_' + Math.random().toString(36).slice(2, 6),
-          title: String(subTitle).trim(),
-          pinyin: String(subTitle).trim().toLowerCase(),
-          tags: sys,
-          status: '规划中',
-          special: parentIt.special || '',
-          current_log: '暂无进展记录',
-          updated_at: today,
-          logs: [],
-          attachments: [],
-          links: [],
-          demand_fields: {
-            system: sys,
-            status: '规划中',
-            priority: pf.priority || 'P1',
-            system_module: pf.system_module || pf.module || '',
-            module: pf.system_module || pf.module || '',
-            wecom_quarter: pf.wecom_quarter || '',
-            parent_id: String(parentIt.id),
-            sub_order: Number(subOrder || 1)
-          }
-        };
-        var nextItems = [newSub].concat(items || []);
-        setItems(nextItems);
-        saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
-      },
+      onCreateSubSpec: createSubSpec,
       onReorderSubSpecs: function (orderedChildIds) {
         if (!Array.isArray(orderedChildIds) || !orderedChildIds.length) return;
         var orderMap = {};
@@ -10509,6 +10548,7 @@ function AppleWorkstation() {
         saveAllImmediate(nextItems, adminSpecialShells, versionRecords);
       },
       onDeleteInboxItem: function (id) {
+        pendingDeletes.current.records.add(String(id));
         var nextItems = (items || []).filter(function (it) {
           return !(it && String(it.id) === String(id));
         });
