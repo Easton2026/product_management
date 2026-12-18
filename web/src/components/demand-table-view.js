@@ -333,6 +333,7 @@
           return {
             id: String(it.id),
             item: it,
+            meta: window.KorinDemandMeta.read(it),
             title: String(it.title || '未命名需求').trim(),
             detail: detail,
             status: status,
@@ -431,7 +432,7 @@
         if (filterBusinessSide && r.businessSides.indexOf(filterBusinessSide) < 0) return false;
         if (onlyBlockers && !r.hasBlocker) return false;
         if (kw) {
-          var hay = [r.title, r.detail, r.version, r.system, r.systemShort, r.moduleText, r.businessSideText, r.milestone, r.quarter, r.remark, r.status, r.rawStatus].join(' ').toLowerCase();
+          var hay = [r.title, r.meta.requester, r.meta.created, r.detail, r.version, r.system, r.systemShort, r.moduleText, r.businessSideText, r.milestone, r.quarter, r.remark, r.status, r.rawStatus].join(' ').toLowerCase();
           if (hay.indexOf(kw) < 0) return false;
         }
         return true;
@@ -749,7 +750,15 @@
                     r.detail && h('div', {
                       className: 'mt-0.5 text-[11px] text-[#64748B] line-clamp-1 ' + (isSub ? 'pl-5' : ''),
                       title: r.detail
-                    }, r.detail)
+                    }, r.detail),
+                    h('div', { className: 'mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#64748B] ' + (isSub ? 'pl-5' : '') },
+                      h('span', { className: 'max-w-[160px] truncate', title: r.meta.requester },
+                        tr('Requester ', '提出人 ') + (r.meta.requester || tr('—', '未填写'))),
+                      h('span', {
+                        className: 'whitespace-nowrap tabular-nums',
+                        title: r.meta.inferred ? tr('Derived from sub-spec ID', '根据子需求编号推算') : r.meta.created
+                      }, tr('Created ', '创建时间 ') + (r.meta.inferred ? '≈ ' : '') + (r.meta.created || tr('Unknown', '未记录')))
+                    )
                   ),
 
                 // Inline Status Select
@@ -1220,7 +1229,7 @@
               type: 'text',
               value: query,
               onChange: function (e) { setQuery(e.target.value); },
-              placeholder: 'Search specs, modules, blockers...',
+              placeholder: tr('Search specs, people, dates…', '搜索需求、提出人、创建日期…'),
               className: 'h-[34px] w-[220px] rounded-full border border-[#DFE6F3] bg-white px-4 text-[12px] text-[#0F172A] placeholder:text-[#94A3B8] shadow-[0_1px_4px_rgba(15,23,42,0.02)] outline-none'
             }),
             h('div', { className: 'relative' },

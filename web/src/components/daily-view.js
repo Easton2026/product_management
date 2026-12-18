@@ -850,21 +850,8 @@
     // ====================================================
     if (mode === 'weekly' && window.WeeklyReviewView) {
       return h('div', { className: 'w-full' },
-        h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pt-5' },
-          h('div', { className: 'flex items-center justify-between gap-2' },
-            h('button', {
-              type: 'button',
-              onClick: function () { setMode('daily'); },
-              className: 'inline-flex h-8 items-center gap-1.5 rounded-full border border-[#DCE4F2] bg-white px-3 text-[12px] font-medium text-[#334155] shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:border-[#0022AB]/40 hover:text-[#0022AB] transition'
-            }, tr('← Back to Daily', '← 返回今日')),
-            h('span', { className: 'text-[11.5px] text-[#94A3B8]' },
-              isFriday
-                ? tr('Friday Weekly Review · Live Data', '周五周会汇报模式 · 数据实时聚合')
-                : tr('Weekly Report (auto-prompted every Friday)', '周报模块（每周五自动在今日页提醒）')
-            )
-          )
-        ),
         h(window.WeeklyReviewView, {
+          onBack: function () { setMode('daily'); },
           items: items,
           versionRecords: versionRecords,
           dailyAffairs: dailyAffairs,
