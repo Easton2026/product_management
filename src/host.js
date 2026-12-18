@@ -1283,16 +1283,10 @@ export function createKorinDeskHandler(options = {}) {
   }
 }
 
-export function requestRejection(ctx, req) {
-  const connection = ctx.get('connection')
-  if (typeof connection?.requestRejection !== 'function') return 403
-  return connection.requestRejection({ headers: req.headers })
-}
-
 export const name = 'dsh-korin-desk'
 
 export default {
-  inject: ['webServer', 'connection'],
+  inject: ['webServer'],
   apply(ctx) {
     const runtime = createKorinDeskHandler({ ctx })
 
@@ -1300,13 +1294,11 @@ export default {
       const disposeRoute = ctx.webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
+        // DSH 0.3 起路由准入由 webServer 统一处理（默认即 required），
+        // 旧版手写的 connection.requestRejection 已不存在，这里显式声明即可。
+        auth: 'required',
         handler: async (req, res) => {
           try {
-            const rejection = requestRejection(ctx, req)
-            if (rejection) {
-              sendJson(res, rejection, { error: '未授权访问' })
-              return
-            }
             await runtime.handleRequest(req, res)
           } catch (error) {
             if (res.headersSent) {
