@@ -7,10 +7,6 @@
   var useMemo = React.useMemo;
   var useRef = React.useRef;
 
-  function tr(en, zh) {
-    return window.KorinI18n && window.KorinI18n.isZh() ? zh : en;
-  }
-
   function getSystemChoices() {
     if (window.KorinSystems) return window.KorinSystems.getSystems();
     return [
@@ -113,7 +109,6 @@
     var _versionId = useState('');
     var versionId = _versionId[0], setVersionId = _versionId[1];
 
-    const [requester, setRequester] = useState('');
     var _businessSides = useState([]);
     var businessSides = _businessSides[0], setBusinessSides = _businessSides[1];
 
@@ -152,7 +147,6 @@
       setQuarter('');
       setVersionId('');
       setBusinessSides([]);
-      setRequester('');
       setDispatchDate('');
       setDevDate('');
       setSitDate('');
@@ -330,7 +324,6 @@
         versionId: chosenVer ? chosenVer.id : '',
         versionNo: chosenVer ? chosenVer.versionNo : '',
         businessSides: businessSides,
-        requester: requester.trim(),
         dispatch_date: dispatchDate,
         dev_date: devDate,
         sit_date: sitDate
@@ -403,22 +396,6 @@
                 onChange: function (e) { setTitle(e.target.value); if (error) setError(''); },
                 className: 'h-[38px] w-full rounded-[11px] border border-[#D4DFEE] bg-white px-3.5 text-[13.5px] font-semibold text-[#0F172A] placeholder:font-normal placeholder:text-[#94A3B8] outline-none focus:border-[#0022AB]'
               })
-            ),
-
-            h('div', { className: 'grid grid-cols-1 gap-3 sm:grid-cols-2' },
-              h('label', null,
-                h('span', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, tr('Requester', '提出人')),
-                h('input', {
-                  type: 'text', list: 'korin-requesters', value: requester,
-                  placeholder: tr('Name (optional)', '姓名（选填）'),
-                  onChange: e => setRequester(e.target.value),
-                  className: 'h-9 w-full rounded-[10px] border border-[#D4DFEE] px-3 text-[13px] outline-none focus:border-[#0022AB]'
-                })
-              ),
-              h('div', null,
-                h('span', { className: 'mb-1.5 block text-[11.5px] font-semibold text-[#475569]' }, tr('Created', '创建时间')),
-                h('div', { className: 'flex h-9 items-center text-[12px] text-[#64748B]' }, tr('Recorded when saved', '保存时自动记录'))
-              )
             ),
 
             h('div', { className: 'flex flex-1 flex-col' },

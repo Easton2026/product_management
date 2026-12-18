@@ -181,7 +181,6 @@
       onReorderSubSpecs = null;
     }
 
-    const [subRequester, setSubRequester] = useState('');
     var _newSubTitle = useState('');
     var newSubTitle = _newSubTitle[0], setNewSubTitle = _newSubTitle[1];
 
@@ -262,8 +261,6 @@
       setTitle(String(item.title || ''));
       setEditingTitle(false);
       setEditingInfo(false);
-      setNewSubTitle('');
-      setSubRequester('');
       setAiSuggestion(null);
       setAiMatching(false);
       var sp = f.detail_spec !== undefined
@@ -282,7 +279,6 @@
 
     if (!item) return null;
 
-    const meta = window.KorinDemandMeta.read(item);
     var status = normalizeStatus(item);
     var priority = extractPriorityCode(fields.priority);
     var system = String(fields.system || item.tags || '业务中台');
@@ -321,7 +317,7 @@
     }
 
     function commitPatch(updater, toastMsg) {
-      var today = window.KorinDemandMeta.localStamp().created_at;
+      var today = new Date().toISOString().split('T')[0];
       var next = updater(item, today);
       if (!next) return;
       next.updated_at = today;
@@ -631,10 +627,9 @@
       if (e && e.preventDefault) e.preventDefault();
       var t = newSubTitle.trim();
       if (!t || !onCreateSubSpec) return;
-      onCreateSubSpec(item, t, subSpecs.length + 1, subRequester.trim());
-      setSubRequester('');
+      onCreateSubSpec(item, t, subSpecs.length + 1);
       setNewSubTitle('');
-      flashToast('Sub-spec added');
+      showToast('Sub-spec added');
     }
 
     function handleMoveSubSpec(index, delta) {
@@ -669,7 +664,7 @@
               onLinkSubSpec && h('button', {
                 type: 'button',
                 title: 'Unlink from parent',
-                onClick: function () { onLinkSubSpec(String(item.id), '', 0); flashToast('Unlinked from parent'); },
+                onClick: function () { onLinkSubSpec(String(item.id), '', 0); showToast('Unlinked from parent'); },
                 className: 'ml-1 text-[11px] text-[#94A3B8] hover:text-[#DC2626]'
               }, '×')
             )
@@ -711,39 +706,8 @@
                   title: readOnly ? '' : 'Click to edit title',
                   className: (readOnly ? 'cursor-default' : 'cursor-text hover:text-[#0022AB]') + ' text-[21px] font-bold leading-snug tracking-[-0.025em] text-[#0F172A] transition-colors sm:text-[23px]'
                 }, item.title || 'Untitled Spec')
-          )
-        ),
-        h('div', { className: 'flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-[#64748B]' },
-          h('label', { className: 'flex items-center gap-2' },
-            tr('Requester', '提出人'),
-            readOnly
-              ? h('span', { className: 'font-medium text-[#334155]' }, meta.requester || tr('Not specified', '未填写'))
-              : h('input', {
-                  key: item.id + ':' + meta.requester,
-                  type: 'text', list: 'korin-requesters', defaultValue: meta.requester,
-                  placeholder: tr('Enter a name', '填写姓名'),
-                  className: 'h-7 w-36 rounded-lg border border-[#DCE5F5] bg-[#F8FAFD] px-2 text-[12px] font-medium text-[#0F172A] outline-none focus:bg-white focus:border-[#0022AB]',
-                  onKeyDown: function (e) {
-                    if (e.nativeEvent.isComposing) return;
-                    if (e.key === 'Escape') e.currentTarget.value = meta.requester;
-                    if (e.key === 'Enter' || e.key === 'Escape') {
-                      e.preventDefault();
-                      e.currentTarget.blur();
-                    }
-                  },
-                  onBlur: function (e) {
-                    const requester = e.currentTarget.value.trim();
-                    e.currentTarget.value = requester;
-                    if (requester !== meta.requester) saveFieldPatch({ requester }, {}, tr('Requester updated', '已更新提出人'));
-                  }
-                })
           ),
-          h('span', { className: 'tabular-nums' },
-            tr('Created ', '创建时间 '),
-            h('span', { className: 'font-medium text-[#334155]' }, meta.created || tr('Unknown', '未记录')),
-            meta.inferred && tr(' (from sub-spec ID)', '（根据子需求编号推算）')
-          ),
-          h('span', { className: 'tabular-nums' }, tr('Updated ', '更新时间 ') + (item.updated_at || '—'))
+          h('span', { className: 'shrink-0 text-[11.5px] text-[#94A3B8] tabular-nums' }, 'Updated ' + (item.updated_at || '-'))
         )
       ),
 
@@ -816,7 +780,7 @@
                   var cid = e.target.value;
                   if (!cid) return;
                   onLinkSubSpec(cid, String(item.id), subSpecs.length + 1);
-                  flashToast('Linked existing spec');
+                  showToast('Linked existing spec');
                 },
                 className: 'h-[26px] max-w-[200px] rounded-full border border-[#D4DFEE] bg-[#F8FAFD] px-2.5 text-[11px] font-medium text-[#475569] outline-none cursor-pointer hover:border-[#0022AB]/40'
               },
@@ -877,7 +841,7 @@
                     onLinkSubSpec && h('button', {
                       type: 'button',
                       title: 'Unlink sub-spec',
-                      onClick: function () { onLinkSubSpec(String(sub.id), '', 0); flashToast('Unlinked sub-spec'); },
+                      onClick: function () { onLinkSubSpec(String(sub.id), '', 0); showToast('Unlinked sub-spec'); },
                       className: 'opacity-0 group-hover:opacity-100 rounded px-1 text-[12px] text-[#94A3B8] hover:text-[#DC2626] transition-opacity'
                     }, '×')
                   )
@@ -885,20 +849,13 @@
               })
             ),
 
-            onCreateSubSpec && h('form', { onSubmit: handleQuickAddSubSpec, className: 'flex flex-wrap items-center gap-2' },
+            onCreateSubSpec && h('form', { onSubmit: handleQuickAddSubSpec, className: 'flex items-center gap-2' },
               h('input', {
                 type: 'text',
                 value: newSubTitle,
                 onChange: function (e) { setNewSubTitle(e.target.value); },
-                placeholder: tr('Add sub-spec title…', '输入子需求标题…'),
+                placeholder: '+ Add sub-spec title, press Enter (inherits System, Milestone & Modules)...',
                 className: 'h-[32px] flex-1 rounded-[9px] border border-[#DCE5F5] bg-[#F8FAFD] px-3 text-[12px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:bg-white outline-none'
-              }),
-              h('input', {
-                type: 'text', list: 'korin-requesters', value: subRequester,
-                'aria-label': tr('Sub-spec requester', '子需求提出人'),
-                placeholder: tr('Requester (optional)', '提出人（选填）'),
-                onChange: e => setSubRequester(e.target.value),
-                className: 'h-8 w-36 rounded-[9px] border border-[#DCE5F5] bg-[#F8FAFD] px-3 text-[12px] outline-none focus:border-[#0022AB] focus:bg-white'
               }),
               h('button', {
                 type: 'submit',
