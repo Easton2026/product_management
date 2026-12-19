@@ -45,7 +45,10 @@
       ...(Array.isArray(m.productKeys) ? m.productKeys : []),
       m.productKey
     ]).filter(Boolean))
-    const ids = new Set(tasks.flatMap(t => [...(data.links[t.id]?.linkedDemandIds || []), ...(t.linkedDemandIds || [])]).map(String))
+    const ids = new Set([
+      ...milestones.flatMap(m => Array.isArray(m.linkedDemandIds) ? m.linkedDemandIds : []),
+      ...tasks.flatMap(t => [...(data.links[t.id]?.linkedDemandIds || []), ...(t.linkedDemandIds || [])])
+    ].map(String))
     const demands = items.filter(it => ids.has(String(it.id)) || keys.has(itemKey(it)))
     const versions = new Set(tasks.flatMap(t => (data.links[t.id]?.linkedVersions || []).map(v => v.versionNo)))
     demands.forEach(it => {

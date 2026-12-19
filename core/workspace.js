@@ -111,9 +111,12 @@ function createWorkspace(dir, pz, tasks) {
       ))
       const productKey = productKeys[0] || ''
       const krIndex = body.krIndex !== undefined ? (Number(body.krIndex) > 0 ? Number(body.krIndex) : '') : (old?.krIndex || '')
+      const linkedDemandIds = Array.isArray(body.linkedDemandIds)
+        ? Array.from(new Set(body.linkedDemandIds.map(clean).filter(Boolean)))
+        : (Array.isArray(old?.linkedDemandIds) ? old.linkedDemandIds : [])
       const rawProgress = body.progress !== undefined ? Number(body.progress) : (old?.progress !== undefined ? Number(old.progress) : (status === 'done' ? 100 : 0))
       const progress = Number.isFinite(rawProgress) ? Math.max(0, Math.min(100, Math.round(rawProgress))) : 0
-      Object.assign(row, { goalId, year, quarter, title, events, productKey, productKeys, krIndex, progress, status, statusDirty: Boolean(old?.statusDirty || (body.statusChanged && status !== old?.status)) })
+      Object.assign(row, { goalId, year, quarter, title, events, productKey, productKeys, linkedDemandIds, krIndex, progress, status, statusDirty: Boolean(old?.statusDirty || (body.statusChanged && status !== old?.status)) })
     }
     if (old) Object.assign(old, row)
     else list.push(row)

@@ -158,44 +158,100 @@
     }
     return h('nav',{className:'kw kw-tabs','aria-label':'二级导航'}, segment(group,tab,go,'kw-glass'), rightNode)
   }
+  function GoalPickerModal({meta, currentValue, onClose, onPick}) {
+    const [q, setQ] = useState('')
+    const [yearFilter, setYearFilter] = useState('all')
+    const years = Array.from(new Set([
+      ...meta.okrs.map(o => Number(o.year)),
+      ...meta.milestones.map(m => Number(m.year))
+    ].filter(Boolean))).sort((a, b) => b - a)
+    const normQ = q.trim().toLowerCase()
+    const groups = meta.okrs.map(o => {
+      const oYear = o.year ? String(o.year) : ''
+      const msList = meta.milestones
+        .filter(m => M.linked(o, m.goalId))
+        .filter(m => yearFilter === 'all' || String(m.year) === yearFilter)
+        .filter(m => !normQ || (m.title + ' Q' + m.quarter + ' ' + o.name).toLowerCase().includes(normQ))
+        .sort((a, b) => (Number(a.year) - Number(b.year)) || (Number(a.quarter) - Number(b.quarter)))
+      const matchOkr = !normQ || String(o.name || '').toLowerCase().includes(normQ)
+      const matchYear = yearFilter === 'all' || !oYear || oYear === yearFilter || msList.length > 0
+      if (!matchYear || (!matchOkr && !msList.length)) return null
+      return { okr: o, msList }
+    }).filter(Boolean)
+    return ReactDOM.createPortal(
+      h('div', {className:'kw kw-picker-shade', onMouseDown: e => { if (e.target === e.currentTarget) onClose() },
+        onKeyDown: e => { if (e.key === 'Escape') onClose() }},
+        h('div', {role:'dialog', 'aria-modal':true, 'aria-label':'选择关联目标或季度目标', className:'kw-picker-dialog'},
+          between(
+            h('strong', {className:'kw-picker-title'}, '关联目标 / 季度目标'),
+            button('×', onClose, 'kw-close', {'aria-label':'关闭'})),
+          h('div', {className:'kw-picker-controls'},
+            h('input', {
+              type:'text',
+              autoFocus:true,
+              value:q,
+              onChange:e=>setQ(e.target.value),
+              placeholder:'搜索 OKR 或季度目标（里程碑）…',
+              className:'kw-picker-search'
+            }),
+            years.length > 1 && h('div', {className:'kw-picker-tabs'},
+              [['all','全部年度'], ...years.map(y => [String(y), y + ' 年'])].map(([val, lbl]) =>
+                button(lbl, () => setYearFilter(val), 'kw-picker-tab' + (yearFilter === val ? ' is-active' : ''), {key:val})))),
+          h('div', {className:'kw-picker-list'},
+            groups.length === 0
+              ? h('div', {className:'kw-empty'}, '暂无匹配的目标或季度目标')
+              : groups.map(({okr, msList}) =>
+                  h('div', {key:okr.id, className:'kw-gp-group'},
+                    button(h(React.Fragment, null,
+                      h('span', {className:'kw-gp-badge'}, okr.year ? String(okr.year) : 'OKR'),
+                      h('span', {className:'kw-gp-okr-title'}, okr.name),
+                      currentValue === 'g' + okr.id && h('span', {className:'kw-gp-check'}, '✓')),
+                      () => onPick('g' + okr.id),
+                      'kw-gp-okr' + (currentValue === 'g' + okr.id ? ' is-selected' : '')),
+                    msList.length > 0 && h('div', {className:'kw-gp-ms-list'},
+                      msList.map(m =>
+                        button(h(React.Fragment, null,
+                          h('span', {className:'kw-q-badge'}, (years.length > 1 && m.year ? m.year + ' ' : '') + 'Q' + m.quarter),
+                          h('span', {className:'kw-gp-ms-title'}, m.title),
+                          currentValue === 'm' + m.id && h('span', {className:'kw-gp-check'}, '✓')),
+                          () => onPick('m' + m.id),
+                          'kw-gp-ms' + (currentValue === 'm' + m.id ? ' is-selected' : ''), {key:m.id})))))),
+          between(
+            currentValue
+              ? button('取消关联', () => onPick(''), 'kw-link-danger')
+              : muted('可直接选 OKR，或选其下的季度目标（里程碑）'),
+            button('关闭', onClose, 'kw-quiet')))),
+      document.body)
+  }
   function GoalPicker({meta, task, change, compact, align}) {
+    const [open, setOpen] = useState(false)
     const goal = M.goalFor(task, meta)
-    const years = Array.from(new Set(meta.milestones.map(m => Number(m.year)).filter(Boolean)))
-    const groups = meta.okrs.map(o => h('optgroup',{key:o.id,label:o.name},
-      h('option',{value:'g'+o.id},o.name),
-      meta.milestones.filter(m => M.linked(o,m.goalId)).map(m =>
-        h('option',{key:m.id,value:'m'+m.id},(years.length>1?m.year+' ':'')+'Q'+m.quarter+' · '+m.title))))
-    const ms = meta.milestones.find(m => M.linked(m,task.milestoneId))
+    const ms = meta.milestones.find(m => M.linked(m, task.milestoneId))
     const unknown = (task.milestoneId && !ms) || (!goal && (task.okrId || task.okrName))
-    const current = unknown ? '?' : ms ? 'm'+ms.id : goal ? 'g'+goal.id : ''
+    const current = unknown ? '?' : ms ? 'm' + ms.id : goal ? 'g' + goal.id : ''
+    const displayLabel = unknown
+      ? ((task.okrName || '已关联') + ' · 范围外')
+      : ms
+        ? ('Q' + ms.quarter + ' · ' + ms.title)
+        : goal
+          ? goal.name
+          : (compact ? tr('Link goal','关联目标') : tr('Unlinked','暂不关联'))
     const handlePick = v => {
       const m = v[0] === 'm' && meta.milestones.find(m => m.id === v.slice(1))
       const o = meta.okrs.find(o => M.linked(o, m ? m.goalId : v.slice(1)))
       change({okrId: o?.id || '', okrName: o?.name || '', milestoneId: m?.id || '', teamMilestoneId: m?.sourceId || task.teamMilestoneId || ''})
+      setOpen(false)
     }
-    if (window.KorinSelect) {
-      const opts = [{ value: '', label: compact ? tr('Link goal','关联目标') : tr('Unlinked','暂不关联') }]
-      if (unknown) opts.push({ value: '?', label: (task.okrName || '已关联') + ' · 当前范围外', disabled: true })
-      meta.okrs.forEach(o => {
-        opts.push({ value: 'g' + o.id, label: '◎ ' + o.name })
-        meta.milestones.filter(m => M.linked(o, m.goalId)).forEach(m => {
-          opts.push({ value: 'm' + m.id, label: '　↳ ' + (years.length > 1 ? m.year + ' ' : '') + 'Q' + m.quarter + ' · ' + m.title })
-        })
-      })
-      return h(window.KorinSelect, {
-        title: '关联目标或季度目标',
-        value: current,
-        options: opts,
-        onChange: handlePick,
-        align: align || 'left',
-        menuMinWidth: 240,
-        className: 'kw-picker' + (compact ? ' compact' : '') + (align === 'right' ? ' is-right' + (!current ? ' is-empty' : '') : '')
-      })
-    }
-    return h('select',{className:'kw-picker'+(compact?' compact':''),value:current,'aria-label':'关联目标或季度目标',
-      onChange:e=>handlePick(e.target.value)},
-      h('option',{value:''},compact?tr('Link goal','关联目标'):tr('Unlinked','暂不关联')),
-      unknown && h('option',{value:'?'},(task.okrName || '已关联')+' · 当前范围外'),groups)
+    return h(React.Fragment, null,
+      h('button', {
+        type: 'button',
+        title: displayLabel,
+        onClick: e => { e.stopPropagation(); setOpen(true) },
+        className: 'kw-gp-trigger' + (compact ? ' compact' : '') + (align === 'right' ? ' is-right' : '') + (!current ? ' is-empty' : '')
+      },
+        h('span', {className:'kw-gp-trigger-text'}, displayLabel),
+        h('span', {className:'kw-gp-trigger-caret', 'aria-hidden':true}, '⌄')),
+      open && h(GoalPickerModal, {meta, currentValue: current, onClose: () => setOpen(false), onPick: handlePick}))
   }
   function Summary({task, close, open}) {
     if (!task) return null
@@ -254,17 +310,29 @@
     }
     return h('span',{className:'kw kw-sync',onClick:e=>e.stopPropagation()},
       !hideTrigger && button(compact ? '↥' : title,openModal,compact?'kw-upload':'kw-link',{title,'aria-label':title}),
-      show && modal(title,()=>setShow(false),h(React.Fragment,null,h('h2',null,task.title),
-        muted([task.deadline, task.okrName, task.status==='done'?'已完成':'进行中'].filter(Boolean).join(' · ')),
-        task.pzUncertain ? label('上次创建结果不明确，请先核对 PlanZeal',select('核对远端任务',match,
-          [['','已核对，远端没有此任务'],...matches.map(t=>[t.id,t.title+' · '+t.id.slice(0,8)])],setMatch)) :
-        h('p',null,update?'推送会用当前任务更新 PlanZeal 中的对应记录。':'确认后，将在 PlanZeal 中新建个人任务。'),
-        muted('同步标题、说明、截止日期、标签、关联方、优先级、完成状态和目标关联。步骤、进展、附件和需求关联保留在 Korin Desk。'),
-        disabled() && h('p',null,'请先在设置中启用 PlanZeal。'),
-        error && h('p',{role:'alert'},error),
-        row(button(busy?'处理中…':title,()=>run(false),'kw-primary',{disabled:busy||disabled()}),
-          task.pzTaskId && button('拉取远端版本',()=>{if(confirm('将重新读取 PlanZeal 并覆盖对应本地字段，确认拉取？'))run(true)},'kw-link',{disabled:busy||disabled()}))
-      ),busy))
+      show && ReactDOM.createPortal(
+        h('div', {className:'kw kw-picker-shade', onMouseDown:e => { if (!busy && e.target === e.currentTarget) setShow(false) },
+          onKeyDown:e => { if (e.key === 'Escape' && !busy) setShow(false) }},
+          h('section', {role:'dialog', 'aria-modal':true, 'aria-label':title, className:'kw-confirm-dialog'},
+            between(h('strong', {className:'kw-picker-title'}, title), button('×', () => setShow(false), 'kw-close', {'aria-label':'关闭', disabled:busy})),
+            h('div', {className:'kw-confirm-meta'},
+              h('div', {className:'kw-confirm-task'}, task.title),
+              muted([task.deadline, task.okrName, task.status==='done'?'已完成':'进行中'].filter(Boolean).join(' · '))),
+            task.pzUncertain
+              ? label('上次创建结果不明确，请先核对 PlanZeal', select('核对远端任务', match,
+                  [['','已核对，远端没有此任务'], ...matches.map(t => [t.id, t.title + ' · ' + t.id.slice(0,8)])], setMatch))
+              : h('p', {className:'kw-confirm-desc'}, update ? '推送会用当前任务更新 PlanZeal 中的对应记录。' : '确认后，将在 PlanZeal 中新建个人任务。'),
+            muted('同步标题、说明、截止日期、标签、关联方、优先级、完成状态和目标关联。步骤、进展、附件和需求关联保留在 Korin Desk。'),
+            disabled() && h('p', {role:'alert'}, '请先在设置中启用 PlanZeal。'),
+            error && h('p', {role:'alert'}, error),
+            between(
+              task.pzTaskId
+                ? button('拉取远端版本', () => { if (confirm('将重新读取 PlanZeal 并覆盖对应本地字段，确认拉取？')) run(true) }, 'kw-link', {disabled:busy||disabled()})
+                : h('span'),
+              row(
+                button('取消', () => setShow(false), 'kw-quiet', {disabled:busy}),
+                button(busy ? '处理中…' : title, () => run(false), 'kw-primary', {disabled:busy||disabled()}))))),
+        document.body))
   }
   const empty = {okrs:[],milestones:[],teamMilestones:[],tasks:[],links:{}}
   function readGoalsNav() {
@@ -294,7 +362,7 @@
       let live=true
       setLoading(true);setError('')
       const warnings=[]
-      Promise.all([api.pzMeta(year),api.localTaskList(),api.pzListTasks('all').catch(e=>{
+      Promise.all([api.pzMeta(props.page==='analysis'?0:year),api.localTaskList(),api.pzListTasks('all').catch(e=>{
         warnings.push('PlanZeal 任务：'+e.message);return {data:[]}
       }),api.taskLinksList()]).then(([meta,local,remote,links])=>{
         if (!live) return
@@ -325,7 +393,78 @@
         error && between(h('span',{role:'alert'},error),button('重新读取',reload,'kw-link')),
         loading && muted('正在读取…'),
         h(props.page==='analysis'?Analysis:Goals,{...props,data,year,setYear,busy,run,reload,loading,onTask:setSummary,onFullChange:setFullDetail,newGoalTick}),
-        h(Summary,{task:summary,close:()=>setSummary(null),open:props.openTask})))
+        summary && (window.TaskDetailModal
+          ? h(window.TaskDetailModal, {
+              open: true,
+              taskId: summary.id,
+              task: summary,
+              items: props.items,
+              versionRecords: [],
+              onClose: () => setSummary(null),
+              onOpenDetails: id => { setSummary(null); props.openTask(id) },
+              onOpenItem: it => { setSummary(null); props.openItem(it) },
+              onOpenVersion: vNo => { setSummary(null); props.openVersion(vNo) }
+            })
+          : h(Summary,{task:summary,close:()=>setSummary(null),open:props.openTask}))))
+  }
+  function LinkPickerModal({kind, title, options, busy, onClose, onConfirm}) {
+    const [q, setQ] = useState('')
+    const [filter, setFilter] = useState(kind === 'task' ? 'active' : 'all')
+    const [picked, setPicked] = useState([])
+    const normQ = q.trim().toLowerCase()
+    const visible = options.filter(opt => {
+      if (kind === 'task' && filter === 'active' && opt.done) return false
+      if (kind === 'task' && filter === 'done' && !opt.done) return false
+      if (kind === 'demand' && filter !== 'all' && opt.group !== filter) return false
+      if (normQ) {
+        const hay = (opt.title + ' ' + (opt.meta || '')).toLowerCase()
+        if (!hay.includes(normQ)) return false
+      }
+      return true
+    })
+    const groups = kind === 'demand'
+      ? Array.from(new Set(options.map(o => o.group).filter(Boolean)))
+      : []
+    const toggle = id => setPicked(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+    return ReactDOM.createPortal(
+      h('div', {className:'kw kw-picker-shade', onMouseDown: e => { if (!busy && e.target === e.currentTarget) onClose() },
+        onKeyDown: e => { if (e.key === 'Escape' && !busy) onClose() }},
+        h('div', {role:'dialog', 'aria-modal':true, 'aria-label':title, className:'kw-picker-dialog'},
+          between(
+            h('strong', {className:'kw-picker-title'}, title),
+            button('×', onClose, 'kw-close', {'aria-label':'关闭', disabled:busy})),
+          h('div', {className:'kw-picker-controls'},
+            h('input', {
+              type:'text',
+              autoFocus:true,
+              value:q,
+              onChange:e=>setQ(e.target.value),
+              placeholder:kind==='task' ? '搜索任务标题…' : '搜索需求标题、系统或版本…',
+              className:'kw-picker-search'
+            }),
+            h('div', {className:'kw-picker-tabs'},
+              (kind === 'task'
+                ? [['active','进行中'],['done','已完成'],['all','全部']]
+                : [['all','全部'], ...groups.map(g => [g, g])]
+              ).map(([val, labelText]) =>
+                button(labelText, () => setFilter(val), 'kw-picker-tab' + (filter === val ? ' is-active' : ''), {key:val})))),
+          h('div', {className:'kw-picker-list'},
+            visible.length === 0
+              ? h('div', {className:'kw-empty'}, '没有匹配的可选项')
+              : visible.map(opt => {
+                  const checked = picked.includes(opt.id)
+                  return h('label', {key:opt.id, className:'kw-picker-item' + (checked ? ' is-checked' : '')},
+                    h('input', {type:'checkbox', checked, onChange:() => toggle(opt.id)}),
+                    h('div', {className:'kw-picker-item-body'},
+                      h('div', {className:'kw-picker-item-title' + (opt.done ? ' is-done' : '')}, opt.title),
+                      opt.meta && h('div', {className:'kw-picker-item-meta'}, opt.meta)))
+                })),
+          between(
+            muted(picked.length ? '已选择 ' + picked.length + ' 项' : '可勾选多项后批量关联'),
+            row(
+              button('取消', onClose, 'kw-quiet', {disabled:busy}),
+              button(busy ? '关联中…' : '确认关联' + (picked.length ? ' (' + picked.length + ')' : ''), () => onConfirm(picked), 'kw-primary', {disabled:busy || !picked.length}))))),
+      document.body)
   }
   function Goals({data,items,dict,year,setYear,busy,run,reload,loading,page,openItem,openVersion,onTask,onFullChange,newGoalTick}) {
     const now = new Date()
@@ -336,6 +475,7 @@
     const [activeMsId,setActiveMsId]=useState(initNav.activeMsId)
     const [newProgress,setNewProgress]=useState('')
     const [sliderVal,setSliderVal]=useState(null)
+    const [pickerKind,setPickerKind]=useState(null) // 'task' | 'demand' | null
     const [moreOpen,setMoreOpen]=useState(false)
     const [edit,setEdit]=useState(null)
     const [choosing,setChoosing]=useState(null)
@@ -648,15 +788,50 @@
             : muted('暂无进度记录')),
         h('section', {className:'kw-card'},
           between(
+            h('div', null, h('div', {className:'kw-section-tag'}, '关联任务'), h('h3', null, '共 ' + rel.tasks.length + ' 条')),
+            button('+ 关联任务', () => setPickerKind('task'), 'kw-link-task-trigger', {disabled:busy})),
+          rel.tasks.length > 0
+            ? h('div', {className:'kw-demand-rows'}, rel.tasks.map(t => {
+                const done = t.status === 'done'
+                const unlinkTask = e => {
+                  e.stopPropagation()
+                  if (!confirm('确认取消该任务与当前季度目标的关联？任务本身会保留。')) return
+                  const patch = { id: t.id, milestoneId: '' }
+                  const isLocal = String(t.id).startsWith('lt_') || t.__source === 'local'
+                  run(() => isLocal ? api.localTaskEdit(patch) : editorApi().pzEditTask(patch), () => {
+                    setMessage('已取消关联')
+                  })
+                }
+                return h('div', {key: t.id, className:'kw-demand-row kw-task-link-row', onClick: () => onTask(t)},
+                  h('span', {className:'kw-task-dot' + (done ? ' is-done' : '')}, done ? '✓' : ''),
+                  h('span', {className:'kw-demand-title' + (done ? ' is-done' : '')}, t.title || '未命名任务'),
+                  t.deadline && h('span', {className:'kw-demand-meta'}, String(t.deadline).slice(5)),
+                  button('×', unlinkTask, 'kw-progress-del', {title:'取消关联', 'aria-label':'取消关联', disabled: busy}))
+              }))
+            : muted('暂无关联任务')),
+        h('section', {className:'kw-card'},
+          between(
             h('div', null, h('div', {className:'kw-section-tag'}, '关联需求'), h('h3', null, '共 ' + rel.demands.length + ' 条')),
-            null),
+            button('+ 关联需求', () => setPickerKind('demand'), 'kw-link-task-trigger', {disabled:busy})),
           rel.demands.length > 0
-            ? h('div', {className:'kw-demand-rows'}, rel.demands.map(it =>
-                button(h(React.Fragment, null,
+            ? h('div', {className:'kw-demand-rows'}, rel.demands.map(it => {
+                const directIds = Array.isArray(m.linkedDemandIds) ? m.linkedDemandIds.map(String) : []
+                const isDirect = directIds.includes(String(it.id))
+                const unlinkDemand = e => {
+                  e.stopPropagation()
+                  if (!confirm('确认取消该需求与当前季度目标的关联？原需求会保留。')) return
+                  const nextIds = directIds.filter(id => id !== String(it.id))
+                  run(() => api.goalSave({ ...m, kind: 'milestone', linkedDemandIds: nextIds }), () => {
+                    setMessage('已取消关联需求')
+                  })
+                }
+                return h('div', {key: it.id, className:'kw-demand-row kw-task-link-row', onClick: () => openItem(it)},
                   h('span', {className:'kw-demand-title'}, it.title),
                   h('span', {className:'kw-demand-meta'}, demandMeta(it)),
-                  h('span', {className:'kw-demand-arrow'}, '→')),
-                  () => openItem(it), 'kw-demand-row', {key: it.id})))
+                  isDirect
+                    ? button('×', unlinkDemand, 'kw-progress-del', {title:'取消关联', 'aria-label':'取消关联', disabled: busy})
+                    : h('span', {className:'kw-demand-arrow'}, '→'))
+              }))
             : muted('暂无关联需求')))
     }
     function details() {
@@ -775,7 +950,63 @@
       activeMs ? milestoneDetails() : activeGoal ? details() : (page==='align' ? team() : h(React.Fragment,null,
         !loading && !data.okrs.length && h('div',{className:'kw-empty'},'暂无个人目标。可自行新增，或从「向上对齐」生成个人草稿。'),
         !loading && data.okrs.map(goalCard))),
-      editor())
+      editor(),
+      pickerKind && activeMs && (function () {
+        const m = activeMs
+        const g = activeGoal || data.okrs.find(o => M.linked(o, m.goalId))
+        const rel = M.related(m, false, data, items)
+        if (pickerKind === 'task') {
+          const linkedIds = new Set(rel.tasks.map(t => t.id))
+          const options = data.tasks
+            .filter(t => t && t.id && !linkedIds.has(t.id) && !t.parentId)
+            .map(t => ({
+              id: t.id,
+              title: t.title || '未命名任务',
+              done: t.status === 'done',
+              meta: [t.status === 'done' ? '已完成' : '进行中', t.deadline && '截止 ' + String(t.deadline).slice(5)].filter(Boolean).join(' · ')
+            }))
+          return h(LinkPickerModal, {
+            kind: 'task',
+            title: '关联任务',
+            options,
+            busy,
+            onClose: () => setPickerKind(null),
+            onConfirm: ids => {
+              run(async () => {
+                for (const id of ids) {
+                  const target = data.tasks.find(t => t.id === id)
+                  if (!target) continue
+                  const patch = { id: target.id, okrId: m.goalId, okrName: g?.name || '', milestoneId: m.id }
+                  const isLocal = String(target.id).startsWith('lt_') || target.__source === 'local'
+                  await (isLocal ? api.localTaskEdit(patch) : editorApi().pzEditTask(patch))
+                }
+              }, () => { setPickerKind(null); setMessage('已关联 ' + ids.length + ' 项任务') })
+            }
+          })
+        }
+        const linkedDemandSet = new Set(rel.demands.map(it => String(it.id)))
+        const options = items
+          .filter(it => it && it.id && it.demand_fields && !linkedDemandSet.has(String(it.id)))
+          .map(it => ({
+            id: String(it.id),
+            title: it.title || '未命名需求',
+            group: String(it.demand_fields?.system || it.tags || '').trim(),
+            meta: demandMeta(it)
+          }))
+        return h(LinkPickerModal, {
+          kind: 'demand',
+          title: '关联需求',
+          options,
+          busy,
+          onClose: () => setPickerKind(null),
+          onConfirm: ids => {
+            const existing = Array.isArray(m.linkedDemandIds) ? m.linkedDemandIds.map(String) : []
+            const nextIds = Array.from(new Set([...existing, ...ids]))
+            run(() => api.goalSave({ ...m, kind: 'milestone', linkedDemandIds: nextIds }),
+              () => { setPickerKind(null); setMessage('已关联 ' + ids.length + ' 条需求') })
+          }
+        })
+      })())
   }
   function Radar({rows,hasTasks}) {
     if (rows.length<3) return h('div',{className:'kw-empty'},'至少 3 个目标才能绘制雷达图')
@@ -801,6 +1032,7 @@
     const [unit,setUnit]=useState('month')
     const [date,setDate]=useState(new Date())
     const [selected,setSelected]=useState(null)
+    const [goalYearChoice,setGoalYearChoice]=useState('')
     const [start,end]=M.dates(unit,date)
     const move=direction=>{
       const d=direction===0?new Date():new Date(start)
@@ -809,14 +1041,35 @@
       setDate(d);setYear(d.getFullYear());setSelected(null)
     }
     const year=start.getFullYear(),month=start.getMonth()+1
+    const availableGoalYears = Array.from(new Set(data.okrs.map(o => Number(o.year)).filter(Boolean))).sort((a,b) => b - a)
+    const defaultGoalYear = availableGoalYears.includes(year) ? String(year) : (availableGoalYears[0] ? String(availableGoalYears[0]) : 'all')
+    const activeGoalYear = goalYearChoice || defaultGoalYear
+    const scopedOkrs = activeGoalYear === 'all'
+      ? data.okrs
+      : data.okrs.filter(o => !o.year || Number(o.year) === Number(activeGoalYear))
+    const scopedGoalIds = new Set(scopedOkrs.map(o => o.id))
+    const scopedMeta = {
+      ...data,
+      okrs: scopedOkrs,
+      milestones: data.milestones.filter(m => scopedGoalIds.has(m.goalId))
+    }
     const title=unit==='quarter'?year+' 年 Q'+Math.ceil(month/3):unit==='month'?year+' 年 '+month+' 月':
       start.toLocaleDateString()+' – '+new Date(+end-1).toLocaleDateString()
-    const {completed,missing,rows}=M.distribution(data.tasks,data,start,end)
+    const {completed,missing,rows}=M.distribution(data.tasks,scopedMeta,start,end)
     const group=rows.find(r=>r.goal.id===selected)
     const tasks=selected==='missing'?missing:group?.list || []
     const n=completed.length
+    const goalYearOpts = [
+      ...availableGoalYears.map(y => [String(y), y + ' 年目标']),
+      ...(availableGoalYears.length > 1 ? [['all', '全部目标']] : [])
+    ]
     return h(React.Fragment,null,between(segment([['week','周'],['month','月'],['quarter','季度']],unit,v=>{setUnit(v);setSelected(null)}),
-      row(button('‹',()=>move(-1),'kw-quiet',{'aria-label':'前一期'}),button(title,()=>move(0),'kw-link',{title:'回到本期'}),button('›',()=>move(1),'kw-quiet',{'aria-label':'后一期',disabled:end>new Date()}))),
+      row(
+        goalYearOpts.length > 0 && h('div',{className:'kw-goal-year-select'},
+          select('对比目标年度', activeGoalYear, goalYearOpts, v => { setGoalYearChoice(v); setSelected(null) })),
+        button('‹',()=>move(-1),'kw-quiet',{'aria-label':'前一期'}),
+        button(title,()=>move(0),'kw-link',{title:'回到本期'}),
+        button('›',()=>move(1),'kw-quiet',{'aria-label':'后一期'}))),
       !loading && h('section',{className:'kw-card'},
         row(h('strong',{className:'kw-kpi'},n),h('div',null,h('h3',null,'已完成任务'),muted((n-missing.length)+' 项关联目标，'+missing.length+' 项未关联'))),
         h('div',{className:'kw-analysis'},
