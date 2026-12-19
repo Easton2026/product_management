@@ -670,9 +670,31 @@
     var renderInPlaceModals = function () {
       var portals = [];
 
-      if(modalTask) {
-        const task=modalTask.task || tasks.find(t=>t.id===modalTask.id);
-        portals.push(h(window.KorinWork.Summary,{key:'task',task:task || {id:modalTask.id,title:'任务信息正在读取'},close:()=>setModalTask(null),open:onOpenTasks}));
+      if (modalTask && window.TaskDetailModal) {
+        var resolvedTask = modalTask.task || tasks.find(function (t) { return t.id === modalTask.id; }) || null;
+        var resolvedTaskId = modalTask.id || (resolvedTask && resolvedTask.id) || '';
+        portals.push(h(window.TaskDetailModal, {
+          key: 'daily-task-modal',
+          open: true,
+          taskId: resolvedTaskId,
+          task: resolvedTask,
+          items: items,
+          versionRecords: versionRecords,
+          onClose: function () { setModalTask(null); },
+          onOpenDetails: function (tid) {
+            var targetId = tid || resolvedTaskId;
+            setModalTask(null);
+            onOpenTasks(targetId);
+          },
+          onOpenItem: function (target) {
+            setModalTask(null);
+            if (target && target.id) setModalSpecId(String(target.id));
+          },
+          onOpenVersion: function (vNo) {
+            setModalTask(null);
+            if (vNo) setModalVersionNo(String(vNo));
+          }
+        }));
       }
       // 2. Spec Detail Modal
       if (liveModalSpec && window.DemandDetailView) {

@@ -1064,6 +1064,20 @@
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
+  function formatSmartDateTime(iso) {
+    if (!iso) return '';
+    var s = String(iso).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      var curY = String(new Date().getFullYear());
+      return s.slice(0, 4) === curY ? s.slice(5) : s;
+    }
+    var d = new Date(s);
+    if (isNaN(d.getTime())) return s.slice(0, 16);
+    var p = function (n) { return n < 10 ? '0' + n : '' + n; };
+    var mdhm = p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    return d.getFullYear() === new Date().getFullYear() ? mdhm : (d.getFullYear() + '-' + mdhm);
+  }
+
   function formatFileSize(bytes) {
     var b = Number(bytes) || 0;
     if (b < 1024) return b + ' B';
@@ -2085,6 +2099,10 @@
     var progressMap = _progressMap[0], setProgressMap = _progressMap[1];
     var _linksMap = useState({});
     var linksMap = _linksMap[0], setLinksMap = _linksMap[1];
+    var _attachmentsMap = useState({});
+    var attachmentsMap = _attachmentsMap[0], setAttachmentsMap = _attachmentsMap[1];
+    var _pzMeta = useState({ okrs: [], milestones: [], teamMilestones: [] });
+    var pzMeta = _pzMeta[0], setPzMeta = _pzMeta[1];
 
     useEffect(function () {
       if (open && propTaskId) setActiveId(propTaskId);
@@ -2102,7 +2120,9 @@
       var pAssigned = api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] });
       var pProg = api.taskProgressList ? api.taskProgressList().catch(function () { return { progressMap: {} }; }) : Promise.resolve({ progressMap: {} });
       var pLinks = api.taskLinksList ? api.taskLinksList().catch(function () { return { linksMap: {} }; }) : Promise.resolve({ linksMap: {} });
-      Promise.all([pLocal, pPz, pAssigned, pProg, pLinks]).then(function (res) {
+      var pAtt = api.taskAttachmentsList ? api.taskAttachmentsList().catch(function () { return { attachmentsMap: {} }; }) : Promise.resolve({ attachmentsMap: {} });
+      var pMeta = api.pzMeta ? api.pzMeta().catch(function () { return { okrs: [], milestones: [], teamMilestones: [] }; }) : Promise.resolve({ okrs: [], milestones: [], teamMilestones: [] });
+      Promise.all([pLocal, pPz, pAssigned, pProg, pLinks, pAtt, pMeta]).then(function (res) {
         var localList = (res[0] && Array.isArray(res[0].data)) ? res[0].data : [];
         var pzList = (res[1] && Array.isArray(res[1].data)) ? res[1].data : [];
         var rawAssigned = (res[2] && Array.isArray(res[2].data)) ? res[2].data : [];
@@ -2136,6 +2156,8 @@
         setTasks(merged);
         setProgressMap((res[3] && res[3].progressMap) || {});
         setLinksMap((res[4] && res[4].linksMap) || {});
+        setAttachmentsMap((res[5] && res[5].attachmentsMap) || {});
+        if (res[6]) setPzMeta(res[6]);
         setLoaded(true);
       }).catch(function () {
         setLoaded(true);
@@ -2163,11 +2185,10 @@
         );
       }
       var isDone = task.status === 'done';
-      var isAssignedTask = Boolean(task.__assigned || task.sourceAssignedId);
       var leader = String(task.leaderName || task.assignerName || (task.originalAssigned && task.originalAssigned.leaderName) || '').trim();
       var qInfo = QUADRANT_MAP[task.quadrant] || QUADRANTS[3];
       var dl = formatDeadline(task.deadline);
-      var badges = isDone ? [] : getWaitingBadges(task);
+      var updatedLabel = formatSmartDateTime(task.updatedAt || task.createdAt || '');
       var stakeList = Array.isArray(task.stakeholders) ? task.stakeholders.filter(Boolean) : [];
       var blockNote = Array.isArray(task.blockedReasons) ? task.blockedReasons.map(function (r) {
         var raw = String(r || '').trim();
@@ -2178,8 +2199,12 @@
       }).filter(Boolean).join(tr('; ', '；')) : '';
       var isBlocker = task.blockerType === 'blocker';
       var childTasks = tasks.filter(function (t) { return t.parentId === task.id; });
+      var doneChildCount = childTasks.filter(function (c) { return c.status === 'done'; }).length;
+      var legacySteps = Array.isArray(task.steps) ? task.steps : [];
+      var doneStepCount = legacySteps.filter(function (s) { return s.done || s.completed; }).length;
       var parentTask = task.parentId ? tasks.find(function (t) { return t.id === task.parentId; }) : null;
       var entries = progressMap[task.id] || [];
+      var attachments = attachmentsMap[task.id] || [];
       var links = linksMap[task.id] || {};
       var linkedDemandIds = Array.isArray(links.linkedDemandIds) ? links.linkedDemandIds : (Array.isArray(task.linkedDemandIds) ? task.linkedDemandIds : []);
       var linkedSpecs = linkedDemandIds.map(function (did) {
@@ -2187,88 +2212,232 @@
       }).filter(Boolean);
       var linkedVersions = Array.isArray(links.linkedVersions) ? links.linkedVersions.filter(function (v) { return v && (v.id || v.versionNo); }) : [];
 
-      var section = function (label, content) {
-        return h('div', { className: 'space-y-1.5' },
-          h('div', { className: 'text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]' }, label),
-          content
-        );
-      };
+      var goalLabel = '';
+      if (window.KorinModel && typeof window.KorinModel.goalFor === 'function') {
+        var linkedOkr = window.KorinModel.goalFor(task, pzMeta);
+        var linkedMs = (pzMeta.milestones || []).find(function (m) { return window.KorinModel.linked(m, task.milestoneId); });
+        if (linkedMs) goalLabel = 'Q' + linkedMs.quarter + ' · ' + linkedMs.title;
+        else if (linkedOkr) goalLabel = linkedOkr.name;
+      }
+      if (!goalLabel && task.okrName) goalLabel = task.okrName;
+
+      var subPct = childTasks.length ? Math.round((doneChildCount / childTasks.length) * 100) : 0;
 
       return h('div', { className: 'space-y-5' },
-        h('div', { className: 'flex flex-wrap items-center gap-1.5' },
-          isAssignedTask && h('span', {
-            className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]'
-          }, tr('Assigned', '领导指派') + (leader ? (' · ' + leader) : '')),
-          h('span', {
-            className: 'rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
-            style: { backgroundColor: qInfo.bg, color: qInfo.color, borderColor: qInfo.border }
-          }, tr(qInfo.label, ({ q1: 'Q1 紧急重要', q2: 'Q2 重要', q3: 'Q3 紧急', q4: 'Q4 一般' })[qInfo.short] || qInfo.label)),
-          isDone && h('span', { className: 'rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]' }, tr('Done', '已完成')),
-          dl && h('span', {
-            className: 'rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ' + (dl.overdue ? 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C]' : 'border-[#E2E8F0] bg-white text-[#475569]')
-          }, (dl.overdue ? tr('Overdue ', '逾期 ') : tr('Due ', '截止 ')) + dl.text),
-          badges.map(function (b, i) {
-            return h('span', { key: 'b' + i, className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]' }, b);
-          })
-        ),
-        h('h2', { className: 'text-[21px] font-bold leading-snug tracking-[-0.02em] text-[#0F172A]' + (isDone ? ' line-through opacity-70' : '') }, task.title || tr('Untitled Task', '未命名任务')),
-        parentTask && h('div', { className: 'text-[12px] text-[#64748B]' }, tr('Sub-task of: ', '所属父任务：'), h('button', { type: 'button', onClick: function () { setActiveId(parentTask.id); }, className: 'font-semibold text-[#0022AB] hover:underline cursor-pointer' }, parentTask.title)),
-
-        task.assignerComment && section(tr('Assigner Note', '指派说明'), h('div', { className: 'whitespace-pre-wrap rounded-[12px] border border-[#FDE68A] bg-[#FFFBEB]/60 px-4 py-3 text-[13px] leading-relaxed text-[#92400E]' }, task.assignerComment)),
-
-        task.description && section(tr('Notes', '备注'), h('div', { className: 'whitespace-pre-wrap rounded-[12px] border border-[#E7EDF6] bg-white px-4 py-3 text-[13px] leading-relaxed text-[#1E293B]' }, task.description)),
-
-        blockNote && section(isBlocker ? tr('Blocker', '\u5361\u70b9') : tr('Waiting On', '\u7b49\u5f85\u4ed6\u4eba'),
-          h('div', {
-            className: 'rounded-[12px] border px-4 py-3 text-[13px] leading-relaxed ' + (isBlocker ? 'border-[#FED7AA] bg-[#FFF7ED] text-[#7C2D12]' : 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]')
-          }, blockNote)
-        ),
-
-        stakeList.length > 0 && section(tr('People', '\u5bf9\u63a5\u4eba'),
-          h('div', { className: 'flex flex-wrap gap-1.5' },
-            stakeList.map(function (p) { return h('span', { key: p, className: 'rounded-full border border-[#E2E8F0] bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-[#334155]' }, p); })
+        // 1. Header
+        h('div', { className: 'space-y-1.5' },
+          parentTask && h('div', { className: 'flex items-center gap-1.5 text-[12px] text-[#64748B]' },
+            h('span', null, tr('Sub-task of:', '所属父任务：')),
+            h('button', {
+              type: 'button',
+              onClick: function () { setActiveId(parentTask.id); },
+              className: 'max-w-[360px] truncate font-semibold text-[#0022AB] hover:underline cursor-pointer'
+            }, parentTask.title || 'Untitled')
+          ),
+          h('div', { className: 'flex flex-wrap items-center justify-between gap-3' },
+            h('h2', {
+              className: 'min-w-0 flex-1 text-[22px] font-bold leading-snug tracking-[-0.02em] ' + (isDone ? 'line-through text-[#94A3B8]' : 'text-[#0F172A]')
+            }, task.title || tr('Untitled Task', '未命名任务')),
+            h('div', { className: 'flex shrink-0 items-center gap-2.5' },
+              updatedLabel && h('span', { className: 'text-[12px] text-[#94A3B8] tabular-nums whitespace-nowrap' }, tr('Updated ', '更新于 ') + updatedLabel),
+              isDone && h('span', { className: 'rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-[11.5px] font-semibold text-[#059669]' }, tr('✓ Completed', '✓ 已完成'))
+            )
           )
         ),
 
-        childTasks.length > 0 && section(tr('Sub-tasks', '\u5b50\u4efb\u52a1') + ' (' + childTasks.filter(function (c) { return c.status === 'done'; }).length + '/' + childTasks.length + ')',
-          h('div', { className: 'divide-y divide-[#F1F5F9] overflow-hidden rounded-[12px] border border-[#E5ECF8] bg-white' },
-            childTasks.map(function (c) {
-              return h('button', {
-                key: c.id,
-                type: 'button',
-                onClick: function () { setActiveId(c.id); },
-                className: 'flex w-full items-center gap-2 px-3.5 py-2 text-left text-[12.5px] hover:bg-[#F8FAFF] cursor-pointer'
-              },
-                h('span', { className: c.status === 'done' ? 'text-[#10B981]' : 'text-[#CBD5E1]' }, c.status === 'done' ? '\u2713' : '\u25cb'),
-                h('span', { className: 'truncate ' + (c.status === 'done' ? 'text-[#94A3B8] line-through' : 'text-[#0F172A]') }, c.title)
-              );
-            })
-          )
-        ),
+        // 2. Main 2-Column Read-Only Workspace (matching full Task Detail page)
+        h('div', { className: 'grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start' },
+          // LEFT COLUMN
+          h('div', { className: 'space-y-4 min-w-0' },
+            // Assigner Note (when present)
+            task.assignerComment && h('section', { className: 'rounded-[18px] border border-[#FDE68A] bg-[#FFFBEB]/70 p-5 space-y-2' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'h-4 w-1 rounded-full bg-[#D97706]' }),
+                h('h3', { className: 'text-[14px] font-bold text-[#92400E]' }, tr('Assigner Note', '指派说明'))
+              ),
+              h('div', { className: 'whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[#78350F]' }, task.assignerComment)
+            ),
 
-        (linkedSpecs.length > 0 || linkedVersions.length > 0) && section(tr('Linked', '\u5173\u8054\u9700\u6c42 / \u7248\u672c'),
-          h('div', { className: 'flex flex-wrap gap-1.5' },
-            linkedVersions.map(function (v, i) {
-              var label = v.versionNo || v.id;
-              return h('button', { key: 'v' + i, type: 'button', onClick: function () { onOpenVersion(label); }, className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#E0E9FE] cursor-pointer' }, label);
-            }),
-            linkedSpecs.map(function (sp) {
-              return h('button', { key: 's' + sp.id, type: 'button', onClick: function () { onOpenItem(sp); }, className: 'max-w-[320px] truncate rounded-full border border-[#E2E8F0] bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-[#334155] hover:border-[#0022AB]/40 hover:text-[#0022AB] cursor-pointer' }, sp.title || 'Untitled');
-            })
-          )
-        ),
+            // Context & Notes Card
+            h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
+                h('h3', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Context & Notes', '任务说明'))
+              ),
+              (task.description && String(task.description).trim())
+                ? h('div', { className: 'rounded-[12px] bg-[#FAFBFD] px-3.5 py-3 text-[13px] leading-relaxed text-[#334155] whitespace-pre-wrap break-words' }, task.description)
+                : h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No notes yet.', '暂无说明'))
+            ),
 
-        section(tr('Progress Updates', '\u8fdb\u5c55\u8bb0\u5f55') + (entries.length ? ' \u00b7 ' + entries.length : ''),
-          entries.length === 0
-            ? h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No progress updates yet.', '\u6682\u65e0\u8fdb\u5c55\u8bb0\u5f55'))
-            : h('div', { className: 'space-y-2' },
-                entries.slice(0, 8).map(function (entry, idx) {
-                  return h('div', { key: entry.id || idx, className: 'rounded-[12px] border px-3.5 py-2.5 ' + (idx === 0 ? 'border-[#C7D7FE] bg-[#EEF3FE]/55' : 'border-[#EEF2F8] bg-[#FAFBFD]') },
-                    h('div', { className: 'whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[#1E293B]' }, entry.text),
-                    h('div', { className: 'mt-1 text-[11px] text-[#94A3B8] tabular-nums' }, formatDateTime(entry.createdAt))
+            // Sub-tasks & Checklist Card
+            h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
+              h('div', { className: 'flex items-center justify-between gap-2' },
+                h('div', { className: 'flex items-center gap-2' },
+                  h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
+                  h('h3', { className: 'text-[14px] font-bold text-[#0F172A]' },
+                    tr('Sub-tasks', '子任务') + (childTasks.length ? (' (' + doneChildCount + '/' + childTasks.length + ')') : '')
+                  )
+                ),
+                childTasks.length > 0 && h('div', { className: 'flex items-center gap-2' },
+                  h('div', { className: 'h-1.5 w-16 overflow-hidden rounded-full bg-[#EEF2F8]' },
+                    h('div', { style: { width: subPct + '%' }, className: 'h-full rounded-full bg-[#0022AB]' })
+                  ),
+                  h('span', { className: 'text-[11px] font-semibold text-[#64748B] tabular-nums' }, subPct + '%')
+                )
+              ),
+              childTasks.length > 0 && h('div', { className: 'space-y-1.5' },
+                childTasks.map(function (ct) {
+                  var ctDone = ct.status === 'done';
+                  var ctDl = formatDeadline(ct.deadline);
+                  return h('button', {
+                    key: ct.id,
+                    type: 'button',
+                    onClick: function () { setActiveId(ct.id); },
+                    className: 'flex w-full items-center justify-between gap-3 rounded-[12px] border border-[#EEF2F8] bg-[#FAFBFD] px-3.5 py-2.5 text-left hover:border-[#C7D7FE] hover:bg-[#F5F8FF]/60 transition cursor-pointer'
+                  },
+                    h('div', { className: 'flex items-center gap-2.5 min-w-0 flex-1' },
+                      h('span', { className: 'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ' + (ctDone ? 'border-[#0022AB] bg-[#0022AB] text-white' : 'border-[#CBD5E1] bg-white') }, ctDone ? '✓' : ''),
+                      h('span', { className: 'truncate text-[13px] font-medium ' + (ctDone ? 'line-through text-[#94A3B8]' : 'text-[#0F172A]') }, ct.title)
+                    ),
+                    ctDl && h('span', { className: 'shrink-0 text-[11px] text-[#94A3B8] tabular-nums' }, ctDl.text)
                   );
                 })
+              ),
+              legacySteps.length > 0 && h('div', { className: (childTasks.length > 0 ? 'border-t border-[#F1F5F9] pt-3 ' : '') + 'space-y-2' },
+                h('div', { className: 'text-[12px] font-semibold text-[#64748B]' },
+                  'Checklist (' + doneStepCount + '/' + legacySteps.length + ')'
+                ),
+                legacySteps.map(function (st, idx) {
+                  var stepDone = Boolean(st.done || st.completed);
+                  var stDl = formatDeadline(st.deadline);
+                  return h('div', {
+                    key: st.id || idx,
+                    className: 'flex items-center justify-between gap-3 rounded-[10px] bg-[#FAFBFD] px-3.5 py-2.5'
+                  },
+                    h('div', { className: 'flex items-center gap-2.5 min-w-0 flex-1' },
+                      h('span', { className: 'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ' + (stepDone ? 'border-[#0022AB] bg-[#0022AB] text-white' : 'border-[#CBD5E1] bg-white') }, stepDone ? '✓' : ''),
+                      h('span', { className: 'text-[12.5px] leading-snug ' + (stepDone ? 'line-through text-[#94A3B8]' : 'text-[#1E293B]') }, st.text || st.title || '')
+                    ),
+                    stDl && h('span', { className: 'shrink-0 text-[11px] text-[#94A3B8] tabular-nums' }, stDl.text)
+                  );
+                })
+              ),
+              childTasks.length === 0 && legacySteps.length === 0 && h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No sub-tasks.', '暂无子任务'))
+            ),
+
+            // Progress Updates Card
+            h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'h-4 w-1 rounded-full bg-[#D97706]' }),
+                h('h3', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Progress Updates', '进展记录')),
+                entries.length > 0 && h('span', { className: 'rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-semibold text-[#64748B]' }, entries.length)
+              ),
+              entries.length === 0
+                ? h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No progress updates yet.', '暂无进展记录'))
+                : h('div', { className: 'space-y-2' },
+                    entries.map(function (entry, idx) {
+                      return h('div', {
+                        key: entry.id || idx,
+                        className: 'rounded-[12px] border px-3.5 py-2.5 ' + (idx === 0 ? 'border-[#C7D7FE] bg-[#EEF3FE]/55' : 'border-[#EEF2F8] bg-[#FAFBFD]')
+                      },
+                        h('div', { className: 'whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[#1E293B]' }, entry.text),
+                        h('div', { className: 'mt-1 text-[11px] text-[#94A3B8] tabular-nums' }, formatDateTime(entry.createdAt))
+                      );
+                    })
+                  )
+            )
+          ),
+
+          // RIGHT COLUMN: Metadata Sidebar (read-only)
+          h('aside', { className: 'space-y-4' },
+            // Task Details Card
+            h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3.5' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
+                h('h3', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Task Details', '任务属性'))
+              ),
+              h('div', { className: 'space-y-3 text-[12.5px]' },
+                h('div', { className: 'flex items-center justify-between gap-2' },
+                  h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('Priority', '优先级')),
+                  h('span', {
+                    className: 'rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold',
+                    style: { backgroundColor: qInfo.bg, color: qInfo.color, borderColor: qInfo.border }
+                  }, '· ' + tr(qInfo.short === 'q1' ? 'Urgent' : qInfo.short === 'q2' ? 'Important' : qInfo.short === 'q3' ? 'Quick' : 'Later',
+                    qInfo.short === 'q1' ? '紧急重要' : qInfo.short === 'q2' ? '重要' : qInfo.short === 'q3' ? '紧急' : '一般'))
+                ),
+                h('div', { className: 'flex items-center justify-between gap-2' },
+                  h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('Due Date', '截止日期')),
+                  dl
+                    ? h('span', { className: 'rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold tabular-nums ' + (dl.overdue && !isDone ? 'bg-[#FFF1F2] text-[#BE123C]' : 'text-[#0F172A]') }, dl.text)
+                    : h('span', { className: 'text-[#94A3B8]' }, tr('Not set', '未设置'))
+                ),
+                h('div', { className: 'flex items-center justify-between gap-2' },
+                  h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('People', '关联方')),
+                  h('span', { className: stakeList.length > 0 ? 'font-medium text-[#0F172A] text-right' : 'text-[#94A3B8]' },
+                    stakeList.length > 0 ? stakeList.join(', ') : tr('Not set', '未设置'))
+                ),
+                leader && h('div', { className: 'flex items-center justify-between gap-2' },
+                  h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('Assigned By', '指派人')),
+                  h('span', { className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]' }, leader)
+                ),
+                h('div', { className: 'flex items-center justify-between gap-2' },
+                  h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('Goal', '关联目标')),
+                  h('span', { className: goalLabel ? 'max-w-[190px] truncate font-medium text-[#0F172A] text-right' : 'text-[#94A3B8]', title: goalLabel },
+                    goalLabel || tr('Unlinked', '暂不关联'))
+                ),
+                blockNote && h('div', { className: 'pt-2 border-t border-[#F1F5F9] space-y-1.5' },
+                  h('span', {
+                    className: 'inline-block rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ' + (isBlocker ? 'border-[#FED7AA] bg-[#FFF7ED] text-[#C2410C]' : 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]')
+                  }, isBlocker ? tr('Blocker', '卡点') : tr('Waiting On', '等待他人')),
+                  h('div', { className: 'text-[12px] leading-relaxed text-[#334155]' }, blockNote)
+                )
               )
+            ),
+
+            // Linked Release & Specs Card
+            h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
+                h('h3', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Linked Release & Specs', '关联版本与需求'))
+              ),
+              (linkedVersions.length === 0 && linkedSpecs.length === 0)
+                ? h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No linked releases or specs.', '暂无关联版本或需求'))
+                : h('div', { className: 'flex flex-wrap gap-1.5' },
+                    linkedVersions.map(function (v, i) {
+                      var label = v.versionNo || v.id;
+                      return h('button', { key: 'v' + i, type: 'button', onClick: function () { onOpenVersion(label); }, className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#E0E9FE] cursor-pointer' }, label);
+                    }),
+                    linkedSpecs.map(function (sp) {
+                      return h('button', { key: 's' + sp.id, type: 'button', onClick: function () { onOpenItem(sp); }, className: 'max-w-full truncate rounded-full border border-[#E2E8F0] bg-[#FAFBFD] px-2.5 py-0.5 text-[11.5px] font-medium text-[#334155] hover:border-[#0022AB]/40 hover:text-[#0022AB] cursor-pointer' }, sp.title || 'Untitled');
+                    })
+                  )
+            ),
+
+            // Deliverables Card (read-only)
+            h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
+                h('h3', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Deliverables', '交付物') + ' (' + attachments.length + ')')
+              ),
+              attachments.length === 0
+                ? h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No deliverables yet.', '暂无交付物'))
+                : h('div', { className: 'space-y-1.5' },
+                    attachments.map(function (att, idx) {
+                      var url = att.url || (api && api.taskAttachmentUrl ? api.taskAttachmentUrl(task.id, att.id || att.storedName) : '');
+                      return h('a', {
+                        key: att.id || idx,
+                        href: url || undefined,
+                        target: '_blank',
+                        rel: 'noreferrer',
+                        className: 'flex items-center justify-between gap-2 rounded-[10px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2 text-[12px] text-[#1E293B] hover:border-[#0022AB]/40 hover:text-[#0022AB] transition'
+                      },
+                        h('span', { className: 'truncate' }, att.name || att.originalName || 'File'),
+                        h('span', { className: 'shrink-0 text-[11px] text-[#94A3B8]' }, '↗')
+                      );
+                    })
+                  )
+            )
+          )
         )
       );
     };
@@ -2279,21 +2448,21 @@
       onClick: function (e) { if (e.target === e.currentTarget) onClose(); }
     },
       h('div', {
-        className: 'relative flex max-h-[86vh] w-full max-w-[720px] flex-col overflow-hidden rounded-[22px] border border-[#CBD6EA] bg-[#F5F7FC] shadow-[0_28px_80px_rgba(15,23,42,0.24)]'
+        className: 'relative flex max-h-[88vh] w-full max-w-[1100px] flex-col overflow-hidden rounded-[22px] border border-[#CBD6EA] bg-[#F5F7FC] shadow-[0_28px_80px_rgba(15,23,42,0.24)]'
       },
         h('div', { className: 'flex items-center justify-between gap-3 border-b border-[#E4EAF5] bg-white px-6 py-3' },
-          h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, tr('Task Preview', '\u4efb\u52a1\u9884\u89c8')),
+          h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#0022AB]' }, tr('Task Preview', '任务预览')),
           h('div', { className: 'flex items-center gap-2' },
             onOpenDetails && task && h('button', {
               type: 'button',
-              onClick: function () { onOpenDetails(task); },
+              onClick: function () { onOpenDetails(task.id); },
               className: 'inline-flex h-[28px] items-center rounded-full bg-[#0022AB] px-3.5 text-[11.5px] font-semibold text-white shadow-[0_3px_10px_rgba(0,34,171,0.2)] hover:bg-[#00187A] cursor-pointer'
-            }, tr('Open Details \u2192', '\u8fdb\u5165\u8be6\u60c5 \u2192')),
+            }, tr('Open Details →', '进入详情 →')),
             h('button', {
               type: 'button',
               onClick: onClose,
               className: 'flex h-7 w-7 items-center justify-center rounded-full text-[16px] text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer'
-            }, '\u00d7')
+            }, '×')
           )
         ),
         h('div', { className: 'flex-1 overflow-y-auto px-6 py-5' }, renderBody())
