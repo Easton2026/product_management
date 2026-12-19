@@ -19,6 +19,7 @@ const { buildCommandPrompts, parseAiCommandResponse, sanitizeCommandPlan } = req
 const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbackSummary, sanitizeSummaryText } = require('../core/release-summary.js')
 const { createRoadmapStore } = require('../core/roadmap-store.js')
 const { createWeeklyReviewStore, buildWeeklyReviewPrompts, buildLocalWeeklyFallback, cleanParagraph } = require('../core/weekly-review-store.js')
+const { createWorkspace } = require('../core/workspace.js')
 const { createPzService } = require('../core/pz-service.js')
 const { createLocalTaskStore, createTaskProgressStore, createTaskAttachmentStore, createTaskLinksStore } = require('../core/local-task-store.js')
 
@@ -166,8 +167,9 @@ export function createKorinDeskHandler(options = {}) {
   const releaseSummaryStore = createReleaseSummaryStore(dataDir)
   const roadmapStore = createRoadmapStore(dataDir)
   const weeklyReviewStore = createWeeklyReviewStore(dataDir)
-  const pzService = createPzService()
+  const pzService = options.pzService || createPzService()
   const localTaskStore = createLocalTaskStore(dataDir)
+  const workspace = createWorkspace(dataDir, pzService, localTaskStore)
   const taskProgressStore = createTaskProgressStore(dataDir)
   const taskLinksStore = createTaskLinksStore(dataDir)
   const taskAttachmentStore = createTaskAttachmentStore(dataDir)
@@ -633,7 +635,7 @@ export function createKorinDeskHandler(options = {}) {
       aiError = 'DSH 模型上下文未就绪'
     }
 
-    const saved = localTaskStore.add(enriched)
+    const saved = localTaskStore.add({ ...enriched, goal: body.goal })
     return { ...saved, aiUsed, aiEngine, aiError }
   }
 
@@ -968,10 +970,10 @@ export function createKorinDeskHandler(options = {}) {
         }
         if (req.method === 'GET' && subPath === '/api/pz/tasks') {
           const status = url.searchParams.get('status') || 'all'
-          const result = await pzService.listTasks({ status })
+          const result = await pzService.listTasks({ status, unlimited: status === 'all' })
           const linksMap = taskLinksStore.listAll()
           if (result && Array.isArray(result.data)) {
-            result.data = result.data.map((t) => {
+            result.data = workspace.filterTasks(result.data).map((t) => {
               const extra = t && t.id ? linksMap[t.id] : null
               if (extra && Array.isArray(extra.blockerReasons) && extra.blockerReasons.length > 0) {
                 return {
@@ -1029,57 +1031,32 @@ export function createKorinDeskHandler(options = {}) {
           return sendJson(res, 200, await executePzAiAction(await readJsonBody(req)))
         }
         if (req.method === 'GET' && subPath === '/api/pz/meta') {
-          const [okrsRes, msRes, teamMsRes] = await Promise.all([
-            pzService.listOkrs().catch(() => ({ data: [] })),
-            pzService.listMilestones().catch(() => ({ data: [] })),
-            pzService.listTeamMilestones().catch(() => ({ data: [] })),
-          ])
-          return sendJson(res, 200, {
-            ok: true,
-            okrs: Array.isArray(okrsRes?.data) ? okrsRes.data : (Array.isArray(okrsRes) ? okrsRes : []),
-            milestones: Array.isArray(msRes?.data) ? msRes.data : (Array.isArray(msRes) ? msRes : []),
-            teamMilestones: Array.isArray(teamMsRes?.data) ? teamMsRes.data : (Array.isArray(teamMsRes) ? teamMsRes : []),
-          })
+          const year = Number(url.searchParams.get('year')) || undefined
+          return sendJson(res, 200, await workspace.meta(year, url.searchParams.get('offline') === '1'))
+        }
+        if (req.method === 'POST' && subPath === '/api/goals/save') {
+          return sendJson(res, 200, workspace.save(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/goals/publish') {
+          return sendJson(res, 200, await workspace.publishGoal((await readJsonBody(req)).id))
+        }
+        if (req.method === 'POST' && subPath === '/api/goals/delete') {
+          return sendJson(res, 200, await workspace.deleteGoal((await readJsonBody(req)).id))
+        }
+        if (req.method === 'POST' && subPath === '/api/goals/milestone/delete') {
+          return sendJson(res, 200, await workspace.deleteMilestone(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/tasks/stage') {
+          return sendJson(res, 200, { ok: true, data: workspace.stage((await readJsonBody(req)).id) })
+        }
+        if (req.method === 'POST' && subPath === '/api/tasks/reconcile') {
+          return sendJson(res, 200, workspace.reconcile(await readJsonBody(req)))
+        }
+        if (req.method === 'POST' && subPath === '/api/tasks/pull') {
+          return sendJson(res, 200, workspace.pull((await readJsonBody(req)).id))
         }
         if (req.method === 'POST' && subPath === '/api/tasks/promote-to-pz') {
-          const body = await readJsonBody(req)
-          const localTaskId = String(body.localTaskId || '').trim()
-          const title = String(body.title || body.text || '').trim()
-          if (!title) return sendJson(res, 400, { error: '请输入任务标题' })
-          const added = await pzService.addTask({
-            text: title,
-            meeting: body.meeting || undefined,
-            materials: body.materials || undefined,
-          })
-          const created = Array.isArray(added?.data) ? added.data[0] : (added?.data || added)
-          const newId = String(created?.id || '').trim()
-          if (!newId) return sendJson(res, 500, { error: '同步到 planZeal 失败：未返回任务 ID' })
-          const editPatch = { id: newId }
-          let needEdit = false
-          if (body.description) { editPatch.description = String(body.description); needEdit = true }
-          if (body.deadline) { editPatch.deadline = String(body.deadline); needEdit = true }
-          if (body.stakeholders && body.stakeholders.length) { editPatch.stakeholders = body.stakeholders; needEdit = true }
-          if (body.okr) { editPatch.okr = String(body.okr); needEdit = true }
-          if (body.milestone) { editPatch.milestone = String(body.milestone); needEdit = true }
-          if (body.teamMilestone) { editPatch.teamMilestone = String(body.teamMilestone); needEdit = true }
-          if (needEdit) {
-            await pzService.editTask(editPatch).catch(() => {})
-          }
-          if (localTaskId) {
-            const origLocal = localTaskStore.list().find(t => t && t.id === localTaskId)
-            taskProgressStore.migrateTaskId(localTaskId, newId)
-            taskAttachmentStore.migrateTaskId(localTaskId, newId)
-            taskLinksStore.migrateTaskId(localTaskId, newId)
-            if (origLocal && Array.isArray(origLocal.blockedReasons) && origLocal.blockedReasons.length > 0) {
-              taskLinksStore.setBlocker({
-                taskId: newId,
-                reasons: origLocal.blockedReasons,
-                blockerType: origLocal.blockerType || 'waiting',
-              })
-            }
-            localTaskStore.remove({ id: localTaskId })
-          }
-          return sendJson(res, 200, { ok: true, data: created, newTaskId: newId })
+          return sendJson(res, 200, await workspace.push((await readJsonBody(req)).localTaskId))
         }
         if (req.method === 'POST' && subPath === '/api/tasks/convert-to-local') {
           const body = await readJsonBody(req)

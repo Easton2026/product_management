@@ -53,15 +53,17 @@ function createLocalTaskStore(dataDir) {
     if (!fs.existsSync(filePath)) return []
     try {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
-      return []
+      if (!Array.isArray(parsed)) throw new Error('invalid task list')
+      return parsed
+    } catch (cause) {
+      throw new Error('任务文件读取失败，已暂停写入以保护原数据', { cause })
     }
   }
 
   function writeAll(list) {
     ensureDir(dataDir)
-    fs.writeFileSync(filePath, JSON.stringify(list, null, 2), 'utf8')
+    fs.writeFileSync(filePath + '.tmp', JSON.stringify(list, null, 2), 'utf8')
+    fs.renameSync(filePath + '.tmp', filePath)
     return list
   }
 
@@ -97,6 +99,10 @@ function createLocalTaskStore(dataDir) {
       id: 'lt_' + Date.now().toString(36) + '_' + crypto.randomBytes(3).toString('hex'),
       source: 'local',
       title: String(payload.title || rawText).trim(),
+      okrId: String(payload.goal?.okrId || ''),
+      okrName: String(payload.goal?.okrName || ''),
+      milestoneId: String(payload.goal?.milestoneId || ''),
+      teamMilestoneId: String(payload.goal?.teamMilestoneId || ''),
       description: String(payload.description || '').trim(),
       status: 'todo',
       meetingStage,
@@ -120,6 +126,13 @@ function createLocalTaskStore(dataDir) {
     all.unshift(task)
     writeAll(all)
     return { ok: true, data: task, tasks: all }
+  }
+
+  function stageRemote(remote) {
+    const list = readAll()
+    const task = { ...remote, source: 'local', pzTaskId: remote.id }
+    writeAll([task, ...list])
+    return task
   }
 
   function mutate(id, fn) {
@@ -174,6 +187,8 @@ function createLocalTaskStore(dataDir) {
       id: 'lt_asg_' + Date.now().toString(36) + '_' + crypto.randomBytes(2).toString('hex'),
       source: 'local',
       sourceAssignedId: srcId,
+      leaderName: src.leaderName || src.assignerName || '',
+      teamMilestoneId: src.teamMilestoneId || src.milestoneId || '',
       originalAssigned: {
         id: srcId,
         title: String(src.title || '').trim(),
@@ -231,6 +246,9 @@ function createLocalTaskStore(dataDir) {
           ? Array.from(new Set(payload.linkedDemandIds.map(x => String(x || '').trim()).filter(Boolean)))
           : []
       }
+      if (payload.okrId !== undefined) next.okrId = String(payload.okrId || '')
+      if (payload.milestoneId !== undefined) next.milestoneId = String(payload.milestoneId || '')
+      if (payload.okrId !== undefined && next.okrId !== t.okrId && payload.milestoneId === undefined) next.milestoneId = ''
       if (payload.syncTarget !== undefined) {
         next.syncTarget = payload.syncTarget === 'pz' ? 'pz' : 'local'
       }
@@ -391,6 +409,8 @@ function createLocalTaskStore(dataDir) {
     filePath,
     list,
     add,
+    stageRemote,
+    patch: (id, patch) => mutate(id, task => ({ ...task, ...patch })),
     addSubTask,
     adoptAssigned,
     convertFromPz,

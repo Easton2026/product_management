@@ -12,10 +12,10 @@
   }
 
   var QUADRANTS = [
-    { key: 'urgent_important', short: 'q1', label: 'Urgent & Important', dot: '#E11D48', bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' },
-    { key: 'important_not_urgent', short: 'q2', label: 'Important', dot: '#0022AB', bg: '#EEF3FE', color: '#0022AB', border: '#C7D7FE' },
-    { key: 'urgent_not_important', short: 'q3', label: 'Urgent', dot: '#D97706', bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' },
-    { key: 'not_urgent_not_important', short: 'q4', label: 'General', dot: '#64748B', bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' }
+    { key: 'urgent_important', short: 'q1', label: tr('Urgent & Important','紧急重要'), dot: '#E11D48', bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' },
+    { key: 'important_not_urgent', short: 'q2', label: tr('Important','重要'), dot: '#0022AB', bg: '#EEF3FE', color: '#0022AB', border: '#C7D7FE' },
+    { key: 'urgent_not_important', short: 'q3', label: tr('Urgent','紧急'), dot: '#D97706', bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' },
+    { key: 'not_urgent_not_important', short: 'q4', label: tr('General','一般'), dot: '#64748B', bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' }
   ];
 
   var QUADRANT_MAP = {};
@@ -73,49 +73,72 @@
     var draft = _draft[0], setDraft = _draft[1];
     var _submitting = useState(false);
     var submitting = _submitting[0], setSubmitting = _submitting[1];
+    var _composing = useState(false);
+    var composing = _composing[0], setComposing = _composing[1];
+    useEffect(function () {
+      if (props.openTick > 0) setComposing(true);
+    }, [props.openTick]);
 
     var submit = function (e) {
-      e.preventDefault();
+      if (e && e.preventDefault) e.preventDefault();
       var text = draft.trim();
       if (!text || submitting || !onAdd) return;
       setSubmitting(true);
       Promise.resolve(onAdd(taskId, text)).then(function () {
         setDraft('');
         setSubmitting(false);
+        if (props.cardMode) setComposing(false);
       }).catch(function () {
         setSubmitting(false);
       });
     };
 
     var tr = function (en, zh) { return window.KorinI18n ? window.KorinI18n.t(en, zh) : en; };
+    var showForm = !props.cardMode || composing;
     return h('div', { className: props.cardMode ? 'space-y-3' : 'space-y-2 border-t border-[#F1F5F9] pt-3.5' },
       !props.cardMode && h('div', { className: 'flex items-center justify-between' },
         h('span', { className: 'text-[11.5px] font-semibold text-[#0F172A]' }, tr('Latest Progress', '最新进展') + (entries.length ? (' · ' + entries.length) : ''))
       ),
-      h('form', { onSubmit: submit, className: 'flex items-end gap-2' },
-        h('textarea', {
-          rows: props.cardMode ? 3 : 2,
-          value: draft,
-          disabled: submitting,
-          onChange: function (e) { setDraft(e.target.value); },
-          onKeyDown: function (e) {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              submit();
-            }
-          },
-          placeholder: tr('Add progress updates, decisions, or follow-up notes (Enter for new line, Cmd/Ctrl + Enter to log)...', '记录进展、结论或跟进要点（支持回车换行，Cmd/Ctrl + Enter 快速提交）...'),
-          className: (props.cardMode ? 'min-h-[74px] text-[13px] py-2 ' : 'min-h-[56px] text-[11.5px] py-1.5 ') + 'flex-1 resize-y rounded-[10px] border border-[#DCE4F2] bg-white px-3 leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:outline-none'
-        }),
-        h('button', {
-          type: 'submit',
-          disabled: submitting || !draft.trim(),
-          className: (props.cardMode ? 'h-9 px-4 text-[12px] ' : 'h-8 px-3 text-[11.5px] ') + 'shrink-0 rounded-[10px] bg-[#0022AB] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40 cursor-pointer'
-        }, tr('Log', '记录'))
-      ),
-      entries.length === 0
-        ? (props.cardMode ? h('div', { className: 'py-2 text-[12.5px] text-[#94A3B8]' }, tr('No progress updates yet.', '暂无进展记录。')) : null)
-        : h('div', { className: props.cardMode ? 'space-y-2 pt-0.5' : 'space-y-1.5 max-h-[180px] overflow-y-auto pt-0.5' },
+      showForm
+        ? h('form', { onSubmit: submit, className: 'space-y-2' },
+            h('textarea', {
+              rows: props.cardMode ? 3 : 2,
+              autoFocus: Boolean(props.cardMode),
+              value: draft,
+              disabled: submitting,
+              onChange: function (e) { setDraft(e.target.value); },
+              onKeyDown: function (e) {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  submit();
+                }
+                if (props.cardMode && e.key === 'Escape') {
+                  setDraft('');
+                  setComposing(false);
+                }
+              },
+              placeholder: tr('Add progress updates, decisions, or follow-up notes (Enter for new line, Cmd/Ctrl + Enter to log)...', '记录进展、结论或跟进要点（支持回车换行，Cmd/Ctrl + Enter 快速提交）...'),
+              className: (props.cardMode ? 'min-h-[74px] text-[13px] py-2 ' : 'min-h-[56px] text-[11.5px] py-1.5 ') + 'w-full resize-y rounded-[10px] border border-[#DCE4F2] bg-white px-3 leading-relaxed text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:outline-none'
+            }),
+            h('div', { className: 'flex items-center justify-end gap-2' },
+              props.cardMode && h('button', {
+                type: 'button',
+                onClick: function () { setDraft(''); setComposing(false); },
+                className: 'h-8 rounded-full px-3 text-[12px] font-medium text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer'
+              }, tr('Cancel', '取消')),
+              h('button', {
+                type: 'submit',
+                disabled: submitting || !draft.trim(),
+                className: (props.cardMode ? 'h-8 px-4 text-[12px] ' : 'h-8 px-3 text-[11.5px] ') + 'shrink-0 rounded-full bg-[#0022AB] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40 cursor-pointer'
+              }, tr('Log', '记录'))
+            )
+          )
+        : (entries.length === 0 && h('button', {
+            type: 'button',
+            onClick: function () { setComposing(true); },
+            className: 'w-full rounded-[12px] border border-dashed border-[#CBD5E1] px-3.5 py-2.5 text-left text-[12.5px] text-[#94A3B8] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+          }, tr('+ Add progress update, decision, or follow-up note', '+ 添加进展记录、结论或跟进要点'))),
+      entries.length > 0 && h('div', { className: props.cardMode ? 'space-y-2 pt-0.5' : 'space-y-1.5 max-h-[180px] overflow-y-auto pt-0.5' },
             entries.map(function (entry, idx) {
               var dt = formatDateTime(entry.createdAt);
               return h('div', {
@@ -168,16 +191,32 @@
     var progressMap = props.progressMap || {};
     var onSelectTask = props.onSelectTask || function () {};
     var onAddSubTask = props.onAddSubTask || function () {};
-    var pzConnected = Boolean(props.pzConnected);
     var pzMeta = props.pzMeta || { okrs: [], milestones: [], teamMilestones: [] };
-    var onPromoteToPz = props.onPromoteToPz;
-    var onConvertToLocal = props.onConvertToLocal;
-
-    var _convertModal = useState(null); // { mode: 'to_pz' | 'to_local', teamMilestone, meeting, materials, removeFromPz, busy, error }
-    var convertModal = _convertModal[0], setConvertModal = _convertModal[1];
-
     var _editingTitle = useState(false);
     var editingTitle = _editingTitle[0], setEditingTitle = _editingTitle[1];
+    var _actionMenuOpen = useState(false);
+    var actionMenuOpen = _actionMenuOpen[0], setActionMenuOpen = _actionMenuOpen[1];
+    var _pushOpenTick = useState(0);
+    var pushOpenTick = _pushOpenTick[0], setPushOpenTick = _pushOpenTick[1];
+    var _progressOpenTick = useState(0);
+    var progressOpenTick = _progressOpenTick[0], setProgressOpenTick = _progressOpenTick[1];
+    var _addingSub = useState(false);
+    var addingSub = _addingSub[0], setAddingSub = _addingSub[1];
+    useEffect(function () {
+      if (!actionMenuOpen) return;
+      function onDown(e) {
+        if (!e.target || !e.target.closest || !e.target.closest('.kw-task-more-wrap')) setActionMenuOpen(false);
+      }
+      function onKey(e) {
+        if (e.key === 'Escape') setActionMenuOpen(false);
+      }
+      document.addEventListener('mousedown', onDown);
+      document.addEventListener('keydown', onKey);
+      return function () {
+        document.removeEventListener('mousedown', onDown);
+        document.removeEventListener('keydown', onKey);
+      };
+    }, [actionMenuOpen]);
 
     var _editingNotes = useState(false);
     var editingNotes = _editingNotes[0], setEditingNotes = _editingNotes[1];
@@ -330,152 +369,9 @@
     var leaderName = task.leaderName || (task.originalAssigned && task.originalAssigned.leaderName) || '';
     var updatedLabel = task.updatedAt ? String(task.updatedAt).slice(0, 10) : '';
 
-    var isPzTask = task.__source === 'pz';
-    var isPendingPz = task.__source === 'local' && task.syncTarget === 'pz';
-    var isPzTyped = isPzTask || isPendingPz;
-    var canSwitchToPz = pzConnected && task.__source === 'local' && !isPendingPz && !task.sourceAssignedId && !task.parentId;
-    var canConvertToLocal = isPzTask;
-    var _pushingSingle = useState(false);
-    var pushingSingle = _pushingSingle[0], setPushingSingle = _pushingSingle[1];
-    var okrOpts = [{ value: '', label: 'None' }].concat(
-      (pzMeta.okrs || []).map(function (o) {
-        var name = String((o && (o.name || o.title)) || '').trim();
-        return name ? { value: name, label: name } : null;
-      }).filter(Boolean)
-    );
-    var teamMsOpts = [{ value: '', label: 'None' }].concat(
-      (pzMeta.teamMilestones || []).map(function (m) {
-        var title = String((m && (m.title || m.name)) || '').trim();
-        var idVal = String((m && m.id) || title).trim();
-        return title ? { value: idVal, label: title } : null;
-      }).filter(Boolean)
-    );
-
-    var convertModalEl = convertModal && (function () {
-      var isToPz = convertModal.mode === 'to_pz';
-      var overlay = h('div', {
-        style: { position: 'fixed', inset: 0, zIndex: 210 },
-        className: 'flex items-center justify-center bg-slate-900/25 backdrop-blur-[2px] p-6',
-        onClick: function (e) { if (e.target === e.currentTarget && !convertModal.busy) setConvertModal(null); }
-      },
-        h('form', {
-          onSubmit: function (e) {
-            e.preventDefault();
-            if (convertModal.busy) return;
-            setConvertModal(function (p) { return Object.assign({}, p, { busy: true, error: '' }); });
-            var req = isToPz
-              ? onEdit({
-                  id: task.id,
-                  syncTarget: 'pz',
-                  teamMilestone: convertModal.teamMilestone || '',
-                  meetingStage: convertModal.meeting === 'pending' ? 1 : (convertModal.meeting === 'scheduled' ? 2 : 0),
-                  materialsPending: convertModal.materials === 'pending' ? 1 : 0
-                })
-              : onConvertToLocal({
-                  pzTask: task,
-                  removeFromPz: Boolean(convertModal.removeFromPz)
-                });
-            Promise.resolve(req).then(function () {
-              setConvertModal(null);
-            }).catch(function (err) {
-              setConvertModal(function (p) { return Object.assign({}, p, { busy: false, error: (err && err.message) || 'Conversion failed' }); });
-            });
-          },
-          className: 'w-full max-w-[460px] overflow-hidden rounded-[20px] border border-[#DCE4F2] bg-white shadow-[0_24px_70px_rgba(15,23,42,0.2)] animate-fadeIn'
-        },
-          h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-5 py-4' },
-            h('div', null,
-              h('h3', { className: 'text-[15px] font-bold text-[#0F172A]' }, isToPz ? 'Switch to planZeal Type' : 'Convert to Local Task'),
-              h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' },
-                isToPz
-                  ? 'Saves locally as a planZeal task (not pushed yet). Sync anytime via Sync planZeal.'
-                  : 'Preserves all existing fields, progress logs, deliverables & links as a local task.'
-              )
-            ),
-            h('button', {
-              type: 'button',
-              onClick: function () { if (!convertModal.busy) setConvertModal(null); },
-              className: 'flex h-7 w-7 items-center justify-center rounded-full text-[16px] text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer'
-            }, '×')
-          ),
-          h('div', { className: 'p-5 space-y-3.5 text-[12.5px]' },
-            h('div', { className: 'rounded-[10px] bg-[#FAFBFD] border border-[#EEF2F8] px-3 py-2 font-medium text-[#0F172A]' }, task.title),
-            isToPz
-              ? h(React.Fragment, null,
-                  teamMsOpts.length > 1 && h('div', { className: 'space-y-1' },
-                    h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Team Milestone (optional)'),
-                    SelectComp && h(SelectComp, {
-                      value: convertModal.teamMilestone || '',
-                      options: teamMsOpts,
-                      placeholder: 'Link to a team milestone...',
-                      onChange: function (v) { setConvertModal(function (p) { return Object.assign({}, p, { teamMilestone: v }); }); },
-                      className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
-                    })
-                  ),
-                  h('div', { className: 'grid grid-cols-2 gap-3' },
-                    h('div', { className: 'space-y-1' },
-                      h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Meeting Flag'),
-                      SelectComp && h(SelectComp, {
-                        value: convertModal.meeting || '',
-                        options: [
-                          { value: '', label: 'None' },
-                          { value: 'pending', label: 'Need Meeting' },
-                          { value: 'scheduled', label: 'Meeting Set' }
-                        ],
-                        onChange: function (v) { setConvertModal(function (p) { return Object.assign({}, p, { meeting: v }); }); },
-                        className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
-                      })
-                    ),
-                    h('div', { className: 'space-y-1' },
-                      h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Materials Flag'),
-                      SelectComp && h(SelectComp, {
-                        value: convertModal.materials || '',
-                        options: [
-                          { value: '', label: 'None' },
-                          { value: 'pending', label: 'Need Docs' }
-                        ],
-                        onChange: function (v) { setConvertModal(function (p) { return Object.assign({}, p, { materials: v }); }); },
-                        className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
-                      })
-                    )
-                  )
-                )
-              : h('label', { className: 'flex items-center gap-2.5 cursor-pointer text-[12.5px] text-[#334155]' },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: Boolean(convertModal.removeFromPz),
-                    onChange: function (e) {
-                      var checked = e.target.checked;
-                      setConvertModal(function (p) { return Object.assign({}, p, { removeFromPz: checked }); });
-                    },
-                    className: 'h-4 w-4 rounded accent-[#0022AB] cursor-pointer'
-                  }),
-                  h('span', null, 'Also remove the original task from planZeal')
-                ),
-            convertModal.error && h('div', { className: 'rounded-[9px] border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-[12px] text-[#BE123C]' }, convertModal.error)
-          ),
-          h('div', { className: 'flex items-center justify-end gap-2 border-t border-[#EEF2F8] bg-[#FAFBFD] px-5 py-3' },
-            h('button', {
-              type: 'button',
-              disabled: convertModal.busy,
-              onClick: function () { setConvertModal(null); },
-              className: 'rounded-full border border-[#D4DFEE] bg-white px-4 py-1.5 text-[12px] font-medium text-[#475569] cursor-pointer'
-            }, 'Cancel'),
-            h('button', {
-              type: 'submit',
-              disabled: convertModal.busy,
-              className: 'rounded-full bg-[#0022AB] px-5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 cursor-pointer'
-            }, convertModal.busy ? 'Saving...' : (isToPz ? 'Switch to planZeal' : 'Convert to Local'))
-          )
-        )
-      );
-      return (ReactDOM && ReactDOM.createPortal && document.body) ? ReactDOM.createPortal(overlay, document.body) : overlay;
-    })();
-
     return h('div', {
       className: 'mx-auto mt-5 w-full max-w-[1440px] px-5 pb-16 animate-fadeIn space-y-5'
     },
-      convertModalEl,
       // 1. Top Header (aligned with Spec Detail)
       h('header', { className: 'space-y-3.5' },
         h('div', { className: 'flex flex-wrap items-center justify-between gap-2' },
@@ -484,7 +380,7 @@
               type: 'button',
               onClick: onClose,
               className: 'inline-flex h-[28px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-3 text-[12px] font-medium text-[#334155] hover:border-[#0022AB]/40 hover:text-[#0022AB] transition-colors cursor-pointer'
-            }, '← Back to Tasks'),
+            }, tr('← Back to Tasks','← 返回任务列表')),
             parentTask && h('div', { className: 'inline-flex items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px]' },
               h('span', { className: 'text-[#64748B]' }, 'Parent:'),
               h('button', {
@@ -497,27 +393,7 @@
               type: 'button',
               onClick: function () { setShowOriginal(function (v) { return !v; }); },
               className: 'inline-flex items-center gap-1 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-[11.5px] font-semibold text-[#B45309] hover:bg-[#FEF3C7] transition cursor-pointer'
-            }, showOriginal ? 'Hide Original Assigned ▴' : 'View Original Assigned ▾')
-          ),
-          h('div', { className: 'flex items-center gap-2.5' },
-            !confirmDel
-              ? h('button', {
-                  type: 'button',
-                  onClick: function () { setConfirmDel(true); },
-                  className: 'text-[12px] font-medium text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
-                }, 'Delete')
-              : h('div', { className: 'flex items-center gap-1.5' },
-                  h('button', {
-                    type: 'button',
-                    onClick: function () { onRemove(task.id); },
-                    className: 'rounded-full bg-[#DC2626] px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-[#B91C1C] cursor-pointer'
-                  }, 'Confirm Delete'),
-                  h('button', {
-                    type: 'button',
-                    onClick: function () { setConfirmDel(false); },
-                    className: 'rounded-full px-2.5 py-1 text-[11.5px] text-[#64748B] hover:bg-[#E2E8F0] cursor-pointer'
-                  }, 'Cancel')
-                )
+            }, showOriginal ? tr('Hide Original Assigned ▴','收起原始指派 ▴') : tr('View Original Assigned ▾','查看原始指派 ▾'))
           )
         ),
         // Title Row (left: Title + Updated date; right: primary actions)
@@ -550,44 +426,10 @@
                   title: 'Click to edit title',
                   className: 'cursor-text text-[22px] font-bold tracking-[-0.02em] leading-snug ' + (isDone ? 'line-through text-[#94A3B8]' : 'text-[#0F172A] hover:text-[#0022AB] transition-colors')
                 }, task.title),
-            updatedLabel && h('div', { className: 'text-[12px] text-[#94A3B8] tabular-nums' }, 'Updated ' + updatedLabel)
+            updatedLabel && h('div', { className: 'text-[12px] text-[#94A3B8] tabular-nums' }, tr('Updated ','更新于 ') + updatedLabel)
           ),
           h('div', { className: 'flex flex-wrap items-center gap-2 shrink-0 pt-0.5' },
-            isPendingPz && pzConnected && h('button', {
-              type: 'button',
-              disabled: pushingSingle,
-              onClick: function () {
-                if (pushingSingle || !onPromoteToPz) return;
-                setPushingSingle(true);
-                Promise.resolve(onPromoteToPz({
-                  localTaskId: task.id,
-                  title: task.title,
-                  description: task.description || '',
-                  deadline: deadline || '',
-                  stakeholders: stakeList,
-                  okr: task.okrName || '',
-                  teamMilestone: task.teamMilestoneId || '',
-                  meeting: Number(task.meetingStage) === 1 ? 'pending' : (Number(task.meetingStage) === 2 ? 'scheduled' : ''),
-                  materials: Number(task.materialsPending) === 1 ? 'pending' : ''
-                })).finally(function () { setPushingSingle(false); });
-              },
-              className: 'inline-flex h-[32px] items-center gap-1 rounded-full bg-[#0022AB] px-3.5 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 transition cursor-pointer'
-            }, pushingSingle ? 'Syncing...' : '↑ Sync to planZeal'),
-            isPendingPz && h('button', {
-              type: 'button',
-              onClick: function () { onEdit({ id: task.id, syncTarget: 'local' }); },
-              className: 'inline-flex h-[32px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-3.5 text-[12px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
-            }, 'Switch to Local'),
-            canSwitchToPz && h('button', {
-              type: 'button',
-              onClick: function () { setConvertModal({ mode: 'to_pz', teamMilestone: task.teamMilestoneId || '', meeting: '', materials: '', busy: false, error: '' }); },
-              className: 'inline-flex h-[32px] items-center gap-1 rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-3.5 text-[12px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition cursor-pointer'
-            }, 'Switch to planZeal'),
-            canConvertToLocal && h('button', {
-              type: 'button',
-              onClick: function () { setConvertModal({ mode: 'to_local', removeFromPz: false, busy: false, error: '' }); },
-              className: 'inline-flex h-[32px] items-center gap-1 rounded-full border border-[#DCE4F2] bg-white px-3.5 text-[12px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
-            }, '→ Convert to Local'),
+            h(window.KorinWork.Push, { task:task, refresh:props.refresh, hideTrigger:true, openTick:pushOpenTick }),
             h('button', {
               type: 'button',
               onClick: function () { onToggleDone(task, !isDone); },
@@ -596,7 +438,41 @@
                   ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]'
                   : 'border-[#DCE4F2] bg-white text-[#334155] hover:border-[#0022AB] hover:text-[#0022AB]'
               )
-            }, isDone ? '✓ Completed (Reopen)' : '○ Mark Done')
+            }, isDone ? tr('✓ Completed (Reopen)','✓ 已完成（重新打开）') : tr('○ Mark Done','○ 标记完成')),
+            h('div', { className: 'relative kw-task-more-wrap' },
+              h('button', {
+                type: 'button',
+                title: tr('More actions', '更多操作'),
+                'aria-label': tr('More actions', '更多操作'),
+                'aria-expanded': actionMenuOpen,
+                onClick: function () { setActionMenuOpen(function (v) { return !v; }); },
+                className: 'inline-flex h-[32px] w-[32px] items-center justify-center rounded-full border border-[#DCE4F2] bg-white text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+              }, '···'),
+              actionMenuOpen && h('div', {
+                role: 'menu',
+                className: 'absolute right-0 top-[calc(100%+6px)] z-50 min-w-[152px] rounded-[12px] border border-[#DCE4F2] bg-white p-1 shadow-[0_12px_28px_rgba(15,23,42,0.14)]'
+              },
+                h('button', {
+                  type: 'button',
+                  role: 'menuitem',
+                  onClick: function () {
+                    setActionMenuOpen(false);
+                    setPushOpenTick(function (t) { return t + 1; });
+                  },
+                  className: 'flex w-full items-center rounded-[8px] px-3 py-2 text-left text-[12.5px] font-medium text-[#1E293B] hover:bg-[#F2F6FF] hover:text-[#0022AB] transition cursor-pointer'
+                }, task.pzUncertain ? '核对远端任务' : (task.pzTaskId || task.__source === 'pz') ? tr('Update PlanZeal', '更新到 PlanZeal') : tr('Push to PlanZeal', '推送到 PlanZeal')),
+                h('div', { className: 'my-1 h-[1px] bg-[#E8EDF4]' }),
+                h('button', {
+                  type: 'button',
+                  role: 'menuitem',
+                  onClick: function () {
+                    setActionMenuOpen(false);
+                    if (window.confirm(tr('Delete this task?', '确认删除该任务？'))) onRemove(task.id);
+                  },
+                  className: 'flex w-full items-center rounded-[8px] px-3 py-2 text-left text-[12.5px] font-medium text-[#DC2626] hover:bg-[#FEF2F2] transition cursor-pointer'
+                }, tr('Delete', '删除'))
+              )
+            )
           )
         )
       ),
@@ -610,12 +486,12 @@
             className: 'rounded-[18px] border border-[#FDE68A] bg-[#FFFDF5] p-5 space-y-2.5 text-[12.5px] animate-fadeIn'
           },
             h('div', { className: 'flex items-center justify-between gap-2' },
-              h('span', { className: 'text-[11.5px] font-bold uppercase tracking-wide text-[#B45309]' }, 'Original Assigned Task'),
+              h('span', { className: 'text-[11.5px] font-bold uppercase tracking-wide text-[#B45309]' }, tr('Original Assigned Task','原始指派任务')),
               task.originalAssigned.assignedAt && h('span', { className: 'text-[11px] text-[#94A3B8] tabular-nums' }, String(task.originalAssigned.assignedAt).slice(0, 16).replace('T', ' '))
             ),
             h('div', { className: 'font-semibold text-[#0F172A]' }, task.originalAssigned.title || '—'),
             task.originalAssigned.description && h('div', { className: 'text-[12.5px] text-[#475569] whitespace-pre-wrap leading-relaxed' }, task.originalAssigned.description),
-            task.originalAssigned.deadline && h('div', { className: 'text-[11.5px] text-[#64748B]' }, 'Original Deadline: ' + task.originalAssigned.deadline),
+            task.originalAssigned.deadline && h('div', { className: 'text-[11.5px] text-[#64748B]' }, tr('Original Deadline: ','原截止日期　') + task.originalAssigned.deadline),
             Array.isArray(task.originalAssigned.steps) && task.originalAssigned.steps.length > 0 && h('div', { className: 'pt-2 space-y-1 border-t border-[#FDE68A]/60' },
               h('div', { className: 'text-[11px] font-semibold text-[#92400E]' }, 'Original Steps (' + task.originalAssigned.steps.length + ')'),
               task.originalAssigned.steps.map(function (os, oi) {
@@ -629,7 +505,7 @@
             h('div', { className: 'flex items-center justify-between' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
-                h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, 'Context & Notes')
+                h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Context & Notes','任务说明'))
               ),
               editingNotes
                 ? h('button', {
@@ -639,12 +515,12 @@
                       setEditingNotes(false);
                     },
                     className: 'rounded-full bg-[#0022AB] px-3 py-1 text-[11.5px] font-semibold text-white hover:bg-[#00187A] cursor-pointer'
-                  }, 'Save')
+                  }, tr('Save','保存'))
                 : h('button', {
                     type: 'button',
                     onClick: function () { setEditingNotes(true); },
                     className: 'rounded-full border border-[#DCE4F2] bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] cursor-pointer'
-                  }, 'Edit')
+                  }, tr('Edit','编辑'))
             ),
             editingNotes
               ? h('textarea', {
@@ -667,7 +543,7 @@
                       type: 'button',
                       onClick: function () { setEditingNotes(true); },
                       className: 'w-full rounded-[12px] border border-dashed border-[#E2E8F0] px-3.5 py-3 text-left text-[12.5px] text-[#94A3B8] hover:border-[#0022AB]/40 hover:text-[#64748B] transition cursor-pointer'
-                    }, '+ Add task context or notes...'))
+                    }, tr('+ Add task context or notes...','＋ 添加任务背景或备注')))
           ),
 
           // Sub-tasks Card (1-level standalone sub-tasks, plus legacy checklist if present)
@@ -677,14 +553,21 @@
                 h('div', { className: 'flex items-center gap-2' },
                   h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
                   h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' },
-                    'Sub-tasks' + (childTasks.length ? (' (' + doneChildCount + '/' + childTasks.length + ')') : '')
+                    tr('Sub-tasks','子任务') + (childTasks.length ? (' (' + doneChildCount + '/' + childTasks.length + ')') : '')
                   )
                 ),
-                childTasks.length > 0 && h('div', { className: 'flex items-center gap-2' },
-                  h('div', { className: 'h-1.5 w-20 overflow-hidden rounded-full bg-[#EEF2F8]' },
-                    h('div', { style: { width: subPct + '%' }, className: 'h-full rounded-full bg-[#0022AB] transition-all' })
+                h('div', { className: 'flex items-center gap-2.5' },
+                  childTasks.length > 0 && h('div', { className: 'flex items-center gap-2' },
+                    h('div', { className: 'h-1.5 w-20 overflow-hidden rounded-full bg-[#EEF2F8]' },
+                      h('div', { style: { width: subPct + '%' }, className: 'h-full rounded-full bg-[#0022AB] transition-all' })
+                    ),
+                    h('span', { className: 'text-[11px] font-semibold text-[#64748B] tabular-nums' }, subPct + '%')
                   ),
-                  h('span', { className: 'text-[11px] font-semibold text-[#64748B] tabular-nums' }, subPct + '%')
+                  h('button', {
+                    type: 'button',
+                    onClick: function () { setAddingSub(true); },
+                    className: 'rounded-full border border-[#DCE4F2] bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+                  }, tr('+ Add', '+ 添加'))
                 )
               ),
               childTasks.length > 0 && h('div', { className: 'space-y-1.5' },
@@ -744,28 +627,47 @@
                   );
                 })
               ),
-              h('form', {
-                onSubmit: function (e) {
-                  e.preventDefault();
-                  if (!newSubTitle.trim()) return;
-                  onAddSubTask(task.id, newSubTitle.trim());
-                  setNewSubTitle('');
-                },
-                className: 'flex items-center gap-2'
-              },
-                h('input', {
-                  type: 'text',
-                  value: newSubTitle,
-                  onChange: function (e) { setNewSubTitle(e.target.value); },
-                  placeholder: '+ Add sub-task, press Enter (each sub-task can be followed up independently)...',
-                  className: 'h-9 flex-1 rounded-[10px] border border-[#E2E8F0] bg-white px-3 text-[12.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#0022AB] focus:outline-none'
-                }),
-                h('button', {
-                  type: 'submit',
-                  disabled: !newSubTitle.trim(),
-                  className: 'h-9 rounded-[10px] bg-[#EEF3FE] px-3.5 text-[12px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white disabled:opacity-40 transition cursor-pointer'
-                }, 'Add')
-              )
+              addingSub
+                ? h('form', {
+                    onSubmit: function (e) {
+                      e.preventDefault();
+                      if (!newSubTitle.trim()) return;
+                      onAddSubTask(task.id, newSubTitle.trim());
+                      setNewSubTitle('');
+                      setAddingSub(false);
+                    },
+                    className: 'flex items-center gap-2'
+                  },
+                    h('input', {
+                      type: 'text',
+                      autoFocus: true,
+                      value: newSubTitle,
+                      onChange: function (e) { setNewSubTitle(e.target.value); },
+                      onKeyDown: function (e) {
+                        if (e.key === 'Escape') {
+                          setNewSubTitle('');
+                          setAddingSub(false);
+                        }
+                      },
+                      placeholder: tr('+ Add sub-task, press Enter (each sub-task can be followed up independently)...','＋ 输入子任务，按回车添加'),
+                      className: 'h-9 flex-1 rounded-[10px] border border-[#0022AB] bg-white px-3 text-[12.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none'
+                    }),
+                    h('button', {
+                      type: 'button',
+                      onClick: function () { setNewSubTitle(''); setAddingSub(false); },
+                      className: 'h-9 rounded-full px-3 text-[12px] font-medium text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer'
+                    }, tr('Cancel','取消')),
+                    h('button', {
+                      type: 'submit',
+                      disabled: !newSubTitle.trim(),
+                      className: 'h-9 rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40 transition cursor-pointer'
+                    }, tr('Add','添加'))
+                  )
+                : (childTasks.length === 0 && legacySteps.length === 0 && h('button', {
+                    type: 'button',
+                    onClick: function () { setAddingSub(true); },
+                    className: 'w-full rounded-[12px] border border-dashed border-[#CBD5E1] px-3.5 py-2.5 text-left text-[12.5px] text-[#94A3B8] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+                  }, tr('+ Add sub-task', '+ 添加子任务')))
             ),
             legacySteps.length > 0 && h('div', { className: (!task.parentId ? 'border-t border-[#F1F5F9] pt-3.5 ' : '') + 'space-y-2' },
               h('div', { className: 'text-[12px] font-semibold text-[#64748B]' },
@@ -799,13 +701,21 @@
 
           // Progress Updates Card
           h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
-            h('div', { className: 'flex items-center gap-2' },
-              h('span', { className: 'h-4 w-1 rounded-full bg-[#D97706]' }),
-              h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, 'Progress Updates'),
-              progressEntries.length > 0 && h('span', { className: 'rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-semibold text-[#64748B]' }, progressEntries.length)
+            h('div', { className: 'flex items-center justify-between gap-2' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'h-4 w-1 rounded-full bg-[#D97706]' }),
+                h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Progress Updates','进展记录')),
+                progressEntries.length > 0 && h('span', { className: 'rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-semibold text-[#64748B]' }, progressEntries.length)
+              ),
+              h('button', {
+                type: 'button',
+                onClick: function () { setProgressOpenTick(function (t) { return t + 1; }); },
+                className: 'rounded-full border border-[#DCE4F2] bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+              }, tr('+ Add', '+ 添加'))
             ),
             h(LocalProgressSection, {
               cardMode: true,
+              openTick: progressOpenTick,
               taskId: task.id,
               entries: progressEntries,
               onAdd: onAddProgress,
@@ -820,13 +730,13 @@
           h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3.5' },
             h('div', { className: 'flex items-center gap-2' },
               h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
-              h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, 'Task Details')
+              h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Task Details','任务属性'))
             ),
 
             h('div', { className: 'space-y-3 text-[12.5px]' },
               // Priority (direct inline click-to-switch pill)
               h('div', { className: 'flex items-center justify-between gap-2' },
-                h('span', { className: 'text-[#94A3B8] shrink-0' }, 'Priority'),
+                h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('Priority','优先级')),
                 SelectComp
                   ? h(SelectComp, {
                       value: task.quadrant || 'not_urgent_not_important',
@@ -846,13 +756,13 @@
 
               // Due Date (click to pick inline)
               h('div', { className: 'flex items-center justify-between gap-2' },
-                h('span', { className: 'text-[#94A3B8] shrink-0' }, 'Due Date'),
+                h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('Due Date','截止日期')),
                 editingDue
                   ? h('div', { className: 'flex items-center gap-1.5' },
                       window.KorinDateInput
                         ? h(window.KorinDateInput, {
                             value: deadline,
-                            placeholder: 'Not set',
+                            placeholder: tr('Not set','未设置'),
                             onChange: function (val) {
                               setDeadline(val);
                               onEdit({ id: task.id, deadline: val });
@@ -898,12 +808,12 @@
                               ? 'text-[#0F172A]'
                               : 'text-[#94A3B8]'
                       )
-                    }, dl ? dl.text : 'Not set')
+                    }, dl ? dl.text : tr('Not set','未设置'))
               ),
 
               // People (click to edit inline)
               h('div', { className: 'flex items-center justify-between gap-2' },
-                h('span', { className: 'text-[#94A3B8] shrink-0' }, 'People'),
+                h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('People','关联方')),
                 editingPeople
                   ? h('input', {
                       type: 'text',
@@ -935,44 +845,18 @@
                       className: 'max-w-[180px] truncate rounded-full px-2 py-0.5 text-right text-[12px] transition cursor-pointer hover:bg-[#F1F5F9] ' + (
                         stakeList.length > 0 ? 'font-medium text-[#0F172A]' : 'text-[#94A3B8]'
                       )
-                    }, stakeList.length > 0 ? stakeList.join(', ') : 'Not set')
+                    }, stakeList.length > 0 ? stakeList.join(', ') : tr('Not set','未设置'))
               ),
 
               // Assigned By (when present)
               leaderName && h('div', { className: 'flex items-center justify-between gap-2' },
-                h('span', { className: 'text-[#94A3B8] shrink-0' }, 'Assigned By'),
+                h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('Assigned By','指派人')),
                 h('span', { className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309]' }, leaderName)
               ),
 
-              // planZeal native fields (shown on planZeal tasks and locally-switched pending planZeal tasks)
-              isPzTyped && h(React.Fragment, null,
-                h('div', { className: 'flex items-center justify-between gap-2' },
-                  h('span', { className: 'text-[#94A3B8] shrink-0' }, 'OKR'),
-                  SelectComp && okrOpts.length > 1
-                    ? h(SelectComp, {
-                        value: task.okrName || '',
-                        options: okrOpts,
-                        placeholder: 'Not set',
-                        onChange: function (v) { onEdit({ id: task.id, okr: v || 'none' }); },
-                        className: 'h-7 max-w-[190px] rounded-full border border-[#EEF2F8] bg-[#FAFBFD] px-2.5 text-[11.5px] font-medium text-[#0022AB] cursor-pointer'
-                      })
-                    : h('span', { className: 'truncate text-[12px] ' + (task.okrName ? 'font-medium text-[#0022AB]' : 'text-[#94A3B8]') }, task.okrName || 'Not set')
-                ),
-                teamMsOpts.length > 1 && h('div', { className: 'flex items-center justify-between gap-2' },
-                  h('span', { className: 'text-[#94A3B8] shrink-0' }, 'Team Milestone'),
-                  SelectComp && h(SelectComp, {
-                    value: task.teamMilestoneId || '',
-                    options: teamMsOpts,
-                    placeholder: 'Not set',
-                    onChange: function (v) { onEdit({ id: task.id, teamMilestone: v || 'none' }); },
-                    className: 'h-7 max-w-[190px] rounded-full border border-[#EEF2F8] bg-[#FAFBFD] px-2.5 text-[11.5px] font-medium text-[#334155] cursor-pointer'
-                  })
-                )
-              ),
-              !isPzTyped && task.okrName && h('div', { className: 'flex items-center justify-between gap-2' },
-                h('span', { className: 'text-[#94A3B8] shrink-0' }, 'OKR'),
-                h('span', { className: 'truncate rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-medium text-[#0022AB]' }, task.okrName)
-              ),
+              h('div',{className:'flex items-center justify-between gap-2'},
+                h('span',{className:'text-[#94A3B8] shrink-0'},tr('Goal','关联目标')),
+                h(window.KorinWork.GoalPicker,{meta:pzMeta,task:task,align:'right',change:fields=>onEdit({id:task.id,...fields})})),
 
               // Waiting / Blocker Note (with Waiting vs Blocker type; auto-logs to Progress Updates only on Resolve)
               !isDone && (function () {
@@ -1011,7 +895,7 @@
                             ? 'bg-white text-[#B45309] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
                             : 'text-[#64748B] hover:text-[#0F172A]'
                         )
-                      }, 'Waiting'),
+                      }, tr('Waiting','等待他人')),
                       h('button', {
                         type: 'button',
                         onClick: function () { handleSwitchType('blocker'); },
@@ -1020,7 +904,7 @@
                             ? 'bg-white text-[#C2410C] shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
                             : 'text-[#64748B] hover:text-[#0F172A]'
                         )
-                      }, 'Blocker')
+                      }, tr('Blocker','卡点'))
                     ),
                     blockerText.trim() && !editingBlocker && h('button', {
                       type: 'button',
@@ -1058,7 +942,7 @@
                             ? (blockerType === 'blocker' ? 'text-[#C2410C] whitespace-pre-wrap break-words' : 'text-[#1E293B] whitespace-pre-wrap break-words')
                             : 'text-[#94A3B8]'
                         )
-                      }, blockerText.trim() || 'Not set')
+                      }, blockerText.trim() || tr('Not set','未设置'))
                 );
               })()
             )
@@ -1068,7 +952,7 @@
           h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
             h('div', { className: 'flex items-center gap-2' },
               h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
-              h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, 'Linked Release & Specs')
+              h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Linked Release & Specs','关联版本与需求'))
             ),
             (linkedVersions.length > 0 || linkedSpecs.length > 0) && h('div', { className: 'space-y-1.5' },
               linkedVersions.map(function (lv) {
@@ -1225,22 +1109,22 @@
       });
     };
 
-    var api = window.CoreStudioDesktopApi;
+    var api = window.KorinWork.editorApi();
 
     return h('div', { className: props.cardMode ? 'space-y-3' : 'space-y-2 border-t border-[#F1F5F9] pt-3' },
       h('div', { className: 'flex items-center justify-between' },
         props.cardMode
           ? h('div', { className: 'flex items-center gap-2' },
               h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
-              h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, 'Deliverables (' + attachments.length + ')')
+              h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Deliverables (','交付物 (') + attachments.length + ')')
             )
-          : h('span', { className: 'text-[11.5px] font-semibold text-[#64748B]' }, 'Deliverables (' + attachments.length + ')'),
+          : h('span', { className: 'text-[11.5px] font-semibold text-[#64748B]' }, tr('Deliverables (','交付物 (') + attachments.length + ')'),
         h('button', {
           type: 'button',
           disabled: uploading,
           onClick: function () { if (fileRef.current) fileRef.current.click(); },
           className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2.5 py-0.5 text-[11px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white disabled:opacity-45 transition cursor-pointer'
-        }, uploading ? 'Uploading...' : '+ Upload')
+        }, uploading ? 'Uploading...' : tr('+ Upload','＋ 上传'))
       ),
       h('input', {
         ref: fileRef,
@@ -1253,7 +1137,7 @@
         }
       }),
       attachments.length === 0
-        ? h('div', { className: 'text-[11.5px] text-[#94A3B8]' }, 'Upload HTML roadmaps, PDFs, images, Word/PPT/Excel deliverables')
+        ? h('div', { className: 'text-[11.5px] text-[#94A3B8]' }, tr('Upload HTML roadmaps, PDFs, images, Word/PPT/Excel deliverables','上传 HTML、PDF、图片、Word、PPT 或 Excel 文件'))
         : h('div', { className: 'space-y-1.5' },
             attachments.map(function (att) {
               var ext = String(att.ext || '').toLowerCase();
@@ -1296,7 +1180,7 @@
                   }, '↓'),
                   h('button', {
                     type: 'button',
-                    title: 'Delete',
+                    title: tr('Delete','删除'),
                     onClick: function (e) {
                       e.stopPropagation();
                       if (onRemove) onRemove(taskId, att.id);
@@ -1354,14 +1238,14 @@
 
       h('div', { className: 'grid grid-cols-2 gap-2.5 text-[12px]' },
         h('div', { className: 'rounded-[11px] border border-[#F1F5F9] bg-[#F8FAFC] px-3 py-2' },
-          h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, 'Priority Quadrant'),
+          h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, tr('Priority Quadrant','优先级')),
           h('div', { className: 'mt-1 flex items-center gap-1.5 font-semibold text-[#0F172A]' },
             h('span', { style: { background: qInfo.dot }, className: 'h-2 w-2 rounded-full' }),
             h('span', null, qInfo.label)
           )
         ),
         h('div', { className: 'rounded-[11px] border border-[#F1F5F9] bg-[#F8FAFC] px-3 py-2' },
-          h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, 'Due Date'),
+          h('div', { className: 'text-[10.5px] text-[#94A3B8]' }, tr('Due Date','截止日期')),
           h('div', { className: 'mt-1 font-semibold ' + (dl && dl.overdue ? 'text-[#BE123C]' : 'text-[#0F172A]') },
             task.deadline ? String(task.deadline).slice(0, 10) : 'None'
           )
@@ -1420,7 +1304,7 @@
     var versionRecords = Array.isArray(props && props.versionRecords) ? props.versionRecords : [];
     var onOpenItem = (props && props.onOpenItem) || function () {};
     var onOpenVersion = (props && props.onOpenVersion) || function () {};
-    var api = window.CoreStudioDesktopApi;
+    var api = window.KorinWork.editorApi();
 
     var _tasks = useState([]);
     var tasks = _tasks[0], setTasks = _tasks[1];
@@ -1456,23 +1340,12 @@
     var _tab = useState('active'); // 'active' | 'waiting' | 'done'
     var tab = _tab[0], setTab = _tab[1];
 
-    var _viewMode = useState('list'); // 'list' | 'matrix'
-    var viewMode = _viewMode[0], setViewMode = _viewMode[1];
-
     var _quickText = useState('');
     var quickText = _quickText[0], setQuickText = _quickText[1];
 
-    var _quickTarget = useState('local'); // 'local' | 'pz'
-    var quickTarget = _quickTarget[0], setQuickTarget = _quickTarget[1];
-
-    var _pzConnected = useState(false);
-    var pzConnected = _pzConnected[0], setPzConnected = _pzConnected[1];
-
+    const [quickGoal,setQuickGoal] = useState({});
     var _pzMeta = useState({ okrs: [], milestones: [], teamMilestones: [] });
     var pzMeta = _pzMeta[0], setPzMeta = _pzMeta[1];
-
-    var _listConvert = useState(null); // { mode: 'to_pz' | 'to_local', task, title, deadline, stakeholders, teamMilestone, meeting, materials, removeFromPz, busy, error }
-    var listConvert = _listConvert[0], setListConvert = _listConvert[1];
 
     var _adding = useState(false);
     var adding = _adding[0], setAdding = _adding[1];
@@ -1488,6 +1361,11 @@
       var target = tasks.find(function (t) { return String(t.id) === String(focusTask.id); })
         || assigned.find(function (t) { return String(t.id) === String(focusTask.id); });
       if (!target) return;
+      if (target.__assigned) {
+        focusAppliedRef.current=focusKey;
+        api.localTaskAdoptAssigned(target).then(res=>{setSelectedId(res.data.id);loadTasks(true)}).catch(e=>showToast(e.message));
+        return;
+      }
       focusAppliedRef.current = focusKey;
       setTab(target.__assigned ? 'assigned' : (target.status === 'done' ? 'done' : 'active'));
       setSelectedId(target.id);
@@ -1509,7 +1387,9 @@
       return String(id || '').indexOf('lt_') === 0;
     };
 
+    const requestId = useRef(0);
     var loadTasks = function (silent) {
+      const seq=++requestId.current;
       if (!api || (!api.localTaskList && !api.pzListTasks)) {
         setLoading(false);
         setError('请先完全退出并重启 DSH Desktop（Cmd + Q）以启用任务接口。');
@@ -1518,13 +1398,14 @@
       if (!silent) setLoading(true);
       setError('');
       Promise.all([
-        api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
+        api.localTaskList ? api.localTaskList() : Promise.resolve({ data: [] }),
         api.pzListTasks ? api.pzListTasks('all').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
         api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
         api.taskProgressList ? api.taskProgressList().catch(function () { return { progressMap: {} }; }) : Promise.resolve({ progressMap: {} }),
         api.taskAttachmentsList ? api.taskAttachmentsList().catch(function () { return { attachmentsMap: {} }; }) : Promise.resolve({ attachmentsMap: {} }),
         api.taskLinksList ? api.taskLinksList().catch(function () { return { linksMap: {} }; }) : Promise.resolve({ linksMap: {} })
       ]).then(function (results) {
+        if (seq!==requestId.current) return;
         var rawAssigned = (results[2] && Array.isArray(results[2].data)) ? results[2].data : [];
         var assignedLeaderById = {};
         rawAssigned.forEach(function (a) {
@@ -1546,6 +1427,9 @@
           if (adopted) return Object.assign({}, adopted, { leaderName: adopted.leaderName || t.leaderName || '' });
           return Object.assign({}, t, { __assigned: true, __source: 'assigned' });
         });
+        localList.forEach(t => {
+          if (t.sourceAssignedId && !assignedList.some(a=>a.id===t.id)) assignedList.push(t);
+        });
         var pMap = (results[3] && results[3].progressMap && typeof results[3].progressMap === 'object') ? results[3].progressMap : {};
         var aMap = (results[4] && results[4].attachmentsMap && typeof results[4].attachmentsMap === 'object') ? results[4].attachmentsMap : {};
         var lMap = (results[5] && results[5].linksMap && typeof results[5].linksMap === 'object') ? results[5].linksMap : {};
@@ -1563,19 +1447,7 @@
 
     useEffect(function () {
       loadTasks(false);
-      var pzDisabled = false;
-      try { pzDisabled = window.localStorage.getItem('korin_integration_pz_removed') === '1'; } catch (e) {}
-      if (!pzDisabled && api && api.pzWhoami) {
-        api.pzWhoami().then(function (res) {
-          var ok = Boolean(res && res.ok !== false);
-          setPzConnected(ok);
-          if (ok && api.pzMeta) {
-            api.pzMeta().then(function (m) {
-              if (m && m.ok) setPzMeta({ okrs: m.okrs || [], milestones: m.milestones || [], teamMilestones: m.teamMilestones || [] });
-            }).catch(function () {});
-          }
-        }).catch(function () { setPzConnected(false); });
-      }
+      api.pzMeta().then(setPzMeta).catch(e=>showToast(e.message));
     }, []);
 
     var activeTasks = useMemo(function () {
@@ -1599,30 +1471,24 @@
         || null;
     }, [tasks, assigned, selectedId]);
 
+    useEffect(function () {
+      if (props.onDetailOpenChange) props.onDetailOpenChange(Boolean(selectedTask));
+      return function () {
+        if (props.onDetailOpenChange) props.onDetailOpenChange(false);
+      };
+    }, [Boolean(selectedTask)]);
+
     var handleQuickAdd = function (e) {
       e.preventDefault();
       var text = quickText.trim();
       if (!text || adding) return;
-      if (quickTarget === 'pz' && pzConnected && api && api.pzAddTask) {
-        setAdding(true);
-        api.pzAddTask(text).then(function () {
-          setQuickText('');
-          setAdding(false);
-          setTab('active');
-          showToast('Task synced to planZeal');
-          loadTasks(true);
-        }).catch(function (err) {
-          setAdding(false);
-          showToast((err && err.message) || 'Failed to sync to planZeal');
-        });
-        return;
-      }
       if (!api || !api.localTaskAdd) {
         showToast('请先重启 DSH Desktop（Cmd + Q）以启用本地任务创建');
         return;
       }
       setAdding(true);
-      api.localTaskAdd(text).then(function (res) {
+      api.localTaskAdd(text, quickGoal).then(function (res) {
+        setQuickGoal({});
         setQuickText('');
         setAdding(false);
         setTab('active');
@@ -1631,7 +1497,7 @@
         } else if (res && res.aiError) {
           showToast('Task created (AI fallback: ' + res.aiError + ')');
         } else {
-          showToast('Local task created');
+          showToast(tr('Task created','任务已创建'));
         }
         loadTasks(true);
       }).catch(function (err) {
@@ -1640,26 +1506,7 @@
       });
     };
 
-    var handlePromoteToPz = function (payload) {
-      if (!api || !api.taskPromoteToPz) return Promise.reject(new Error('Please restart DSH Desktop (Cmd + Q)'));
-      return api.taskPromoteToPz(payload).then(function (res) {
-        showToast('Synced to planZeal');
-        loadTasks(true);
-        if (res && res.newTaskId) setSelectedId(res.newTaskId);
-        return res;
-      });
-    };
-
-    var handleConvertToLocal = function (payload) {
-      if (!api || !api.taskConvertToLocal) return Promise.reject(new Error('Please restart DSH Desktop (Cmd + Q)'));
-      return api.taskConvertToLocal(payload).then(function (res) {
-        showToast('Converted to Local task');
-        loadTasks(true);
-        if (res && res.newTaskId) setSelectedId(res.newTaskId);
-        return res;
-      });
-    };
-
+    function afterSync(message) {showToast(message); loadTasks(true);}
     var handleToggleDone = function (task, nextDone) {
       setTasks(function (prev) {
         return prev.map(function (t) {
@@ -1668,7 +1515,7 @@
       });
       var fn = isLocalTaskId(task.id) ? api.localTaskToggle : api.pzToggleTask;
       fn(task.id, nextDone).then(function () {
-        showToast(nextDone ? 'Task completed' : 'Task reopened');
+        showToast(nextDone ? tr('Task completed','任务已完成') : tr('Task reopened','任务已重新打开'));
         loadTasks(true);
       }).catch(function (err) {
         showToast((err && err.message) || 'Failed to update status');
@@ -1679,7 +1526,7 @@
     var handleMoveQuadrant = function (id, qShort) {
       var fn = isLocalTaskId(id) ? api.localTaskMove : api.pzMoveTask;
       fn(id, qShort).then(function () {
-        showToast('Priority updated');
+        showToast(tr('Priority updated','优先级已更新'));
         loadTasks(true);
       }).catch(function (err) { showToast((err && err.message) || 'Update failed'); });
     };
@@ -1724,7 +1571,7 @@
         showToast('Please restart DSH (Cmd + Q) to enable sub-tasks');
         return;
       }
-      api.localTaskAddSub({ parentId: parentId, title: subTitle }).then(function () {
+      Promise.resolve(isLocalTaskId(parentId) ? null : api.stageTask(parentId)).then(()=>api.localTaskAddSub({ parentId: parentId, title: subTitle })).then(function () {
         setExpandedParents(function (prev) {
           var next = Object.assign({}, prev);
           next[parentId] = true;
@@ -1736,7 +1583,8 @@
     };
 
     var handleRemove = function (id) {
-      var fn = isLocalTaskId(id) ? api.localTaskRemove : api.pzRemoveTask;
+      var fn = isLocalTaskId(id) || taskById[id]?.pzTaskId ? api.localTaskRemove : api.pzRemoveTask;
+      if(taskById[id]?.pzTaskId && !confirm('仅移除本地副本，PlanZeal 原任务将重新显示。确定继续？'))return;
       fn(id).then(function () {
         setSelectedId('');
         showToast('Task deleted');
@@ -1869,7 +1717,7 @@
               }
               handleToggleDone(t, !isDone);
             },
-            title: isDone ? 'Reopen' : 'Mark Done',
+            title: isDone ? tr('Reopen','重新打开') : tr('Mark Done','标记完成'),
             className: 'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition cursor-pointer ' + (
               isDone
                 ? 'border-[#0022AB] bg-[#0022AB] text-white text-[10px]'
@@ -1910,38 +1758,8 @@
           }, doneChildren + '/' + childList.length + ' ' + (isExpanded ? '▾' : '▸')),
           (isAssigned || t.sourceAssignedId) && h('span', {
             className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]'
-          }, 'Assigned' + ((t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName)) ? (' · ' + (t.leaderName || t.originalAssigned.leaderName)) : '')),
-          !isAssigned && !t.sourceAssignedId && !isSub && t.__source === 'pz' && h('button', {
-            type: 'button',
-            title: 'Click to convert to Local task',
-            onClick: function (e) {
-              e.stopPropagation();
-              setListConvert({ mode: 'to_local', task: t, removeFromPz: false, busy: false, error: '' });
-            },
-            className: 'rounded-full border border-[#DCE4F2] bg-[#F8FAFC] px-2 py-0.5 text-[10.5px] font-medium text-[#64748B] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
-          }, 'planZeal'),
-          !isAssigned && !t.sourceAssignedId && !isSub && t.__source === 'local' && t.syncTarget === 'pz' && pzConnected && h('button', {
-            type: 'button',
-            title: 'Pending sync to planZeal · click to switch type',
-            onClick: function (e) {
-              e.stopPropagation();
-              setListConvert({
-                mode: 'switch_local',
-                targetType: 'local',
-                currentType: 'pz',
-                task: t,
-                title: t.title || '',
-                deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
-                stakeholders: Array.isArray(t.stakeholders) ? t.stakeholders.join(', ') : '',
-                teamMilestone: t.teamMilestoneId || '',
-                meeting: '',
-                materials: '',
-                busy: false,
-                error: ''
-              });
-            },
-            className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB] hover:bg-[#0022AB] hover:text-white transition cursor-pointer'
-          }, 'planZeal · Pending'),
+          }, tr('Assigned','指派') + ((t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName)) ? (' · ' + (t.leaderName || t.originalAssigned.leaderName)) : '')),
+          h(window.KorinWork.Push,{task:t,compact:true,refresh:afterSync}),
           badges.map(function (b) {
             return h('span', {
               key: b,
@@ -1949,9 +1767,6 @@
               className: 'max-w-[160px] truncate rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]'
             }, b);
           }),
-          steps.length > 0 && h('span', { className: 'rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10.5px] font-medium text-[#475569]' },
-            doneSteps + '/' + steps.length
-          ),
           attCount > 0 && h('span', {
             title: attCount + ' deliverable(s)',
             className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2 py-0.5 text-[10.5px] font-semibold text-[#0022AB]'
@@ -1984,7 +1799,7 @@
 
     var groupedList = useMemo(function () {
       if (tab === 'assigned') {
-        return assigned.length ? [{ key: 'assigned', label: 'Assigned', dot: '#D97706', items: sortTasksByDeadline(assigned) }] : [];
+        return assigned.length ? [{ key: 'assigned', label: tr('Assigned','指派给我'), dot: '#D97706', items: sortTasksByDeadline(assigned) }] : [];
       }
       var activeAssigned = assigned.filter(function (t) { return t.status !== 'done'; });
       var visibleIds = {};
@@ -1997,10 +1812,10 @@
         var doneSorted = topVisible.slice().sort(function (a, b) {
           return String(b.completedAt || b.updatedAt || '').localeCompare(String(a.completedAt || a.updatedAt || ''));
         });
-        return doneSorted.length ? [{ key: 'done', label: 'Completed', dot: '#059669', items: doneSorted }] : [];
+        return doneSorted.length ? [{ key: 'done', label: tr('Completed','已完成'), dot: '#059669', items: doneSorted }] : [];
       }
       if (tab !== 'active') {
-        return topVisible.length ? [{ key: tab, label: 'Waiting / Blocked', dot: '#D97706', items: sortTasksByDeadline(topVisible) }] : [];
+        return topVisible.length ? [{ key: tab, label: tr('Waiting / Blocked','等待他人 / 卡点'), dot: '#D97706', items: sortTasksByDeadline(topVisible) }] : [];
       }
       var groups = QUADRANTS.map(function (q) {
         return {
@@ -2013,7 +1828,7 @@
       if (activeAssigned.length > 0) {
         groups.push({
           key: 'assigned_readonly',
-          label: 'Assigned',
+          label: tr('Assigned','指派给我'),
           dot: '#D97706',
           items: sortTasksByDeadline(activeAssigned)
         });
@@ -2103,10 +1918,8 @@
               task: selectedTask,
               allTasks: tasks,
               progressMap: progressMap,
-              pzConnected: pzConnected,
+              refresh: afterSync,
               pzMeta: pzMeta,
-              onPromoteToPz: handlePromoteToPz,
-              onConvertToLocal: handleConvertToLocal,
               onSelectTask: function (id) { setSelectedId(id); },
               onAddSubTask: handleAddSubTask,
               items: allItems,
@@ -2148,97 +1961,37 @@
       );
     }
 
-    return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pb-24 space-y-5' },
-      // Top Header Bar (matching Specs & Roadmap)
-      h('header', {
-        className: 'sticky top-0 z-30 -mx-5 flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F4]/70 bg-[#F3F6FB]/92 px-5 py-3.5 backdrop-blur-md'
-      },
-        h('div', {
-          className: 'inline-flex flex-wrap items-center gap-2 rounded-full border border-[#DCE4F2] bg-white p-1 shadow-[0_2px_10px_rgba(15,23,42,0.045)]'
-        },
-          h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5' },
-            [
-              { key: 'active', label: tr('Active', '进行中'), count: activeTasks.filter(function (t) { return !t.sourceAssignedId; }).length + assigned.filter(function (t) { return t.status !== 'done'; }).length },
-              { key: 'assigned', label: tr('Assigned', '指派给我'), count: assigned.length },
-              { key: 'waiting', label: tr('Waiting', '等待他人'), count: waitingTasks.length },
-              { key: 'done', label: tr('Done', '已完成'), count: doneTasks.length }
-            ].map(function (item) {
-              var active = tab === item.key;
-              return h('button', {
-                key: item.key,
-                type: 'button',
-                onClick: function () { setTab(item.key); },
-                className: 'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] tracking-[-0.01em] transition-all ' + (
-                  active
-                    ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]'
-                    : 'font-medium text-[#64748B] hover:text-[#0F172A]'
-                )
-              },
-                h('span', null, item.label),
-                item.count > 0 && h('span', { className: 'text-[11px] opacity-70' }, item.count)
-              );
-            })
-          ),
-          h('span', { className: 'h-4 w-px bg-[#E2E8F4]' }),
-          h('div', { className: 'inline-flex items-center gap-0.5' },
-            [
-              { key: 'list', label: tr('List', '列表') },
-              { key: 'matrix', label: tr('Matrix', '四象限') }
-            ].map(function (vm) {
-              var active = viewMode === vm.key;
-              return h('button', {
-                key: vm.key,
-                type: 'button',
-                onClick: function () { setViewMode(vm.key); },
-                className: 'rounded-full px-3 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] transition-all ' + (
-                  active
-                    ? 'bg-[#0F172A] text-white shadow-[0_2px_8px_rgba(15,23,42,0.18)]'
-                    : 'text-[#64748B] hover:text-[#0F172A]'
-                )
-              }, vm.label);
-            })
+    var filterTabs = h('div', { className: 'inline-flex items-center rounded-full bg-[#F1F5FB] p-0.5' },
+      [
+        { key: 'active', label: tr('Active', '进行中'), count: activeTasks.filter(function (t) { return !t.sourceAssignedId; }).length + assigned.filter(function (t) { return t.status !== 'done'; }).length },
+        { key: 'assigned', label: tr('Assigned', '指派给我'), count: assigned.length },
+        { key: 'waiting', label: tr('Waiting', '等待他人'), count: waitingTasks.length },
+        { key: 'done', label: tr('Done', '已完成'), count: doneTasks.length }
+      ].map(function (item) {
+        var active = tab === item.key;
+        return h('button', {
+          key: item.key,
+          type: 'button',
+          onClick: function () { setTab(item.key); },
+          className: 'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] tracking-[-0.01em] transition-all ' + (
+            active
+              ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]'
+              : 'font-medium text-[#64748B] hover:text-[#0F172A]'
           )
-        ),
+        },
+          h('span', null, item.label),
+          item.count > 0 && h('span', { className: 'text-[11px] opacity-70' }, item.count)
+        );
+      })
+    );
 
-        h('div', { className: 'flex items-center gap-2.5' },
-          (function () {
-            var pendingPz = tasks.filter(function (t) { return t && t.__source === 'local' && t.syncTarget === 'pz'; });
-            return h('button', {
-              type: 'button',
-              onClick: function () {
-                if (pendingPz.length > 0 && api && api.taskPromoteToPz) {
-                  showToast('Syncing ' + pendingPz.length + ' pending task(s) to planZeal...');
-                  pendingPz.reduce(function (p, pt) {
-                    return p.then(function () {
-                      return api.taskPromoteToPz({
-                        localTaskId: pt.id,
-                        title: pt.title,
-                        description: pt.description || '',
-                        deadline: pt.deadline || '',
-                        stakeholders: Array.isArray(pt.stakeholders) ? pt.stakeholders : [],
-                        okr: pt.okrName || '',
-                        teamMilestone: pt.teamMilestoneId || '',
-                        meeting: Number(pt.meetingStage) === 1 ? 'pending' : (Number(pt.meetingStage) === 2 ? 'scheduled' : ''),
-                        materials: Number(pt.materialsPending) === 1 ? 'pending' : ''
-                      }).catch(function () {});
-                    });
-                  }, Promise.resolve()).then(function () {
-                    showToast('Synced ' + pendingPz.length + ' task(s) to planZeal');
-                    loadTasks(false);
-                  });
-                } else {
-                  loadTasks(false);
-                }
-              },
-              className: 'inline-flex h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold shadow-[0_2px_6px_rgba(15,23,42,0.03)] transition cursor-pointer ' + (
-                pendingPz.length > 0
-                  ? 'border-[#0022AB] bg-[#0022AB] text-white hover:bg-[#00187A]'
-                  : 'border-[#D4DFEE] bg-white text-[#334155] hover:border-[#0022AB] hover:text-[#0022AB]'
-              )
-            }, pendingPz.length > 0 ? ('↻ Sync planZeal (' + pendingPz.length + ')') : '↻ Sync planZeal');
-          })()
-        )
-      ),
+    return h(React.Fragment, null,
+      window.KorinWork && window.KorinWork.Tabs && h(window.KorinWork.Tabs, {
+        tab: 'wenyuan',
+        go: props.go,
+        right: filterTabs
+      }),
+      h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pb-24 space-y-5' },
 
       // Toast
       toastPortal,
@@ -2254,33 +2007,16 @@
           value: quickText,
           disabled: adding,
           onChange: function (e) { setQuickText(e.target.value); },
-          placeholder: quickTarget === 'pz' && pzConnected
-            ? 'Add a task directly to planZeal (AI will align OKR & score, Enter to save)...'
-            : 'Quick-add a local task, e.g. Meet Alex tomorrow 3pm on Q3 budget (Enter to save)',
+          placeholder:tr('Quick add a task and press Enter','快速添加任务，回车保存'),
           style: { border: 'none', boxShadow: 'none', outline: 'none', background: 'transparent' },
           className: 'lk-clean-textarea flex-1 bg-transparent text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:ring-0'
         }),
-        pzConnected && h('div', { className: 'inline-flex shrink-0 items-center rounded-full bg-[#F1F5FB] p-0.5' },
-          [
-            { key: 'local', label: 'Local' },
-            { key: 'pz', label: 'planZeal' }
-          ].map(function (opt) {
-            var active = quickTarget === opt.key;
-            return h('button', {
-              key: opt.key,
-              type: 'button',
-              onClick: function () { setQuickTarget(opt.key); },
-              className: 'rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ' + (
-                active ? 'bg-white text-[#0022AB] shadow-sm' : 'text-[#64748B] hover:text-[#0F172A]'
-              )
-            }, opt.label);
-          })
-        ),
+        h(window.KorinWork.GoalPicker,{compact:true,meta:pzMeta,task:quickGoal,change:setQuickGoal}),
         h('button', {
           type: 'submit',
           disabled: adding || !quickText.trim(),
           className: 'h-[32px] rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white transition hover:bg-[#00187A] disabled:opacity-40 cursor-pointer'
-        }, adding ? 'Adding...' : 'Add')
+        }, adding ? '…' : tr('Add','添加'))
       ),
 
       // Main Content + Optional Right Inspector
@@ -2296,35 +2032,13 @@
               }, 'Retry')
             )
           : h('div', { className: 'space-y-4' },
-              // Full-width List or Matrix
               h('div', { className: 'space-y-4 min-w-0' },
-                viewMode === 'matrix'
-                  ? h('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
-                      QUADRANTS.map(function (q) {
-                        var qItems = sortTasksByDeadline(activeTasks.filter(function (t) { return !t.sourceAssignedId; }).concat(assigned.filter(function (t) { return t.status !== 'done'; })).filter(function (t) { return (t.quadrant || 'not_urgent_not_important') === q.key; }));
-                        return h('div', {
-                          key: q.key,
-                          className: 'rounded-[18px] border border-[#E2E8F0] bg-white overflow-hidden shadow-[0_4px_16px_rgba(15,23,42,0.025)]'
-                        },
-                          h('div', { className: 'flex items-center justify-between border-b border-[#F1F5F9] px-4 py-3' },
-                            h('div', { className: 'flex items-center gap-2' },
-                              h('span', { style: { background: q.dot }, className: 'h-2.5 w-2.5 rounded-full' }),
-                              h('span', { className: 'text-[13.5px] font-semibold text-[#0F172A]' }, q.label)
-                            ),
-                            h('span', { className: 'text-[11.5px] font-semibold text-[#94A3B8]' }, qItems.length)
-                          ),
-                          qItems.length === 0
-                            ? h('div', { className: 'px-4 py-8 text-center text-[12px] text-[#94A3B8]' }, 'No tasks')
-                            : h('div', { className: 'divide-y divide-[#F1F5F9]' }, qItems.map(renderTaskRow))
-                        );
-                      })
-                    )
-                  : groupedList.length === 0
+                groupedList.length === 0
                     ? h('div', { className: 'flex h-[280px] flex-col items-center justify-center rounded-[20px] border border-dashed border-[#CBD5E1] bg-white text-center px-6' },
                         h('div', { className: 'text-[14.5px] font-semibold text-[#0F172A]' },
-                          tab === 'waiting' ? 'No blocked or waiting tasks' : (tab === 'done' ? 'No completed tasks yet' : 'No active tasks')
+                          tab === 'waiting' ? tr('No blocked or waiting tasks','暂无等待或受阻的任务') : (tab === 'done' ? tr('No completed tasks yet','暂无已完成任务') : tr('No active tasks','暂无进行中任务'))
                         ),
-                        h('p', { className: 'mt-1.5 text-[12.5px] text-[#94A3B8]' }, 'Type a task above and press Enter to add')
+                        h('p', { className: 'mt-1.5 text-[12.5px] text-[#94A3B8]' }, tr('Type a task above and press Enter to add','在上方输入任务，按回车添加'))
                       )
                     : groupedList.map(function (group) {
                         return h('section', {
@@ -2344,190 +2058,8 @@
               )
             ),
 
-      previewModal,
-
-      // Quick List-Level Switch Task Type Modal (saves locally without immediate push)
-      listConvert && (function () {
-        var isSwitchLocal = listConvert.mode === 'switch_local';
-        var isTargetPz = isSwitchLocal && listConvert.targetType === 'pz';
-        var SelectComp = window.KorinSelect;
-        var teamMsOpts = [{ value: '', label: 'None' }].concat(
-          (pzMeta.teamMilestones || []).map(function (m) {
-            var title = String((m && (m.title || m.name)) || '').trim();
-            var idVal = String((m && m.id) || title).trim();
-            return title ? { value: idVal, label: title } : null;
-          }).filter(Boolean)
-        );
-        var overlay = h('div', {
-          style: { position: 'fixed', inset: 0, zIndex: 210 },
-          className: 'flex items-center justify-center bg-slate-900/25 backdrop-blur-[2px] p-6',
-          onClick: function (e) { if (e.target === e.currentTarget && !listConvert.busy) setListConvert(null); }
-        },
-          h('form', {
-            onSubmit: function (e) {
-              e.preventDefault();
-              if (listConvert.busy) return;
-              setListConvert(function (p) { return Object.assign({}, p, { busy: true, error: '' }); });
-              var req = isSwitchLocal
-                ? (api && api.localTaskEdit
-                    ? api.localTaskEdit({
-                        id: listConvert.task.id,
-                        syncTarget: listConvert.targetType,
-                        title: (listConvert.title || listConvert.task.title || '').trim(),
-                        deadline: listConvert.deadline || '',
-                        stakeholders: String(listConvert.stakeholders || '').replace(/、/g, ','),
-                        teamMilestone: isTargetPz ? (listConvert.teamMilestone || '') : '',
-                        meetingStage: isTargetPz ? (listConvert.meeting === 'pending' ? 1 : (listConvert.meeting === 'scheduled' ? 2 : 0)) : 0,
-                        materialsPending: isTargetPz ? (listConvert.materials === 'pending' ? 1 : 0) : 0
-                      }).then(function () {
-                        showToast(isTargetPz ? 'Switched to planZeal (pending sync)' : 'Switched to Local');
-                        loadTasks(true);
-                      })
-                    : Promise.reject(new Error('API not ready')))
-                : handleConvertToLocal({
-                    pzTask: listConvert.task,
-                    removeFromPz: Boolean(listConvert.removeFromPz)
-                  });
-              Promise.resolve(req).then(function () {
-                setListConvert(null);
-              }).catch(function (err) {
-                setListConvert(function (p) { return Object.assign({}, p, { busy: false, error: (err && err.message) || 'Save failed' }); });
-              });
-            },
-            className: 'w-full max-w-[460px] overflow-hidden rounded-[20px] border border-[#DCE4F2] bg-white shadow-[0_24px_70px_rgba(15,23,42,0.2)] animate-fadeIn'
-          },
-            h('div', { className: 'flex items-center justify-between border-b border-[#EEF2F8] px-5 py-4' },
-              h('div', null,
-                h('h3', { className: 'text-[15px] font-bold text-[#0F172A]' },
-                  isSwitchLocal
-                    ? (isTargetPz ? 'Convert Local Task to planZeal' : 'Convert planZeal Task to Local')
-                    : 'Convert planZeal Task to Local'
-                ),
-                h('p', { className: 'mt-0.5 text-[11.5px] text-[#64748B]' },
-                  isSwitchLocal
-                    ? 'Switch type and fill fields locally. Remote push happens only when you click Sync planZeal.'
-                    : 'Keep all existing fields, progress logs, deliverables & links as a standalone local task.'
-                )
-              ),
-              h('button', {
-                type: 'button',
-                onClick: function () { if (!listConvert.busy) setListConvert(null); },
-                className: 'flex h-7 w-7 items-center justify-center rounded-full text-[16px] text-[#94A3B8] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer'
-              }, '×')
-            ),
-            h('div', { className: 'p-5 space-y-3.5 text-[12.5px]' },
-              isSwitchLocal
-                ? (isTargetPz
-                    ? h(React.Fragment, null,
-                        h('div', { className: 'space-y-1' },
-                        h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Title'),
-                        h('input', {
-                          type: 'text',
-                          value: listConvert.title,
-                          onChange: function (e) { var v = e.target.value; setListConvert(function (p) { return Object.assign({}, p, { title: v }); }); },
-                          className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-[#FAFBFD] px-3 text-[12.5px] text-[#0F172A] outline-none focus:border-[#0022AB] focus:bg-white'
-                        })
-                      ),
-                      h('div', { className: 'grid grid-cols-2 gap-3' },
-                        h('div', { className: 'space-y-1' },
-                          h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Due Date'),
-                          window.KorinDateInput
-                            ? h(window.KorinDateInput, {
-                                value: listConvert.deadline,
-                                placeholder: 'No due date',
-                                onChange: function (v) { setListConvert(function (p) { return Object.assign({}, p, { deadline: v }); }); }
-                              })
-                            : h('input', {
-                                type: 'date',
-                                value: listConvert.deadline,
-                                onChange: function (e) { var v = e.target.value; setListConvert(function (p) { return Object.assign({}, p, { deadline: v }); }); },
-                                className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] px-2.5 text-[12px]'
-                              })
-                        ),
-                        h('div', { className: 'space-y-1' },
-                          h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'People'),
-                          h('input', {
-                            type: 'text',
-                            value: listConvert.stakeholders,
-                            placeholder: 'e.g. Alex, Chris',
-                            onChange: function (e) { var v = e.target.value; setListConvert(function (p) { return Object.assign({}, p, { stakeholders: v }); }); },
-                            className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-[#FAFBFD] px-2.5 text-[12px] outline-none focus:border-[#0022AB] focus:bg-white'
-                          })
-                        )
-                      ),
-                      teamMsOpts.length > 1 && h('div', { className: 'space-y-1' },
-                        h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Team Milestone (optional)'),
-                        SelectComp && h(SelectComp, {
-                          value: listConvert.teamMilestone || '',
-                          options: teamMsOpts,
-                          placeholder: 'Link to a team milestone...',
-                          onChange: function (v) { setListConvert(function (p) { return Object.assign({}, p, { teamMilestone: v }); }); },
-                          className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
-                        })
-                      ),
-                      h('div', { className: 'grid grid-cols-2 gap-3' },
-                        h('div', { className: 'space-y-1' },
-                          h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Meeting Flag'),
-                          SelectComp && h(SelectComp, {
-                            value: listConvert.meeting || '',
-                            options: [
-                              { value: '', label: 'None' },
-                              { value: 'pending', label: 'Need Meeting' },
-                              { value: 'scheduled', label: 'Meeting Set' }
-                            ],
-                            onChange: function (v) { setListConvert(function (p) { return Object.assign({}, p, { meeting: v }); }); },
-                            className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
-                          })
-                        ),
-                        h('div', { className: 'space-y-1' },
-                          h('label', { className: 'text-[11.5px] font-semibold text-[#475569]' }, 'Materials Flag'),
-                          SelectComp && h(SelectComp, {
-                            value: listConvert.materials || '',
-                            options: [
-                              { value: '', label: 'None' },
-                              { value: 'pending', label: 'Need Docs' }
-                            ],
-                            onChange: function (v) { setListConvert(function (p) { return Object.assign({}, p, { materials: v }); }); },
-                            className: 'h-9 w-full rounded-[9px] border border-[#D4DFEE] bg-white px-2.5 text-[12px] text-[#0F172A] cursor-pointer'
-                          })
-                        )
-                      )
-                    )
-                    : h('div', { className: 'rounded-[10px] bg-[#FAFBFD] border border-[#EEF2F8] px-3 py-2 font-medium text-[#0F172A]' }, listConvert.task.title))
-                : h(React.Fragment, null,
-                    h('div', { className: 'rounded-[10px] bg-[#FAFBFD] border border-[#EEF2F8] px-3 py-2 font-medium text-[#0F172A]' }, listConvert.task.title),
-                    h('label', { className: 'flex items-center gap-2.5 cursor-pointer text-[12.5px] text-[#334155]' },
-                      h('input', {
-                        type: 'checkbox',
-                        checked: Boolean(listConvert.removeFromPz),
-                        onChange: function (e) {
-                          var checked = e.target.checked;
-                          setListConvert(function (p) { return Object.assign({}, p, { removeFromPz: checked }); });
-                        },
-                        className: 'h-4 w-4 rounded accent-[#0022AB] cursor-pointer'
-                      }),
-                      h('span', null, 'Also remove the original task from planZeal')
-                    )
-                  ),
-              listConvert.error && h('div', { className: 'rounded-[9px] border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-[12px] text-[#BE123C]' }, listConvert.error)
-            ),
-            h('div', { className: 'flex items-center justify-end gap-2 border-t border-[#EEF2F8] bg-[#FAFBFD] px-5 py-3' },
-              h('button', {
-                type: 'button',
-                disabled: listConvert.busy,
-                onClick: function () { setListConvert(null); },
-                className: 'rounded-full border border-[#D4DFEE] bg-white px-4 py-1.5 text-[12px] font-medium text-[#475569] cursor-pointer'
-              }, 'Cancel'),
-              h('button', {
-                type: 'submit',
-                disabled: listConvert.busy,
-                className: 'rounded-full bg-[#0022AB] px-5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-50 cursor-pointer'
-              }, listConvert.busy ? 'Saving...' : (isSwitchLocal ? 'Save Type' : 'Convert to Local'))
-            )
-          )
-        );
-        return (ReactDOM && ReactDOM.createPortal && document.body) ? ReactDOM.createPortal(overlay, document.body) : overlay;
-      })()
+      previewModal
+    )
     );
   }
 
@@ -2565,7 +2097,7 @@
         return;
       }
       setLoaded(false);
-      var pLocal = api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] });
+      var pLocal = api.localTaskList ? api.localTaskList() : Promise.resolve({ data: [] });
       var pPz = api.pzListTasks ? api.pzListTasks('all').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] });
       var pAssigned = api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] });
       var pProg = api.taskProgressList ? api.taskProgressList().catch(function () { return { progressMap: {} }; }) : Promise.resolve({ progressMap: {} });

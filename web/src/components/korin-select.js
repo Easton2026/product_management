@@ -120,7 +120,7 @@
       position: 'fixed',
       left: pos.left + 'px',
       minWidth: pos.width + 'px',
-      maxWidth: '300px',
+      maxWidth: Math.max(320, pos.width) + 'px',
       zIndex: 9999
     };
     if (pos.flipUp) {

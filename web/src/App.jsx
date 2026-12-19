@@ -194,10 +194,23 @@ function AppleWorkstation() {
       if (zoomHudTimerRef.current) window.clearTimeout(zoomHudTimerRef.current);
     };
   }, [stepDisplayZoom, resetDisplayZoom]);
-  var _useState = useState('weekly'),
+  var _useState = useState(function () {
+      try {
+        var saved = localStorage.getItem('korin_desk_last_tab');
+        if (saved && ['weekly', 'inbox', 'wenyuan', 'goals', 'align', 'demand', 'review', 'analysis', 'settings'].includes(saved)) return saved;
+      } catch (_e) {}
+      return 'weekly';
+    }),
     _useState2 = _slicedToArray(_useState, 2),
     currentTab = _useState2[0],
     setCurrentTab = _useState2[1];
+  useEffect(function () {
+    try {
+      if (['weekly', 'inbox', 'wenyuan', 'goals', 'align', 'demand', 'review', 'analysis', 'settings'].includes(currentTab)) {
+        localStorage.setItem('korin_desk_last_tab', currentTab);
+      }
+    } catch (_e) {}
+  }, [currentTab]);
   var _useStateDashboardCalendarMonth = useState(function () { return new Date().toISOString().slice(0, 7); }),
     _useStateDashboardCalendarMonth2 = _slicedToArray(_useStateDashboardCalendarMonth, 2),
     dashboardCalendarMonth = _useStateDashboardCalendarMonth2[0],
@@ -1445,6 +1458,10 @@ function AppleWorkstation() {
     _useStateFocusTask2 = _slicedToArray(_useStateFocusTask, 2),
     focusTask = _useStateFocusTask2[0],
     setFocusTask = _useStateFocusTask2[1];
+  var _useStateTaskDetailOpen = useState(false),
+    _useStateTaskDetailOpen2 = _slicedToArray(_useStateTaskDetailOpen, 2),
+    taskDetailOpen = _useStateTaskDetailOpen2[0],
+    setTaskDetailOpen = _useStateTaskDetailOpen2[1];
   var _useStateVersionActionMenuId = useState(null),
     _useStateVersionActionMenuId2 = _slicedToArray(_useStateVersionActionMenuId, 2),
     versionActionMenuId = _useStateVersionActionMenuId2[0],
@@ -9838,6 +9855,8 @@ function AppleWorkstation() {
     linkedDemandReturnRef.current = null;
     setInputOrigin(null);
     setCurrentTab(tab);
+    setFocusTask(tab === "wenyuan" ? {ts:Date.now()} : null);
+    window.scrollTo(0, 0);
     setSelectedInputCategory(inputCategory || null);
     setAdminCreateMode(null);
     setActiveItemPage(null);
@@ -9884,7 +9903,7 @@ function AppleWorkstation() {
     /*#__PURE__*/React.createElement("div", {
     className: "min-h-screen w-full flex flex-col items-center " + (currentTab === 'demand' && demandOverviewMode === 'plan' ? "pb-0" : "pb-16") + " bg-[#F3F6FB]"
   }, /*#__PURE__*/React.createElement("main", {
-    className: "w-full ".concat(currentTab === 'archive' ? 'max-w-[1500px]' : ['weekly', 'inbox', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'settings', 'meeting', 'library'].includes(currentTab) || currentTab === 'input' && (!selectedInputCategory || selectedInputCategory === '__demandBugWizard' || selectedInputCategory === '__affairMeetingWizard' || selectedInputCategory === '__dailyAffairWizard' || selectedInputCategory === '__quickNote' || selectedInputCategory === '__materialRecordWizard' || selectedInputCategory === '__versionSpecialWizard' || selectedInputCategory === '__aiAssistant' || isDemandCategory(selectedInputCategory) || selectedInputCategory === '\u884C\u653F' && adminCreateMode !== 'affair') ? 'max-w-[1440px]' : 'max-w-3xl', " px-4 mt-2 flex-1 ").concat(isSearchOpen ? 'pointer-events-none' : '')
+    className: "w-full ".concat(currentTab === 'archive' ? 'max-w-[1500px]' : ['weekly', 'inbox', 'review', 'analysis', 'goals', 'align', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'settings', 'meeting', 'library'].includes(currentTab) || currentTab === 'input' && (!selectedInputCategory || selectedInputCategory === '__demandBugWizard' || selectedInputCategory === '__affairMeetingWizard' || selectedInputCategory === '__dailyAffairWizard' || selectedInputCategory === '__quickNote' || selectedInputCategory === '__materialRecordWizard' || selectedInputCategory === '__versionSpecialWizard' || selectedInputCategory === '__aiAssistant' || isDemandCategory(selectedInputCategory) || selectedInputCategory === '\u884C\u653F' && adminCreateMode !== 'affair') ? 'max-w-[1440px]' : 'max-w-3xl', " px-4 mt-2 flex-1 ").concat(isSearchOpen ? 'pointer-events-none' : '')
   }, currentTab === 'input' && !selectedInputCategory && /*#__PURE__*/React.createElement("div", {
     className: "w-full min-h-[520px] flex flex-col items-center pt-14 pb-16 animate-scaleUp"
   }, /*#__PURE__*/React.createElement("h1", {
@@ -10389,9 +10408,17 @@ function AppleWorkstation() {
     type: "button",
     onClick: function onClick() { return saveAdminAffairDraft(true); },
     className: "text-[13px] font-normal text-[#86868B] hover:text-[#0071E3] transition-colors"
-  }, activeAdminAffairDraftId ? "更新草稿" : "暂存草稿")))), currentTab === 'archive' && renderDashboardHome(), ['weekly', 'inbox', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'settings', 'meeting', 'library'].includes(currentTab) && /*#__PURE__*/React.createElement("div", {
+  }, activeAdminAffairDraftId ? "更新草稿" : "暂存草稿")))), currentTab === 'archive' && renderDashboardHome(), ['weekly', 'inbox', 'review', 'analysis', 'goals', 'align', 'demand', 'business', 'intelligent', 'tech', 'admin', 'wenyuan', 'settings', 'meeting', 'library'].includes(currentTab) && /*#__PURE__*/React.createElement("div", {
     className: "space-y-6"
-  }, activeVersionPage ? renderVersionRecordDetail() : activeSpecialPage ? isAffairCatalogTab ? renderAdminSpecialDetail() :
+  }, !activeItemPage && !activeSpecialPage && !activeVersionPage && !activeSpecialManage &&
+    !['goals','align','analysis','wenyuan'].includes(currentTab) &&
+    React.createElement(window.KorinWork.Tabs, {tab:currentTab, go:openTopMenuHome}),
+    ['goals','align','analysis'].includes(currentTab) ? React.createElement(window.KorinWork.Workspace,{
+      key:currentTab,page:currentTab,go:openTopMenuHome,items:items,dict:metaDict,
+      openItem:function(it){openTopMenuHome('demand');setActiveItemPage(it);},
+      openVersion:function(no){openTopMenuHome('demand');setDemandOverviewMode('versions');setVersionTimelineViewMode('released_list');setFocusReleaseVersion({versionNo:no,ts:Date.now()});},
+      openTask:function(id){openTopMenuHome('wenyuan');setFocusTask({id:id,ts:Date.now()});}
+    }) : activeVersionPage ? renderVersionRecordDetail() : activeSpecialPage ? isAffairCatalogTab ? renderAdminSpecialDetail() :
     /*#__PURE__*/
     /* 专项二级页面 */
     React.createElement("div", {
@@ -10463,7 +10490,9 @@ function AppleWorkstation() {
       })));
     }))) : /*#__PURE__*/React.createElement("div", {
       className: "py-12 text-center text-xs text-[#86868B] bg-white rounded-2xl border border-[#E8E8ED]/60 shadow-[0_4px_24px_rgba(0,0,0,0.01)]"
-    }, "\u8BE5\u4E13\u9879\u6682\u65E0\u76F8\u5173", currentPageItemTypeName, "\u66F4\u65B0\u8BB0\u5F55")) : currentTab === 'weekly' && !activeItemPage && !activeSpecialManage && (window.DailyView || window.WeeklyReviewView) ? /*#__PURE__*/React.createElement(window.DailyView || window.WeeklyReviewView, {
+    }, "\u8BE5\u4E13\u9879\u6682\u65E0\u76F8\u5173", currentPageItemTypeName, "\u66F4\u65B0\u8BB0\u5F55")) : ['weekly','review'].includes(currentTab) && !activeItemPage && !activeSpecialManage && (window.DailyView || window.WeeklyReviewView) ? /*#__PURE__*/React.createElement(window.DailyView || window.WeeklyReviewView, {
+      key: currentTab, weekly: currentTab === 'review',
+      openReport: function () { openTopMenuHome('review'); },
       items: items,
       versionRecords: versionRecords,
       dailyAffairs: (items || []).filter(function (it) { return isWenyuanItem(it) && !isQuickNoteItem(it); }),
@@ -10591,7 +10620,9 @@ function AppleWorkstation() {
     }) : currentTab === 'meeting' ? renderMeetingCollabPage() : currentTab === 'wenyuan' ? (window.TaskView ? /*#__PURE__*/React.createElement(window.TaskView, {
       items: items,
       versionRecords: versionRecords,
-      focusTask: focusTask,
+      key: focusTask?.ts || 'tasks', focusTask: focusTask,
+      go: openTopMenuHome,
+      onDetailOpenChange: setTaskDetailOpen,
       onOpenItem: function (it) {
         if (!it) return;
         openTopMenuHome('demand');
@@ -11106,121 +11137,23 @@ function AppleWorkstation() {
     "aria-label": "底部悬浮导航",
     style: { position: 'fixed', bottom: '18px', left: '50%', transform: 'translateX(-50%)', zIndex: 90 },
     className: "lk-floating-dock flex items-center gap-2 rounded-full px-2.5 py-1.5"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "flex items-center gap-0.5"
-  }, /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    onClick: function onClick() {
-      openTopMenuHome('weekly');
-    },
-    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'weekly' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, /*#__PURE__*/React.createElement("svg", {
-    className: "h-3.5 w-3.5 shrink-0",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: "1.8",
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    viewBox: "0 0 24 24"
-  }, /*#__PURE__*/React.createElement("rect", {
-    x: "3",
-    y: "4",
-    width: "18",
-    height: "18",
-    rx: "2.5"
-  }), /*#__PURE__*/React.createElement("line", {
-    x1: "16",
-    y1: "2",
-    x2: "16",
-    y2: "6"
-  }), /*#__PURE__*/React.createElement("line", {
-    x1: "8",
-    y1: "2",
-    x2: "8",
-    y2: "6"
-  }), /*#__PURE__*/React.createElement("line", {
-    x1: "3",
-    y1: "10",
-    x2: "21",
-    y2: "10"
-  })), tr("Daily", "今日")), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    onClick: function onClick() {
-      openTopMenuHome('inbox');
-    },
-    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'inbox' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, /*#__PURE__*/React.createElement("svg", {
-    className: "h-3.5 w-3.5 shrink-0",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: "1.8",
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    viewBox: "0 0 24 24"
-  }, /*#__PURE__*/React.createElement("polyline", {
-    points: "22 12 16 12 14 15 10 15 8 12 2 12"
-  }), /*#__PURE__*/React.createElement("path", {
-    d: "M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
-  })), tr("Inbox", "收集箱")), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    onClick: function onClick() {
-      openTopMenuHome('demand');
-      setDemandOverviewMode('versions');
-    },
-    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'demand' && demandOverviewMode !== 'plan' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, /*#__PURE__*/React.createElement("svg", {
-    className: "h-3.5 w-3.5 shrink-0",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: "1.8",
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    viewBox: "0 0 24 24"
-  }, /*#__PURE__*/React.createElement("polygon", {
-    points: "12 2 2 7 12 12 22 7 12 2"
-  }), /*#__PURE__*/React.createElement("polyline", {
-    points: "2 17 12 22 22 17"
-  }), /*#__PURE__*/React.createElement("polyline", {
-    points: "2 12 12 17 22 12"
-  })), tr("Specs", "需求")), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    onClick: function onClick() {
-      openTopMenuHome('wenyuan');
-    },
-    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'wenyuan' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, /*#__PURE__*/React.createElement("svg", {
-    className: "h-3.5 w-3.5 shrink-0",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: "1.8",
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    viewBox: "0 0 24 24"
-  }, /*#__PURE__*/React.createElement("polyline", {
-    points: "9 11 12 14 22 4"
-  }), /*#__PURE__*/React.createElement("path", {
-    d: "M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"
-  })), tr("Task", "任务")), /*#__PURE__*/React.createElement("button", {
-    type: "button",
-    onClick: function onClick() {
-      openTopMenuHome('settings');
-    },
-    className: "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ".concat(currentTab === 'settings' && !isSearchOpen ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]' : 'font-medium text-[#64748B] hover:bg-[#F4F7FC] hover:text-[#0F172A]')
-  }, /*#__PURE__*/React.createElement("svg", {
-    className: "h-3.5 w-3.5 shrink-0",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: "1.8",
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    viewBox: "0 0 24 24"
-  }, /*#__PURE__*/React.createElement("circle", {
-    cx: "12",
-    cy: "12",
-    r: "3"
-  }), /*#__PURE__*/React.createElement("path", {
-    d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-  })), tr("Settings", "设置"))), /*#__PURE__*/React.createElement("span", {
+  }, React.createElement("div", { className:"flex items-center gap-0.5" },
+    [
+      ['weekly',tr('Today','今日'),'M4 5h16v15H4z M8 3v4m8-4v4M4 10h16M8 14h2m3 0h2',['inbox']],
+      ['wenyuan',tr('Tasks','任务'),'M20 12v8H4V4h11M9 10l3 3 9-9',['goals','align']],
+      ['demand',tr('Product','产品'),'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',[]],
+      ['review',tr('Review','复盘'),'M3 3v17h18M7 16v-5m5 5V6m5 10V9',['analysis']],
+      ['settings',tr('Settings','设置'),'M9 3h6l1 3 3 1 2 4-2 2 1 4-4 3-3-1-3 2-4-2v-3l-3-2v-4l3-2V5z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',[]]
+    ].map(function (entry) {
+      var active = (entry[0] === currentTab || entry[3].includes(currentTab)) && !isSearchOpen;
+      return React.createElement('button', {
+        key:entry[0],type:'button','aria-current':active?'page':undefined,
+        onClick:function () { openTopMenuHome(entry[0]); if(entry[0]==='demand') setDemandOverviewMode('versions'); },
+        className:'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all whitespace-nowrap ' +
+          (active ? 'bg-[#EEF3FE] text-[#0022AB] font-semibold' : 'text-[#64748B] hover:bg-[#F5F7FC]')
+      }, React.createElement('svg',{width:15,height:15,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,
+        strokeLinejoin:'round',strokeLinecap:'round'},React.createElement('path',{d:entry[2]})),entry[1]);
+    })), React.createElement("span", {
     className: "h-4 w-px bg-[#E2E8F4]"
   }), /*#__PURE__*/React.createElement("button", {
     type: "button",

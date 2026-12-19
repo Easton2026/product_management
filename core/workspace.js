@@ -1,0 +1,267 @@
+const fs = require('node:fs')
+const path = require('node:path')
+const { randomUUID } = require('node:crypto')
+
+const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }) }
+const clean = value => String(value ?? '').trim()
+const unwrap = result => result?.data ?? result
+const array = value => Array.isArray(value) ? value : []
+const taskFields = ['title', 'description', 'deadline', 'tags', 'stakeholders', 'quadrant', 'status',
+  'completedAt', 'meetingStage', 'materialsPending', 'okrId', 'okrName', 'milestoneId', 'teamMilestoneId']
+const taskValues = task => Object.fromEntries(taskFields.filter(key => task[key] !== undefined).map(key => [key, task[key]]))
+
+function createWorkspace(dir, pz, tasks) {
+  const file = path.join(dir, 'goal-workspace.json')
+  const running = new Set()
+  const remoteTasks = new Map()
+  const read = () => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { goals: [], milestones: [] }
+  function write(data) {
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(file + '.tmp', JSON.stringify(data, null, 2), { mode: 0o600 })
+    fs.renameSync(file + '.tmp', file)
+  }
+  async function once(key, run) {
+    if (running.has(key)) fail('正在同步，请稍候', 409)
+    running.add(key)
+    try { return await run() } finally { running.delete(key) }
+  }
+
+  // Remote aliases are resolved at the boundary. Local IDs never change on publication.
+  async function meta(year, offline) {
+    const errors = []
+    async function load(label, fn) {
+      if (offline) return null
+      try { return unwrap(await fn()) }
+      catch (e) { errors.push(label + '：' + e.message); return null }
+    }
+    const current = new Date().getFullYear()
+    const years = year ? [year] : [current, current + 1]
+    const [goals, team, ...personal] = await Promise.all([
+      load('个人目标', () => pz.listOkrs()),
+      load('主管目标', () => pz.listTeamMilestones()),
+      ...years.map(y => load(y + ' 年里程碑', () => pz.listMilestones({ year:y }))),
+    ])
+    const local = read()
+    function merge(remote, stored) {
+      const byId = new Map(stored.map(row => [row.remoteId || row.id, row]))
+      for (const row of array(remote)) {
+        if (!row?.id || row.deletedAt) continue
+        const old = byId.get(row.id)
+        byId.set(row.id, {
+          ...row, ...old, remoteId: row.id,
+          ...(!old?.dirty ? { [row.name ? 'name' : 'title']: row.name || row.title,
+            ...(row.name ? { weight: row.weight, description: row.description || '' } :
+              { year: row.year, quarter: row.quarter, status: row.status }) } : {})
+        })
+      }
+      return [...byId.values()]
+    }
+    const allOkrs = merge(goals, local.goals)
+    const okrs = allOkrs.filter(g => !year || !g.year || Number(g.year) === Number(year))
+    const milestones = merge(personal.flatMap(p=>array(p?.milestones || p)), local.milestones)
+      .filter(m => !year || Number(m.year) === year)
+      .map(m => ({ ...m, goalId: allOkrs.find(g => g.remoteId && g.remoteId === (m.goalId || m.okrId))?.id || m.goalId || m.okrId }))
+    const teamGoals = array(team?.okrs)
+    const teamMilestones = Array.isArray(team) ? team : teamGoals.flatMap(g =>
+      array(g.milestones).map(m => ({ ...m, okrId: g.okrId, okrName: g.okrName })))
+    return { ok: true, okrs, milestones, leader: team?.leader, teamMilestones, errors }
+  }
+  function save(body) {
+    const db = read()
+    const isGoal = body.kind === 'goal'
+    if (!isGoal && body.kind !== 'milestone') fail('未知类型')
+    const list = isGoal ? db.goals : db.milestones
+    const id = clean(body.id) || (isGoal ? 'kg_' : 'km_') + randomUUID()
+    const old = list.find(row => row.id === id)
+    const goalId = isGoal ? id : old?.goalId || clean(body.goalId)
+    if (!goalId || running.has('goal:' + goalId)) fail('请先选择目标或等同步结束')
+    const title = clean(isGoal ? body.name : body.title)
+    if (!title) fail('标题不能为空')
+    const row = { ...old, id, description: clean(body.description), dirty: true,
+      remoteId: old?.remoteId || (id.startsWith('kg_') || id.startsWith('km_') ? '' : id) }
+    if (isGoal) {
+      const weight = Number(body.weight)
+      if (!Number.isFinite(weight) || weight < 0 || weight > 100) fail('权重应为 0–100')
+      const goalYear = body.year !== undefined && body.year !== '' ? Number(body.year) : (old?.year ? Number(old.year) : undefined)
+      if (goalYear !== undefined && (!Number.isInteger(goalYear) || goalYear < 2000 || goalYear > 2200)) fail('请选择有效年度')
+      const krs = Array.isArray(body.krs)
+        ? body.krs.map(k => ({ text: clean(k?.text), deadline: clean(k?.deadline), metric: clean(k?.metric) })).filter(k => k.text || k.deadline || k.metric)
+        : (Array.isArray(old?.krs) ? old.krs : undefined)
+      Object.assign(row, { name: title, weight, ...(goalYear !== undefined ? { year: goalYear } : {}), result: clean(body.result), ...(krs !== undefined ? { krs } : {}), sourceId: old?.sourceId || clean(body.sourceId) })
+      if (!old && row.sourceId && list.some(g => g.sourceId === row.sourceId)) fail('已承接该主管目标，请在我的目标中编辑')
+      for (const m of array(body.selected)) {
+        const year = Number(m.year), quarter = Number(m.quarter)
+        if (!clean(m.title) || !clean(m.id) || !Number.isInteger(year) || year < 2000 || year > 2200 || ![1,2,3,4].includes(quarter)) fail('请检查所选里程碑')
+        if (!db.milestones.some(x => x.sourceId === m.id)) db.milestones.push({
+          id: 'km_' + randomUUID(), goalId, sourceId: clean(m.id), title: clean(m.title), year, quarter, events: [], dirty: true
+        })
+      }
+    } else {
+      const year = Number(body.year), quarter = Number(body.quarter)
+      if (!Number.isInteger(year) || year < 2000 || year > 2200 || ![1,2,3,4].includes(quarter)) fail('请选择年度和季度')
+      const status = body.status || old?.status || 'pending'
+      if (!['pending','in_progress','done'].includes(status)) fail('未知里程碑状态')
+      const events = Array.isArray(body.events)
+        ? body.events.map(ev => ({ at: clean(ev?.at) || new Date().toISOString(), text: clean(ev?.text) })).filter(ev => ev.text)
+        : [...(old?.events || [])]
+      if (clean(body.event)) events.unshift({ at: new Date().toISOString(), text: clean(body.event) })
+      const productKeys = Array.from(new Set(
+        (Array.isArray(body.productKeys) ? body.productKeys : (body.productKey ? [body.productKey] : []))
+          .map(clean).filter(Boolean)
+      ))
+      const productKey = productKeys[0] || ''
+      const krIndex = body.krIndex !== undefined ? (Number(body.krIndex) > 0 ? Number(body.krIndex) : '') : (old?.krIndex || '')
+      const rawProgress = body.progress !== undefined ? Number(body.progress) : (old?.progress !== undefined ? Number(old.progress) : (status === 'done' ? 100 : 0))
+      const progress = Number.isFinite(rawProgress) ? Math.max(0, Math.min(100, Math.round(rawProgress))) : 0
+      Object.assign(row, { goalId, year, quarter, title, events, productKey, productKeys, krIndex, progress, status, statusDirty: Boolean(old?.statusDirty || (body.statusChanged && status !== old?.status)) })
+    }
+    if (old) Object.assign(old, row)
+    else list.push(row)
+    write(db)
+    return { ok: true, data: row }
+  }
+  function recordRemote(list, row, result, pending = false) {
+    const remoteId = row.remoteId || unwrap(result)?.id
+    if (!remoteId) fail('未收到 PlanZeal ID，请刷新核对后再操作', 502)
+    const latest = read()
+    const target = latest[list].find(r => r.id === row.id)
+    Object.assign(target, { remoteId, dirty: pending, statusDirty: pending })
+    write(latest)
+    return remoteId
+  }
+  function publishGoal(id) {
+    if (!clean(id)) fail('缺少目标 ID')
+    return once('goal:' + id, async () => {
+      const db = read()
+      const goal = db.goals.find(g => g.id === id)
+      let remoteId = goal?.remoteId || id
+      if (!goal && id.startsWith('kg_')) fail('找不到个人目标')
+      if (goal?.dirty) {
+        const payload = { name: goal.name, weight: goal.weight, description: goal.description }
+        const res = goal.remoteId ? await pz.editOkr({ ...payload, id: goal.remoteId }) : await pz.addOkr(payload)
+        remoteId = recordRemote('goals', goal, res)
+      }
+      for (const m of db.milestones.filter(m => m.goalId === id && m.dirty)) {
+        const payload = { title: m.title, year: m.year, quarter: m.quarter, okr: remoteId }
+        const res = m.remoteId ? await pz.editMilestone({ ...payload, id: m.remoteId }) : await pz.addMilestone(payload)
+        const mid = recordRemote('milestones', m, res, m.statusDirty)
+        if (m.statusDirty) {
+          await pz.setMilestoneStatus({ id: mid, year: m.year, status: m.status.replace('_','-') })
+          recordRemote('milestones', { ...m, remoteId:mid }, res)
+        }
+      }
+      return { ok: true }
+    })
+  }
+  function deleteGoal(id) {
+    const cleanId = clean(id)
+    if (!cleanId) fail('缺少目标 ID')
+    return once('goal:' + cleanId, async () => {
+      const db = read()
+      const goal = db.goals.find(g => g.id === cleanId || g.remoteId === cleanId)
+      const remoteId = goal?.remoteId || (cleanId.startsWith('kg_') ? '' : cleanId)
+      if (remoteId) {
+        await pz.archiveOkr({ id: remoteId })
+      }
+      const matchIds = new Set([cleanId, goal?.id, remoteId].filter(Boolean))
+      db.goals = db.goals.filter(g => !matchIds.has(g.id) && !matchIds.has(g.remoteId))
+      db.milestones = db.milestones.filter(m => !matchIds.has(m.goalId))
+      write(db)
+      return { ok: true, id: cleanId, remoteArchived: Boolean(remoteId) }
+    })
+  }
+  function deleteMilestone(body = {}) {
+    const cleanId = clean(body.id)
+    if (!cleanId) fail('缺少季度目标 ID')
+    return once('milestone:' + cleanId, async () => {
+      const db = read()
+      const ms = db.milestones.find(m => m.id === cleanId || m.remoteId === cleanId)
+      const remoteId = ms?.remoteId || (cleanId.startsWith('km_') ? '' : cleanId)
+      if (remoteId) {
+        const confirmTitle = clean(body.title) || ms?.title || ''
+        if (!confirmTitle) fail('删除 PlanZeal 中的季度目标需要提供标题用于确认')
+        await pz.removeMilestone({ id: remoteId, title: confirmTitle, year: body.year || ms?.year })
+      }
+      const matchIds = new Set([cleanId, ms?.id, remoteId].filter(Boolean))
+      db.milestones = db.milestones.filter(m => !matchIds.has(m.id) && !matchIds.has(m.remoteId))
+      write(db)
+      return { ok: true, id: cleanId, remoteRemoved: Boolean(remoteId) }
+    })
+  }
+  function filterTasks(rows) {
+    const bound = new Set(tasks.list().map(t => t.pzTaskId).filter(Boolean))
+    remoteTasks.clear()
+    for (const row of rows) remoteTasks.set(row.id, row)
+    return rows.filter(row => !bound.has(row.id))
+  }
+  function stage(id) {
+    if (!clean(id)) fail('缺少任务 ID')
+    const existing = tasks.list().find(t => t.id === id || t.pzTaskId === id)
+    if (existing) return existing
+    const task = remoteTasks.get(id)
+    if (!task) fail('任务不可用，请刷新后重试', 404)
+    return tasks.stageRemote(task)
+  }
+  function reconcile({ id, remoteId }) {
+    const existing = tasks.list()
+    const task = existing.find(t => t.id === id)
+    if (!task?.pzUncertain || running.has('task:' + id)) fail('当前任务无需核对')
+    if (remoteId && (!remoteTasks.has(remoteId) || existing.some(t => t.pzTaskId === remoteId))) fail('该任务不存在或已关联')
+    return tasks.patch(id, { pzTaskId: remoteId || '', pzUncertain: false })
+  }
+  async function pull(id) {
+    const current = stage(id)
+    if (!current.pzTaskId) fail('未关联远端任务')
+    const latest = await pz.listTasks({ status:'all', unlimited:true })
+    const remote = array(unwrap(latest)).find(row => row.id === current.pzTaskId)
+    if (tasks.list().find(row => row.id === id)?.updatedAt !== current.updatedAt) fail('任务已更新，请重新确认拉取')
+    if (!remote || running.has('task:' + id)) fail('请先刷新任务并等待同步完成')
+    return tasks.patch(current.id, { ...taskValues(remote), pzSyncedAt: new Date().toISOString() })
+  }
+  function push(id) {
+    return once('task:' + id, async () => {
+      const t = stage(id)
+      if (t.id !== id) fail('请通过原任务操作')
+      const db = read()
+      const remote = (key, rows) => {
+        if (!key) return ''
+        const resolved = rows.find(row => row.id === key)?.remoteId || key
+        if (/^k[gm]_/.test(resolved)) fail('请先在「我的目标」推送关联目标和里程碑')
+        return resolved
+      }
+      const okr = remote(t.okrId, db.goals) || t.okrName || ''
+      const milestone = remote(t.milestoneId, db.milestones)
+      if (milestone && !okr) fail('请先选择里程碑所属目标')
+      let remoteId = t.pzTaskId
+      if (!remoteId) {
+        if (t.pzUncertain) fail('上次创建结果未确认，请核对 PlanZeal 后关联已有任务')
+        let added
+        try {
+          added = unwrap(await pz.addTask({ text: t.title, meeting: ['none','pending','scheduled'][t.meetingStage],
+            materials: t.materialsPending ? 'pending' : undefined }))
+        } catch (error) {
+          if (error.status !== 400) tasks.patch(id, { pzUncertain:true })
+          throw error
+        }
+        const created = added?.tasks || (Array.isArray(added) ? added : [added])
+        if (created.length !== 1 || !created[0]?.id) {
+          tasks.patch(id, { pzUncertain: true })
+          fail('创建结果不明确，已保留原任务，请核对 PlanZeal')
+        }
+        remoteId = created[0].id
+        // Save the mapping BEFORE subsequent requests, so retries only update.
+        tasks.patch(id, { pzTaskId: remoteId })
+      }
+      const patch = { id: remoteId, title: t.title, description: t.description || '', deadline: t.deadline || '',
+        tags: t.tags || [], stakeholders: t.stakeholders || [], okr, milestone, teamMilestone: t.teamMilestoneId || '' }
+      await pz.editTask(patch)
+      const q = ['urgent_important','important_not_urgent','urgent_not_important','not_urgent_not_important'].indexOf(t.quadrant)
+      if (q >= 0) await pz.moveQuadrant({ id: remoteId, quadrant: 'q' + (q + 1) })
+      await pz.toggleDone({ id: remoteId, done: t.status === 'done' })
+      tasks.patch(id, { pzSyncedAt: new Date().toISOString() })
+      return { ok: true, newTaskId: id, remoteId }
+    })
+  }
+  return { meta, save, publishGoal, deleteGoal, deleteMilestone, filterTasks, stage, pull, push, reconcile }
+}
+module.exports = { createWorkspace }

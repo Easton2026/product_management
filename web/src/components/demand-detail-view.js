@@ -182,6 +182,8 @@
     }
 
     const [subRequester, setSubRequester] = useState('');
+    const [editingRequester, setEditingRequester] = useState(false);
+    useEffect(() => { setEditingRequester(false); }, [item && item.id]);
     var _newSubTitle = useState('');
     var newSubTitle = _newSubTitle[0], setNewSubTitle = _newSubTitle[1];
 
@@ -714,29 +716,46 @@
           )
         ),
         h('div', { className: 'flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-[#64748B]' },
-          h('label', { className: 'flex items-center gap-2' },
-            tr('Requester', '提出人'),
+          h('div', { className: 'flex items-center gap-1.5' },
+            h('span', null, tr('Requester', '提出人')),
             readOnly
-              ? h('span', { className: 'font-medium text-[#334155]' }, meta.requester || tr('Not specified', '未填写'))
-              : h('input', {
-                  key: item.id + ':' + meta.requester,
-                  type: 'text', list: 'korin-requesters', defaultValue: meta.requester,
-                  placeholder: tr('Enter a name', '填写姓名'),
-                  className: 'h-7 w-36 rounded-lg border border-[#DCE5F5] bg-[#F8FAFD] px-2 text-[12px] font-medium text-[#0F172A] outline-none focus:bg-white focus:border-[#0022AB]',
-                  onKeyDown: function (e) {
-                    if (e.nativeEvent.isComposing) return;
-                    if (e.key === 'Escape') e.currentTarget.value = meta.requester;
-                    if (e.key === 'Enter' || e.key === 'Escape') {
-                      e.preventDefault();
-                      e.currentTarget.blur();
-                    }
-                  },
-                  onBlur: function (e) {
-                    const requester = e.currentTarget.value.trim();
-                    e.currentTarget.value = requester;
-                    if (requester !== meta.requester) saveFieldPatch({ requester }, {}, tr('Requester updated', '已更新提出人'));
-                  }
-                })
+              ? h('span', { className: meta.requester ? 'font-medium text-[#334155]' : 'text-[#94A3B8]' }, meta.requester || tr('None', '无'))
+              : (editingRequester
+                  ? h('input', {
+                      key: item.id + ':' + meta.requester,
+                      type: 'text',
+                      autoFocus: true,
+                      list: 'korin-requesters',
+                      defaultValue: meta.requester,
+                      placeholder: tr('Enter a name', '填写姓名'),
+                      className: 'h-6 w-32 rounded-md border border-[#0022AB] bg-white px-2 text-[12px] font-medium text-[#0F172A] outline-none',
+                      onKeyDown: function (e) {
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === 'Escape') {
+                          e.currentTarget.value = meta.requester;
+                          setEditingRequester(false);
+                          return;
+                        }
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                      },
+                      onBlur: function (e) {
+                        const requester = e.currentTarget.value.trim();
+                        e.currentTarget.value = requester;
+                        if (requester !== meta.requester) saveFieldPatch({ requester }, {}, tr('Requester updated', '已更新提出人'));
+                        setEditingRequester(false);
+                      }
+                    })
+                  : h('button', {
+                      type: 'button',
+                      onClick: function () { setEditingRequester(true); },
+                      title: tr('Click to edit requester', '点击修改提出人'),
+                      className: 'rounded-md px-1.5 py-0.5 -mx-1 transition cursor-pointer hover:bg-[#EEF3FE] hover:text-[#0022AB] ' + (
+                        meta.requester ? 'font-medium text-[#334155]' : 'text-[#94A3B8]'
+                      )
+                    }, meta.requester || tr('None', '无')))
           ),
           h('span', { className: 'tabular-nums' },
             tr('Created ', '创建时间 '),

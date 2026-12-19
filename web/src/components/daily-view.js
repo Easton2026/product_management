@@ -8,20 +8,10 @@
   var useMemo = React.useMemo;
   var useRef = React.useRef;
 
-  var WEEKDAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  var WEEKDAYS_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
-  var MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  var MONTHS_FULL_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function tr(en, zh) {
     return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
   }
 
-  var QUADRANT_SHORT_META = {
-    urgent_important: { short: 'Q1', label: 'Urgent & Important', bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' },
-    important_not_urgent: { short: 'Q2', label: 'Important', bg: '#EEF3FE', color: '#0022AB', border: '#C7D7FE' },
-    urgent_not_important: { short: 'Q3', label: 'Urgent', bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' },
-    not_urgent_not_important: { short: 'Q4', label: 'General', bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' }
-  };
 
   function pad2(n) {
     return n < 10 ? '0' + n : '' + n;
@@ -179,15 +169,14 @@
     var onAiMatchMeta = props.onAiMatchMeta || null;
     var onOpenMetaDict = props.onOpenMetaDict || null;
 
-    var api = window.CoreStudioDesktopApi || window.dshApi;
+    const api=window.KorinWork.editorApi();
+    const [meta,setMeta]=useState({okrs:[],milestones:[]});
+    const [quickGoal,setQuickGoal]=useState({});
+    useEffect(()=>{if(!props.weekly)api.pzMeta().then(setMeta).catch(e=>showToast(e.message))},[]);
     var now = useMemo(function () { return new Date(); }, []);
     var todayStr = useMemo(function () { return formatDateKey(now); }, [now]);
-    var isFriday = now.getDay() === 5;
     var weekInfo = useMemo(function () { return getIsoWeekInfo(now); }, [now]);
 
-    // Sub-view mode: 'daily' | 'weekly'
-    var _mode = useState('daily');
-    var mode = _mode[0], setMode = _mode[1];
 
     // In-place detail modal states (stay on Daily / Weekly without switching tabs)
     var _modalTask = useState(null); // { id, task }
@@ -198,10 +187,6 @@
     var modalVersionNo = _modalVersionNo[0], setModalVersionNo = _modalVersionNo[1];
     var _editingVersionModal = useState(null);
     var editingVersionModal = _editingVersionModal[0], setEditingVersionModal = _editingVersionModal[1];
-
-    // Friday banner dismiss state (per day)
-    var _fridayDismissed = useState(false);
-    var fridayDismissed = _fridayDismissed[0], setFridayDismissed = _fridayDismissed[1];
 
     // Tasks state
     var _tasks = useState([]);
@@ -214,8 +199,6 @@
     // Quick add state
     var _quickText = useState('');
     var quickText = _quickText[0], setQuickText = _quickText[1];
-    var _quickQuadrant = useState('auto'); // 'auto' | 'q1' | 'q2'
-    var quickQuadrant = _quickQuadrant[0], setQuickQuadrant = _quickQuadrant[1];
     var _adding = useState(false);
     var adding = _adding[0], setAdding = _adding[1];
     var inputRef = useRef(null);
@@ -253,7 +236,7 @@
       }
       if (!silent) setLoadingTasks(true);
       Promise.all([
-        api.localTaskList ? api.localTaskList().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
+        api.localTaskList ? api.localTaskList() : Promise.resolve({ data: [] }),
         api.pzListTasks ? api.pzListTasks('all').catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] }),
         api.pzListAssigned ? api.pzListAssigned().catch(function () { return { data: [] }; }) : Promise.resolve({ data: [] })
       ]).then(function (results) {
@@ -277,7 +260,8 @@
         setTasks(localList.concat(pzList));
         setAssignedTasks(assignedList);
         setLoadingTasks(false);
-      }).catch(function () {
+      }).catch(function (e) {
+        showToast(e.message);
         setLoadingTasks(false);
       });
     };
@@ -296,17 +280,14 @@
         return;
       }
       setAdding(true);
-      api.localTaskAdd(text).then(function (res) {
+      api.localTaskAdd(text,quickGoal).then(function (res) {
+        setQuickGoal({});
         var created = res && res.data;
         var postOps = [];
         if (created && created.id) {
           // Ensure today's deadline if user didn't specify a different date
           if (!created.deadline && api.localTaskEdit) {
             postOps.push(api.localTaskEdit({ id: created.id, deadline: todayStr }).catch(function () {}));
-          }
-          // Apply manual quadrant override if chosen
-          if (quickQuadrant !== 'auto' && api.localTaskMove) {
-            postOps.push(api.localTaskMove(created.id, quickQuadrant).catch(function () {}));
           }
         }
         return Promise.all(postOps).then(function () {
@@ -368,18 +349,11 @@
       });
     }, [tasks, todayStr]);
 
-    // Derived: Other active tasks count (for subtle hint)
-    var otherActiveCount = useMemo(function () {
-      var focusSet = {};
-      todayFocusTasks.forEach(function (t) { focusSet[t.id] = true; });
-      return tasks.filter(function (t) { return t && t.status !== 'done' && !focusSet[t.id]; }).length;
-    }, [tasks, todayFocusTasks]);
-
     // Derived: Completed Today
     var completedTodayTasks = useMemo(function () {
       return tasks.filter(function (t) {
         if (!t || t.status !== 'done') return false;
-        var stamp = String(t.completedAt || t.updatedAt || '').slice(0, 10);
+        var stamp = t.completedAt ? formatDateKey(new Date(t.completedAt)) : '';
         return stamp === todayStr;
       });
     }, [tasks, todayStr]);
@@ -570,7 +544,7 @@
       });
       var doneThisWeek = tasks.filter(function (t) {
         if (!t || t.status !== 'done') return false;
-        var stamp = String(t.completedAt || t.updatedAt || '').slice(0, 10);
+        var stamp = t.completedAt ? formatDateKey(new Date(t.completedAt)) : '';
         return stamp >= ws && stamp <= we;
       }).length;
       return { readyCount: readyCount, inProgCount: inProgCount, doneThisWeek: doneThisWeek };
@@ -696,26 +670,10 @@
     var renderInPlaceModals = function () {
       var portals = [];
 
-      // 1. Task Detail Modal
-      if (modalTask && window.TaskDetailModal) {
-        portals.push(h(window.TaskDetailModal, {
-          key: 'daily-task-modal',
-          open: true,
-          taskId: modalTask.id,
-          task: modalTask.task,
-          items: items,
-          versionRecords: versionRecords,
-          onClose: function () { setModalTask(null); },
-          onOpenDetails: function (t) {
-            var tid = t && t.id ? t.id : modalTask.id;
-            setModalTask(null);
-            onOpenTasks(tid);
-          },
-          onOpenItem: function (it) { openSpecModal(it); },
-          onOpenVersion: function (vNo) { openVersionModal(vNo); }
-        }));
+      if(modalTask) {
+        const task=modalTask.task || tasks.find(t=>t.id===modalTask.id);
+        portals.push(h(window.KorinWork.Summary,{key:'task',task:task || {id:modalTask.id,title:'任务信息正在读取'},close:()=>setModalTask(null),open:onOpenTasks}));
       }
-
       // 2. Spec Detail Modal
       if (liveModalSpec && window.DemandDetailView) {
         var specOverlay = h('div', {
@@ -848,10 +806,9 @@
     // ====================================================
     // Mode 2: Embedded Weekly Report View (100% reuse)
     // ====================================================
-    if (mode === 'weekly' && window.WeeklyReviewView) {
+    if (props.weekly && window.WeeklyReviewView) {
       return h('div', { className: 'w-full' },
         h(window.WeeklyReviewView, {
-          onBack: function () { setMode('daily'); },
           items: items,
           versionRecords: versionRecords,
           dailyAffairs: dailyAffairs,
@@ -873,104 +830,33 @@
     // ====================================================
     // Mode 1: Daily Focus Workspace
     // ====================================================
-    var isZh = Boolean(window.KorinI18n && window.KorinI18n.isZh());
-    var dateHeading = isZh
-      ? ((now.getMonth() + 1) + '月' + now.getDate() + '日 ' + WEEKDAYS_ZH[now.getDay()])
-      : (WEEKDAYS_EN[now.getDay()] + ', ' + MONTHS_EN[now.getMonth()] + ' ' + now.getDate());
-    var dateSub = isZh
-      ? (now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekInfo.weekKey)
-      : (MONTHS_FULL_EN[now.getMonth()] + ' ' + now.getDate() + ', ' + now.getFullYear() + ' · ' + weekInfo.weekKey);
-
-    return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pt-6 pb-28 space-y-6 animate-fadeIn' },
-      // 1. Editorial Header
-      h('header', { className: 'flex flex-wrap items-end justify-between gap-4' },
-        h('div', null,
-          h('div', { className: 'flex items-center gap-2.5' },
-            h('h1', { className: 'text-[26px] font-bold tracking-[-0.03em] text-[#0F172A]' }, dateHeading),
-            toast && h('span', { className: 'rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-semibold text-[#147A56]' }, toast)
-          ),
-          h('div', { className: 'mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-[#64748B] tabular-nums' },
-            h('span', null, dateSub),
-            h('span', { className: 'text-[#CBD5E1]' }, '·'),
-            h('span', null, tr(todayFocusTasks.length + ' focus', todayFocusTasks.length + ' 项今日聚焦')),
-            shippingRadar.length > 0 && h('span', { className: 'text-[#0022AB] font-medium' }, tr('· ' + shippingRadar.length + ' shipping soon', '· ' + shippingRadar.length + ' 项近期发版/验收')),
-            activeBlockers.length > 0 && h('span', { className: 'text-[#C2410C] font-medium' }, tr('· ' + activeBlockers.length + ' blocker' + (activeBlockers.length > 1 ? 's' : ''), '· ' + activeBlockers.length + ' 项卡点'))
-          )
-        ),
-
-        // Right-top Weekly Report trigger
-        h('div', { className: 'flex items-center gap-2' },
-          h('button', {
-            type: 'button',
-            onClick: function () { setMode('weekly'); },
-            className: 'inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold transition cursor-pointer ' + (
-              isFriday
-                ? 'border-[#0022AB] bg-[#0022AB] text-white shadow-[0_4px_14px_rgba(0,34,171,0.25)] hover:bg-[#00187A]'
-                : 'border-[#DCE4F2] bg-white text-[#334155] shadow-[0_2px_8px_rgba(15,23,42,0.03)] hover:border-[#0022AB]/40 hover:text-[#0022AB]'
-            )
-          },
-            h('svg', { className: 'h-3.5 w-3.5 shrink-0', fill: 'none', stroke: 'currentColor', strokeWidth: '2', strokeLinecap: 'round', strokeLinejoin: 'round', viewBox: '0 0 24 24' },
-              h('path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }),
-              h('polyline', { points: '14 2 14 8 20 8' }),
-              h('line', { x1: '16', y1: '13', x2: '8', y2: '13' }),
-              h('line', { x1: '16', y1: '17', x2: '8', y2: '17' })
-            ),
-            h('span', null, isFriday ? tr('Weekly Report · Friday', '本周周报 · 周五汇报') : tr('Weekly Report', '周报视图'))
-          )
-        )
-      ),
-
-      // 2. Friday Ritual Banner (auto-appears every Friday)
-      isFriday && !fridayDismissed && h('section', {
-        className: 'relative overflow-hidden rounded-[18px] border border-[#C7D7FE] bg-gradient-to-r from-[#EEF3FE] via-[#F5F8FF] to-white px-5 py-4 shadow-[0_6px_22px_rgba(0,34,171,0.06)]'
-      },
-        h('div', { className: 'flex flex-wrap items-center justify-between gap-4' },
-          h('div', { className: 'space-y-1' },
-            h('div', { className: 'flex items-center gap-2' },
-              h('span', { className: 'rounded-full bg-[#0022AB] px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase' }, tr('Friday Weekly Review', '周五周会汇报')),
-              h('span', { className: 'text-[11.5px] font-medium text-[#475569] tabular-nums' }, weekInfo.weekKey + ' · ' + weekInfo.weekStart + ' – ' + weekInfo.weekEnd)
-            ),
-            h('div', { className: 'text-[15px] font-bold text-[#0F172A]' }, tr('Your weekly review report is ready', '本周周会汇报已就绪')),
-            h('div', { className: 'text-[12px] text-[#475569] tabular-nums' },
-              tr(
-                weeklyPreviewStats.readyCount + ' shipping/UAT · ' + weeklyPreviewStats.inProgCount + ' in progress · ' + weeklyPreviewStats.doneThisWeek + ' tasks done this week',
-                '上线/可验收 ' + weeklyPreviewStats.readyCount + ' 项 · 进行中需求 ' + weeklyPreviewStats.inProgCount + ' 项 · 本周已完成待办 ' + weeklyPreviewStats.doneThisWeek + ' 项'
-              )
-            )
-          ),
-          h('div', { className: 'flex items-center gap-2' },
-            h('button', {
-              type: 'button',
-              onClick: function () { setMode('weekly'); },
-              className: 'inline-flex h-9 items-center gap-1.5 rounded-full bg-[#0022AB] px-4 text-[12.5px] font-semibold text-white shadow-[0_4px_12px_rgba(0,34,171,0.22)] hover:bg-[#00187A] transition cursor-pointer'
-            }, tr('Open Weekly Report →', '打开本周汇报 →')),
-            h('button', {
-              type: 'button',
-              onClick: function () { setFridayDismissed(true); },
-              className: 'rounded-full px-2.5 py-1.5 text-[11.5px] font-medium text-[#64748B] hover:bg-white/80 hover:text-[#334155] transition cursor-pointer'
-            }, tr('Dismiss', '收起'))
-          )
-        )
-      ),
-
+    function taskRow(t) {
+      const done=t.status==='done'
+      const linked=meta.milestones.find(m=>window.KorinModel.linked(m,t.milestoneId))?.title || window.KorinModel.goalFor(t,meta)?.name || t.okrName
+      return h('div',{className:'kw-check',key:t.id},
+        h('input',{type:'checkbox',checked:done,'aria-label':(done?'重新打开':'完成')+t.title,onChange:()=>handleToggleTask(t,!done)}),
+        h('button',{type:'button',onClick:()=>openTaskModal(t)},t.title),
+        !done && t.deadline && t.deadline<todayStr && h('small',{className:'kw-orange'},'逾期 '+t.deadline.slice(5)),
+        !done && t.quadrant==='urgent_important' && h('small',{className:'kw-orange'},tr('Urgent & Important','紧急重要')),
+        t.leaderName && h('small',null,t.leaderName+'指派'), linked && h('small',null,'◎ '+linked))
+    }
+    return h('div',{className:'kw kw-daily'},
+      toast && h('span',{role:'status'},toast),
       // 3. Full-width Quick Add Today Input Card
       h('form', {
         onSubmit: handleQuickAddToday,
-        className: 'rounded-[18px] border border-[#DCE4F2] bg-white p-3.5 shadow-[0_4px_20px_rgba(0,34,171,0.04)] focus-within:border-[#0022AB]/50 focus-within:shadow-[0_6px_24px_rgba(0,34,171,0.08)] transition-all'
-      },
-        h('div', { className: 'flex items-center gap-2.5' },
-          h('span', {
-            className: 'flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#EEF3FE] text-[16px] font-semibold text-[#0022AB]'
-          }, adding ? '·' : '+'),
+        className:'kw-compose'
+      }, h('span',{className:'kw-blue'},'+'),
           h('input', {
             ref: inputRef,
             type: 'text',
             value: quickText,
             disabled: adding,
             onChange: function (e) { setQuickText(e.target.value); },
-            placeholder: tr('Add a task for today and press Enter (e.g. Align CLI integration plan with engineering)...', '输入今日待办，回车直接生成（如：下午找研发对完 CLI 接入方案）...'),
+            placeholder:tr('Add a task for today and press Enter','输入今日待办，回车添加'),
             className: 'h-9 flex-1 bg-transparent text-[13.5px] font-medium text-[#0F172A] placeholder:font-normal placeholder:text-[#94A3B8] outline-none'
           }),
+          h(window.KorinWork.GoalPicker,{compact:true,meta:meta,task:quickGoal,change:setQuickGoal}),
           h('button', {
             type: 'submit',
             disabled: adding || !quickText.trim(),
@@ -980,149 +866,19 @@
                 : 'bg-[#0022AB] text-white hover:bg-[#00187A] cursor-pointer shadow-[0_2px_8px_rgba(0,34,171,0.2)]'
             )
           }, adding ? tr('Adding...', '生成中...') : tr('Add Today', '添加今日'))
-        ),
-        h('div', { className: 'mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F5F9] pt-2 pl-9' },
-          h('div', { className: 'flex items-center gap-1.5 text-[11px]' },
-            h('span', { className: 'text-[#94A3B8]' }, tr('Priority:', '象限:')),
-            [
-              { id: 'auto', label: tr('AI Auto', 'AI 自动') },
-              { id: 'q1', label: tr('Q1 Urgent & Important', 'Q1 紧急重要') },
-              { id: 'q2', label: tr('Q2 Important', 'Q2 重要') }
-            ].map(function (opt) {
-              var active = quickQuadrant === opt.id;
-              return h('button', {
-                key: opt.id,
-                type: 'button',
-                onClick: function () { setQuickQuadrant(opt.id); },
-                className: 'rounded-full px-2 py-0.5 text-[10.5px] font-medium transition cursor-pointer ' + (
-                  active
-                    ? 'bg-[#EEF3FE] text-[#0022AB] font-semibold'
-                    : 'text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#334155]'
-                )
-              }, opt.label);
-            })
-          ),
-          h('span', { className: 'text-[10.5px] text-[#94A3B8] tabular-nums' }, tr('Default due: Today (' + todayStr.slice(5) + ')', '默认截止：今天 (' + todayStr.slice(5) + ')'))
-        )
       ),
-
-      // 4. Bento Workspace (Top: Full-width Action Zone, Bottom: 3-Column PM Radar Grid)
-      h('div', { className: 'space-y-5' },
-
-        // ================= TOP: ACTION ZONE =================
-        h('div', { className: 'space-y-4 min-w-0' },
-
-          // Today's Focus List
-          h('section', { className: 'rounded-[18px] border border-[#E4EAF5] bg-white p-5 shadow-[0_4px_20px_rgba(0,34,171,0.03)] space-y-3.5' },
-            h('div', { className: 'flex items-center justify-between gap-2' },
-              h('div', { className: 'flex items-center gap-2' },
-                h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
-                h('h2', { className: 'text-[15px] font-bold tracking-[-0.01em] text-[#0F172A]' }, tr("Today's Focus", '今日聚焦')),
-                h('span', { className: 'rounded-full bg-[#EEF3FE] px-2 py-0.5 text-[11px] font-semibold text-[#0022AB] tabular-nums' }, todayFocusTasks.length)
-              )
-            ),
-
-            loadingTasks
-              ? h('div', { className: 'py-8 text-center text-[12px] text-[#94A3B8]' }, tr('Loading tasks...', '正在加载任务...'))
-              : todayFocusTasks.length === 0
-                ? h('div', { className: 'rounded-[12px] border border-dashed border-[#DFE6F3] bg-[#F8FAFD] py-9 text-center space-y-1' },
-                    h('div', { className: 'text-[13px] font-semibold text-[#334155]' }, tr('All clear for today', '今日待办已清空')),
-                    h('p', { className: 'text-[11.5px] text-[#94A3B8]' }, tr('Use the input above to add what you plan to tackle today', '可以在上方输入框直接记录今天要推进的事项'))
-                  )
-                : h('div', { className: 'divide-y divide-[#F1F5F9]' },
-                    todayFocusTasks.map(function (t) {
-                      var dl = t.deadline ? String(t.deadline).slice(0, 10) : '';
-                      var isOverdue = Boolean(dl && dl < todayStr);
-                      var isToday = Boolean(dl && dl === todayStr);
-                      var qMeta = QUADRANT_SHORT_META[t.quadrant] || QUADRANT_SHORT_META.important_not_urgent;
-                      var wBadges = getWaitingBadges(t);
-                      return h('div', {
-                        key: t.id,
-                        className: 'group flex items-start gap-3 py-3 first:pt-1 last:pb-1'
-                      },
-                        h('button', {
-                          type: 'button',
-                          title: tr('Mark as done', '标记完成'),
-                          onClick: function () { handleToggleTask(t, true); },
-                          className: 'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] border-[#CBD5E1] bg-white hover:border-[#0022AB] hover:bg-[#EEF3FE] transition cursor-pointer'
-                        }),
-                        h('div', { className: 'min-w-0 flex-1 space-y-1' },
-                          h('div', { className: 'flex flex-wrap items-center gap-1.5' },
-                            h('button', {
-                              type: 'button',
-                              onClick: function () { openTaskModal(t); },
-                              className: 'text-left text-[13.5px] font-semibold text-[#0F172A] hover:text-[#0022AB] transition leading-snug cursor-pointer'
-                            }, t.title || tr('Untitled Task', '未命名任务')),
-                            isOverdue && h('span', {
-                              className: 'rounded-full border border-[#FECDD3] bg-[#FFF1F2] px-1.5 py-0.5 text-[10px] font-semibold text-[#BE123C] tabular-nums'
-                            }, tr('Overdue ' + dl.slice(5), '逾期 ' + dl.slice(5))),
-                            isToday && h('span', {
-                              className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-1.5 py-0.5 text-[10px] font-semibold text-[#0022AB]'
-                            }, tr('Today', '今天')),
-                            t.quadrant === 'urgent_important' && h('span', {
-                              className: 'rounded-full border px-1.5 py-0.5 text-[10px] font-semibold',
-                              style: { backgroundColor: qMeta.bg, color: qMeta.color, borderColor: qMeta.border }
-                            }, 'Q1'),
-                            (t.__assigned || t.sourceAssignedId) && h('span', {
-                              className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309]'
-                            }, tr('Assigned', '领导指派') + ((t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName)) ? (' · ' + (t.leaderName || t.originalAssigned.leaderName)) : '')),
-                            wBadges.map(function (b, idx) {
-                              return h('span', {
-                                key: 'wb-' + idx,
-                                className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-medium text-[#B45309]'
-                              }, b);
-                            })
-                          ),
-                          t.description && h('div', {
-                            className: 'text-[11.5px] text-[#64748B] line-clamp-1'
-                          }, t.description)
-                        )
-                      );
-                    })
-                  )
-          ),
-
-          // Completed Today (collapsible)
-          completedTodayTasks.length > 0 && h('section', {
-            className: 'rounded-[16px] border border-[#E6ECF5] bg-white/80 px-4 py-3'
-          },
-            h('button', {
-              type: 'button',
-              onClick: function () { setShowCompleted(function (v) { return !v; }); },
-              className: 'flex w-full items-center justify-between text-left cursor-pointer'
-            },
-              h('div', { className: 'flex items-center gap-2' },
-                h('span', { className: 'text-[11px] text-[#94A3B8]' }, showCompleted ? '▾' : '▸'),
-                h('span', { className: 'text-[12.5px] font-semibold text-[#475569]' }, tr('Completed Today', '今日已完成')),
-                h('span', { className: 'rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10.5px] font-semibold text-[#047857] tabular-nums' }, completedTodayTasks.length)
-              ),
-              h('span', { className: 'text-[11px] text-[#94A3B8]' }, showCompleted ? tr('Hide', '收起') : tr('Show', '展开'))
-            ),
-            showCompleted && h('div', { className: 'mt-2.5 divide-y divide-[#F1F5F9] border-t border-[#F1F5F9] pt-2' },
-              completedTodayTasks.map(function (t) {
-                return h('div', { key: t.id, className: 'flex items-center gap-2.5 py-2' },
-                  h('button', {
-                    type: 'button',
-                    title: tr('Reopen task', '取消完成'),
-                    onClick: function () { handleToggleTask(t, false); },
-                    className: 'flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full bg-[#10B981] text-[10px] font-bold text-white cursor-pointer'
-                  }, '✓'),
-                  h('button', {
-                    type: 'button',
-                    onClick: function () { openTaskModal(t); },
-                    className: 'text-left text-[12.5px] text-[#94A3B8] line-through truncate hover:text-[#0022AB] transition cursor-pointer'
-                  }, t.title),
-                  (t.__assigned || t.sourceAssignedId) && h('span', {
-                    className: 'shrink-0 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#B45309]'
-                  }, tr('Assigned', '领导指派') + ((t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName)) ? (' · ' + (t.leaderName || t.originalAssigned.leaderName)) : ''))
-                );
-              })
-            )
-          )
-        ),
-
-        // ================= BOTTOM: 3-COLUMN PM RADAR ZONE =================
-        h('div', { className: 'grid grid-cols-1 gap-4 lg:grid-cols-3 items-start min-w-0' },
+      h('section',{className:'kw-card kw-focus'},
+        h('div',{className:'kw-row kw-between'},
+          h('div',{className:'kw-row'},h('b',{className:'kw-kpi'},todayFocusTasks.length),
+            h('div',null,h('h3',null,tr("Today's Focus","今日聚焦")),
+              h('small',null,tr('Done today ','今日完成 ')+completedTodayTasks.length+'　·　'+tr('In progress ','进行中 ')+tasks.filter(t=>t.status!=='done').length))),
+          h('button',{className:'kw-link',onClick:()=>onOpenTasks()},tr('All tasks →','全部任务 →'))),
+        loadingTasks ? h('small',null,tr('Loading…','读取中…')) : todayFocusTasks.length ? h('div',null,todayFocusTasks.map(taskRow)) :
+          h('small',null,tr('All clear for today','今日待办已清空')),
+        completedTodayTasks.length>0 && h('button',{className:'kw-row kw-between',onClick:()=>setShowCompleted(!showCompleted),'aria-expanded':showCompleted},
+          h('small',null,tr('Completed today','今日已完成')+'　'+completedTodayTasks.length),h('small',null,showCompleted?tr('Hide','收起'):tr('Show','展开'))),
+        showCompleted && completedTodayTasks.map(taskRow)),
+      h('div',{className:'kw-signals'},
 
           // Radar 1: Shipping & UAT (Today + next 3 days)
           h('section', { className: 'rounded-[18px] border border-[#E4EAF5] bg-white p-4 shadow-[0_4px_20px_rgba(0,34,171,0.03)] space-y-3 min-w-0' },
@@ -1251,7 +1007,6 @@
                     : tr('Show all (+' + (waitingTasks.length - RADAR_PREVIEW_LIMIT) + ')', '展开全部 (+' + (waitingTasks.length - RADAR_PREVIEW_LIMIT) + ')'))
                 )
           )
-        )
       ),
       renderInPlaceModals()
     );

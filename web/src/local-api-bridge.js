@@ -68,6 +68,8 @@
     });
   }
 
+  function pzDisabled() { return localStorage.getItem('korin_integration_pz_removed') === '1'; }
+
   var saveState = window.__coreStudioSaveState || { activePromise: null, pendingPayload: null };
   window.__coreStudioSaveState = saveState;
 
@@ -121,8 +123,8 @@
     generateWeeklyReview: function (payload) { return post('/ai/weekly-review', payload || {}); },
     polishWeeklyNotice: function (text) { return post('/ai/weekly-notice', { text: text }); },
     pzWhoami: function () { return request('/pz/whoami'); },
-    pzListTasks: function (status) { return request('/pz/tasks?status=' + encodeURIComponent(status || 'all')); },
-    pzListAssigned: function () { return request('/pz/assigned'); },
+    pzListTasks: function (status) { return pzDisabled() ? Promise.resolve({data:[]}) : request('/pz/tasks?status=' + encodeURIComponent(status || 'all')); },
+    pzListAssigned: function () { return pzDisabled() ? Promise.resolve({data:[]}) : request('/pz/assigned'); },
     pzAddTask: function (text) { return post('/pz/tasks/add', { text: text }); },
     pzToggleTask: function (id, done) { return post('/pz/tasks/toggle', { id: id, done: Boolean(done) }); },
     pzMoveTask: function (id, quadrant) { return post('/pz/tasks/move', { id: id, quadrant: quadrant }); },
@@ -133,11 +135,18 @@
     pzStepTask: function (payload) { return post('/pz/tasks/step', payload || {}); },
     pzRemoveTask: function (id) { return post('/pz/tasks/rm', { id: id }); },
     pzExecuteAction: function (payload) { return post('/pz/execute-action', payload || {}); },
-    pzMeta: function () { return request('/pz/meta'); },
+    pzMeta: function (year) { return request('/pz/meta?year=' + (Number(year) || '') + (pzDisabled() ? '&offline=1' : '')); },
+    goalSave: function (data) { return post('/goals/save', data); },
+    goalPublish: function (id) { return post('/goals/publish', { id }); },
+    goalDelete: function (id) { return post('/goals/delete', { id }); },
+    milestoneDelete: function (payload) { return post('/goals/milestone/delete', payload || {}); },
+    stageTask: function (id) { return post('/tasks/stage', { id }); },
+    reconcileTask: function (id, remoteId) { return post('/tasks/reconcile', { id, remoteId }); },
+    pullTask: function (id) { return post('/tasks/pull', { id }); },
     taskPromoteToPz: function (payload) { return post('/tasks/promote-to-pz', payload || {}); },
     taskConvertToLocal: function (payload) { return post('/tasks/convert-to-local', payload || {}); },
     localTaskList: function () { return request('/local-tasks'); },
-    localTaskAdd: function (text) { return post('/local-tasks/add', { text: text }); },
+    localTaskAdd: function (text, goal) { return post('/local-tasks/add', { text: text, goal: goal }); },
     localTaskAddSub: function (payload) { return post('/local-tasks/add-sub', payload || {}); },
     localTaskAdoptAssigned: function (task) { return post('/local-tasks/adopt-assigned', { task: task }); },
     localTaskToggle: function (id, done) { return post('/local-tasks/toggle', { id: id, done: Boolean(done) }); },

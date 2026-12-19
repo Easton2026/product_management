@@ -172,7 +172,8 @@ function createPzService() {
 
     async listTasks(options = {}) {
       const status = ['todo', 'done', 'all'].includes(options.status) ? options.status : 'all'
-      const args = ['task', 'list', '--status', status, '--limit', String(options.limit || 200)]
+      const args = ['task', 'list', '--status', status]
+      if (!options.unlimited) args.push('--limit', String(options.limit || 200))
       if (options.sort) args.push('--sort', String(options.sort))
       return runPz(args, 20_000)
     },
@@ -366,6 +367,15 @@ function createPzService() {
         throw Object.assign(new Error('里程碑状态只能是 pending / in-progress / done'), { status: 400 })
       }
       const args = ['okr', 'milestone', 'status', id, status]
+      if (payload.year) args.push('--year', String(payload.year))
+      return runPz(args, 20_000)
+    },
+
+    async removeMilestone(payload = {}) {
+      const id = String(payload.id || '').trim()
+      const title = String(payload.title || '').trim()
+      if (!id || !title) throw Object.assign(new Error('删除季度目标需要 id 和 title'), { status: 400 })
+      const args = ['okr', 'milestone', 'rm', id, '--confirm', title]
       if (payload.year) args.push('--year', String(payload.year))
       return runPz(args, 20_000)
     },

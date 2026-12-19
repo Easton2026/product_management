@@ -307,22 +307,10 @@
       onPromoteToSpec(row);
     };
 
-    return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pt-6 pb-28 space-y-5 animate-fadeIn' },
-      // 1. Header
-      h('header', { className: 'flex flex-wrap items-end justify-between gap-4' },
-        h('div', null,
-          h('div', { className: 'flex items-center gap-2.5' },
-            h('h1', { className: 'text-[26px] font-bold tracking-[-0.03em] text-[#0F172A]' }, tr('Inbox', '收集箱')),
-            h('span', { className: 'rounded-full bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#0022AB] tabular-nums' }, tr(openRows.length + ' open', openRows.length + ' 项待处理')),
-            toast && h('span', { className: 'rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-semibold text-[#147A56]' }, toast)
-          ),
-          h('p', { className: 'mt-1 text-[12.5px] text-[#64748B]' }, tr('Ideas, feedback & 1:1 talking points · capture quickly, promote to Task or Spec anytime', '灵感、反馈与 1:1 议题 · 随手记录，随时转为任务或需求'))
-        ),
-        h('button', {
-          type: 'button',
-          onClick: onOpenTasks,
-          className: 'text-[12px] font-medium text-[#64748B] hover:text-[#0022AB] transition cursor-pointer'
-        }, tr('Go to Task →', '前往任务列表 →'))
+    return h('div', { className: 'mx-auto w-full max-w-[1440px] px-5 pt-1 pb-28 space-y-5 animate-fadeIn' },
+      toast && ReactDOM && ReactDOM.createPortal && ReactDOM.createPortal(
+        h('div', { className: 'kw-toast', role: 'status' }, toast),
+        document.body
       ),
 
       // 2. Full-width Quick Capture Bar
@@ -517,12 +505,12 @@
                     className: 'group transition-colors ' + (r.resolved ? 'bg-[#FAFBFD] text-[#94A3B8]' : 'hover:bg-[#F8FAFE]')
                   },
                     // Checkbox
-                    h('td', { className: 'py-3 pl-3.5 pr-1 text-center align-top' },
+                    h('td', { className: 'py-3 pl-3.5 pr-1 text-center align-middle' },
                       h('button', {
                         type: 'button',
                         title: r.resolved ? '重新打开' : '标记已处理 / 聊完',
                         onClick: function () { handleToggleResolved(r); },
-                        className: 'mt-0.5 inline-flex h-[17px] w-[17px] items-center justify-center rounded-full border-[1.5px] transition cursor-pointer ' + (
+                        className: 'inline-flex h-[17px] w-[17px] items-center justify-center rounded-full border-[1.5px] transition cursor-pointer align-middle ' + (
                           r.resolved
                             ? 'border-[#10B981] bg-[#10B981] text-[10px] font-bold text-white'
                             : 'border-[#CBD5E1] bg-white hover:border-[#0022AB] hover:bg-[#EEF3FE]'
@@ -531,7 +519,7 @@
                     ),
 
                     // Type pill (click to cycle)
-                    h('td', { className: 'py-3 px-2 align-top' },
+                    h('td', { className: 'py-3 px-2 align-middle' },
                       h('button', {
                         type: 'button',
                         title: '点击切换类型（待聊 / 想法 / 反馈）',
@@ -542,7 +530,7 @@
                     ),
 
                     // Content & Inline Note
-                    h('td', { className: 'py-3 px-2.5 align-top space-y-1' },
+                    h('td', { className: 'py-3 px-2.5 align-middle' },
                       h('div', { className: 'flex flex-wrap items-center gap-1.5' },
                         h('span', {
                           className: 'font-semibold leading-snug ' + (r.resolved ? 'line-through text-[#94A3B8]' : 'text-[#0F172A]')
@@ -552,10 +540,15 @@
                         }, '已转 Task'),
                         r.promotedTo === 'spec' && h('span', {
                           className: 'rounded-full bg-[#EEF3FE] border border-[#C7D7FE] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#0022AB]'
-                        }, '已转 Spec')
+                        }, '已转 Spec'),
+                        !isEditingNote && !r.note && h('button', {
+                          type: 'button',
+                          onClick: function () { setEditingNoteId(r.id); setEditingNoteVal(''); },
+                          className: 'text-[11px] text-[#94A3B8] opacity-0 group-hover:opacity-100 hover:text-[#0022AB] transition cursor-pointer'
+                        }, '+ 补备注')
                       ),
                       isEditingNote
-                        ? h('div', { className: 'flex items-center gap-1.5 pt-0.5' },
+                        ? h('div', { className: 'mt-1.5 flex items-center gap-1.5' },
                             h('input', {
                               type: 'text',
                               autoFocus: true,
@@ -574,23 +567,17 @@
                               className: 'rounded-full bg-[#0022AB] px-2.5 py-0.5 text-[10.5px] font-semibold text-white cursor-pointer'
                             }, '保存')
                           )
-                        : h('div', null,
-                            r.note
-                              ? h('button', {
-                                  type: 'button',
-                                  onClick: function () { setEditingNoteId(r.id); setEditingNoteVal(r.note); },
-                                  className: 'text-left text-[11.5px] text-[#64748B] hover:text-[#0022AB] transition cursor-pointer'
-                                }, '结论/备注：' + r.note)
-                              : h('button', {
-                                  type: 'button',
-                                  onClick: function () { setEditingNoteId(r.id); setEditingNoteVal(''); },
-                                  className: 'text-[11px] text-[#94A3B8] opacity-0 group-hover:opacity-100 hover:text-[#0022AB] transition cursor-pointer'
-                                }, '+ 补结论/备注')
-                          )
+                        : (r.note && h('div', { className: 'mt-1' },
+                            h('button', {
+                              type: 'button',
+                              onClick: function () { setEditingNoteId(r.id); setEditingNoteVal(r.note); },
+                              className: 'text-left text-[11.5px] text-[#64748B] hover:text-[#0022AB] transition cursor-pointer'
+                            }, '结论/备注：' + r.note)
+                          ))
                     ),
 
                     // Person
-                    h('td', { className: 'py-3 px-2 align-top' },
+                    h('td', { className: 'py-3 px-2 align-middle' },
                       isEditingPerson
                         ? h('input', {
                             type: 'text',
@@ -621,12 +608,12 @@
                     ),
 
                     // Created date
-                    h('td', { className: 'py-3 px-2 align-top whitespace-nowrap' },
+                    h('td', { className: 'py-3 px-2 align-middle whitespace-nowrap' },
                       h('span', { className: 'text-[11px] text-[#94A3B8] tabular-nums' }, r.createdAt ? r.createdAt.slice(5) : '—')
                     ),
 
                     // Flow actions
-                    h('td', { className: 'py-3 pl-2 pr-3.5 align-top text-right whitespace-nowrap' },
+                    h('td', { className: 'py-3 pl-2 pr-3.5 align-middle text-right whitespace-nowrap' },
                       h('div', { className: 'inline-flex items-center gap-1' },
                         !r.resolved && h('button', {
                           type: 'button',

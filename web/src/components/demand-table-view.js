@@ -608,9 +608,7 @@
               h('th', { className: 'w-[82px] py-2.5 px-2' }, tr('Version', '版本')),
               h('th', { className: 'w-[86px] py-2.5 px-2 whitespace-nowrap' }, tr('System', '系统')),
               h('th', { className: 'min-w-[140px] py-2.5 px-2' }, tr('Module', '模块')),
-              h('th', { className: 'min-w-[130px] py-2.5 px-2' }, tr('Milestone', '里程碑')),
-              h('th', { className: 'w-[76px] py-2.5 px-2' }, tr('Quarter', '季度')),
-              h('th', { className: 'w-[114px] py-2.5 px-2 whitespace-nowrap' }, tr('Dispatch Date', '需求下发')),
+              h('th', { className: 'w-[108px] py-2.5 px-2 whitespace-nowrap' }, tr('Submitted', '提出时间')),
               h('th', { className: 'w-[108px] py-2.5 px-2 whitespace-nowrap' }, tr('UAT Date', '验收时间')),
               h('th', { className: 'w-[108px] py-2.5 pl-2 pr-3 whitespace-nowrap' }, tr('Release Date', '上线时间'))
             )
@@ -746,18 +744,6 @@
                           h('span', { className: 'tabular-nums' }, 'Blocker ' + blockerCount)
                         );
                       })()
-                    ),
-                    r.detail && h('div', {
-                      className: 'mt-0.5 text-[11px] text-[#64748B] line-clamp-1 ' + (isSub ? 'pl-5' : ''),
-                      title: r.detail
-                    }, r.detail),
-                    h('div', { className: 'mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#64748B] ' + (isSub ? 'pl-5' : '') },
-                      h('span', { className: 'max-w-[160px] truncate', title: r.meta.requester },
-                        tr('Requester ', '提出人 ') + (r.meta.requester || tr('—', '未填写'))),
-                      h('span', {
-                        className: 'whitespace-nowrap tabular-nums',
-                        title: r.meta.inferred ? tr('Derived from sub-spec ID', '根据子需求编号推算') : r.meta.created
-                      }, tr('Created ', '创建时间 ') + (r.meta.inferred ? '≈ ' : '') + (r.meta.created || tr('Unknown', '未记录')))
                     )
                   ),
 
@@ -831,37 +817,14 @@
                     : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
                 ),
 
-                // Milestone
-                h('td', { className: 'py-2.5 px-2 align-top' },
-                  r.milestone
-                    ? h('span', {
-                        title: r.milestone,
-                        className: 'inline-block max-w-[155px] truncate rounded-[6px] bg-[#F5F0FA] px-2 py-0.5 text-[10.5px] font-medium text-[#6B3FA0]'
-                      }, r.milestone.replace(/^中台\s*-\s*/, ''))
-                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
-                ),
-
-                // Quarter（强制不换行，避免 2027-Q2 折行）
+                // Submitted / Created Date
                 h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
-                  r.quarter
-                    ? h('span', { className: 'inline-block whitespace-nowrap rounded-[6px] bg-[#F1F5F9] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#475569] tabular-nums' }, r.quarter)
+                  r.meta && r.meta.created
+                    ? h('span', {
+                        title: r.meta.inferred ? tr('Derived from sub-spec ID', '根据子需求编号推算') : r.meta.created,
+                        className: 'text-[11px] text-[#64748B] tabular-nums'
+                      }, (r.meta.inferred ? '≈ ' : '') + r.meta.created)
                     : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
-                ),
-
-                // Dispatch Date (Inline Editable)
-                h('td', { className: 'py-2 px-2 align-top whitespace-nowrap' },
-                  window.KorinDateInput
-                    ? h(window.KorinDateInput, {
-                        value: r.dispatchDate || '',
-                        placeholder: '—',
-                        showIcon: 'hover',
-                        onChange: function (val) { onUpdateItem(r.id, { dispatch_date: val }); },
-                        className: 'h-[24px] w-[104px] rounded-[6px] border border-transparent bg-transparent px-1 -mx-1 text-[11px] hover:border-[#CBD5E7] hover:bg-white',
-                        valueClassName: r.dispatchDate ? 'font-medium text-[#4F46E5]' : 'text-[#94A3B8]'
-                      })
-                    : (r.dispatchDate
-                        ? h('span', { className: 'text-[11px] font-medium text-[#4F46E5] tabular-nums' }, r.dispatchDate)
-                        : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—'))
                 ),
 
                 // UAT Date
