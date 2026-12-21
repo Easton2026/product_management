@@ -358,6 +358,12 @@
     const [fullDetail,setFullDetail]=useState(false)
     const [newGoalTick,setNewGoalTick]=useState(0)
     const reload=()=>revise(v=>v+1)
+    // AI 助手/其他入口在后台改了任务后，重新拉取本页的任务数据
+    useEffect(()=>{
+      const onTasksChanged=()=>revise(v=>v+1)
+      window.addEventListener('korin-desk:tasks-changed', onTasksChanged)
+      return ()=>window.removeEventListener('korin-desk:tasks-changed', onTasksChanged)
+    },[])
     useEffect(()=>{
       let live=true
       setLoading(true);setError('')

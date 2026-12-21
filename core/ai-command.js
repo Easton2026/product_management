@@ -210,6 +210,7 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     '  { "type": "meeting_task", "taskId": "真实ID", "stage": "pending", "reason": "待约会议（none|pending|scheduled）" },',
     '  { "type": "materials_task", "taskId": "真实ID", "state": "pending", "reason": "待收材料（pending|received）" },',
     '  { "type": "step_task", "taskId": "真实ID", "stepAction": "add", "title": "补充步骤", "n": 1, "reason": "步骤增删/勾选（add|done|undo|rm）" },',
+    '  { "type": "progress_task", "taskId": "真实ID", "text": "12/21：已完成演示，收到修改稿并转给辉雄", "reason": "追加一条进度记录" },',
     '  { "type": "assign_task", "taskId": "真实ID", "to": "成员名（或none撤回）", "reason": "指派给团队成员" },',
     '  { "type": "remove_task", "taskId": "真实ID", "reason": "仅用户明确要求删除该任务时使用" },',
     '  { "type": "okr_add", "name": "OKR名称", "weight": 30, "description": "说明", "reason": "新增 OKR" },',
@@ -225,9 +226,10 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     "```",
     "",
     "动作严格白名单：",
-    "- 允许的动作类型：需求类（update_demand、create_demand）；本地任务类（create_local_task）；planZeal 任务类（create_task、complete_task、move_task、edit_task、block_task、meeting_task、materials_task、step_task、assign_task、remove_task）；planZeal OKR/里程碑类（okr_add、okr_edit、okr_archive、okr_restore、milestone_add、milestone_edit、milestone_status）；摘要类（digest_snapshot、digest_send）。",
+    "- 允许的动作类型：需求类（update_demand、create_demand）；本地任务类（create_local_task）；planZeal 任务类（create_task、complete_task、move_task、edit_task、block_task、meeting_task、materials_task、step_task、progress_task、assign_task、remove_task）；planZeal OKR/里程碑类（okr_add、okr_edit、okr_archive、okr_restore、milestone_add、milestone_edit、milestone_status）；摘要类（digest_snapshot、digest_send）。",
     "- 任务落库位置（强制默认规则）：**只要用户没有在指令中明确指定「planZeal / pz / 同步到 planZeal」，所有新建任务一律必须使用 create_local_task（本地任务）**，并在回复表格/文案中也明确写「本地任务」；仅当用户明确指明要写入 planZeal 时，才使用 create_task。",
     "- 严禁删除任何需求；仅当用户明确要求删除某条个人 Task 时才可输出 remove_task。",
+    "- 用户给出进展/进度记录时，必须用 progress_task 追加一条进度记录（text 保留用户原话里的日期/内容），不要只用文字描述「已记录」，也不要用 edit_task 改 description 代替；progress_task 只写入 Korin Desk 本地进度，不会同步到 planZeal。",
     "- 主管指派任务（planZeal 主管指派清单）为只读数据，**只能查询与分析，绝对不要对主管指派任务生成任何写动作**。",
     "- demandId 必须严格来自下方【当前需求清单】方括号里的 id；taskId 必须严格来自【planZeal 个人任务清单】方括号里的 id。",
     "- move_task 的 quadrant 只能是 \"q1\"（紧急且重要）| \"q2\"（重要不紧急）| \"q3\"（紧急不重要）| \"q4\"（常规事项）。",
@@ -777,6 +779,22 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem, i
       return;
     }
 
+    if (type === "progress_task") {
+      let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
+      if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      const text = String(act.text || act.progress || act.note || "").trim();
+      if (!target || !text) return;
+      cleanActions.push({
+        actionKey: `task_progress:${target.id}:${idx}`,
+        type: "progress_task",
+        taskId: String(target.id),
+        title: target.title,
+        text,
+        reason: String(act.reason || "").trim() || "追加进度记录",
+      });
+      return;
+    }
+
     if (type === "assign_task") {
       let target = act.taskId !== undefined ? taskById.get(String(act.taskId)) : null;
       if (!target && act.title) target = taskByTitle.get(String(act.title).trim().toLowerCase()) || null;
@@ -941,6 +959,18 @@ function parseAiCommandResponse(rawText) {
   return { reply: text, actions: [] };
 }
 
+// 合并给模型的任务上下文：
+// - 已绑定 pzTaskId 的本地任务，其 planZeal 孪生记录是同一个任务，不再重复列出；
+// - 已被采纳为本地副本的主管指派任务，也不再以只读指派任务重复列出。
+function mergeAiTaskContext(localTasks = [], pzTasks = [], assignedTasks = []) {
+  const locals = Array.isArray(localTasks) ? localTasks : [];
+  const boundPzIds = new Set(locals.map((t) => t && t.pzTaskId).filter(Boolean));
+  const adoptedAssignedIds = new Set(locals.map((t) => t && t.sourceAssignedId).filter(Boolean));
+  const pz = (Array.isArray(pzTasks) ? pzTasks : []).filter((t) => !boundPzIds.has(t && t.id));
+  const assigned = (Array.isArray(assignedTasks) ? assignedTasks : []).filter((t) => !adoptedAssignedIds.has(t && t.id));
+  return { tasks: [...locals, ...pz], assignedTasks: assigned };
+}
+
 module.exports = {
   VALID_SYSTEMS,
   VALID_STATUSES,
@@ -950,4 +980,5 @@ module.exports = {
   parseAiCommandResponse,
   sanitizeCommandPlan,
   extractJson,
+  mergeAiTaskContext,
 };

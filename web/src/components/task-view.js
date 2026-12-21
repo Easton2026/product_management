@@ -1464,6 +1464,13 @@
       api.pzMeta().then(setPzMeta).catch(e=>showToast(e.message));
     }, []);
 
+    // AI 助手/其他入口在后台改了任务数据后，重新拉取本页的任务、步骤、进度等。
+    useEffect(function () {
+      var onTasksChanged = function () { loadTasks(true); };
+      window.addEventListener('korin-desk:tasks-changed', onTasksChanged);
+      return function () { window.removeEventListener('korin-desk:tasks-changed', onTasksChanged); };
+    }, []);
+
     var activeTasks = useMemo(function () {
       return tasks.filter(function (t) { return t.status !== 'done'; });
     }, [tasks]);

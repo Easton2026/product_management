@@ -270,6 +270,13 @@
       loadTasks(false);
     }, []);
 
+    // AI 助手/其他入口改了任务后，重新拉取任务数据，避免界面停留在旧状态。
+    useEffect(function () {
+      var onTasksChanged = function () { loadTasks(true); };
+      window.addEventListener('korin-desk:tasks-changed', onTasksChanged);
+      return function () { window.removeEventListener('korin-desk:tasks-changed', onTasksChanged); };
+    }, []);
+
     // Quick add today's todo
     var handleQuickAddToday = function (e) {
       e.preventDefault();

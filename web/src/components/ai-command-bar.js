@@ -560,6 +560,7 @@
                     meeting_task: tr('Meeting', '待约会'),
                     materials_task: tr('Docs', '待收材料'),
                     step_task: tr('Step', '步骤'),
+                    progress_task: tr('Progress', '进度'),
                     assign_task: tr('Assign', '指派'),
                     remove_task: tr('Delete', '删除'),
                     okr_add: tr('New OKR', '新建 OKR'),

@@ -15,7 +15,7 @@ const { parseWecomSheet } = require('../core/wecom-sheet-parser.js')
 const { buildWecomDemandsXlsx } = require('../core/wecom-sheet-exporter.js')
 const { createMetaDictStore } = require('../core/meta-dict.js')
 const { extractJson, buildMatchPrompts, sanitizeAiResult, localFallbackMatch } = require('../core/meta-matcher.js')
-const { buildCommandPrompts, parseAiCommandResponse, sanitizeCommandPlan } = require('../core/ai-command.js')
+const { buildCommandPrompts, parseAiCommandResponse, sanitizeCommandPlan, mergeAiTaskContext } = require('../core/ai-command.js')
 const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbackSummary, sanitizeSummaryText } = require('../core/release-summary.js')
 const { createRoadmapStore } = require('../core/roadmap-store.js')
 const { createWeeklyReviewStore, buildWeeklyReviewPrompts, buildLocalWeeklyFallback, cleanParagraph } = require('../core/weekly-review-store.js')
@@ -313,8 +313,10 @@ export function createKorinDeskHandler(options = {}) {
     }
     const localTasks = localTaskStore.list().map(attachProgress)
     const pzTasks = (Array.isArray(pzTasksRes?.data) ? pzTasksRes.data : []).map(attachProgress)
-    const tasks = [...localTasks, ...pzTasks]
-    const assignedTasks = (Array.isArray(pzAssignedRes?.data) ? pzAssignedRes.data : []).map(attachProgress)
+    const assignedTasksRaw = (Array.isArray(pzAssignedRes?.data) ? pzAssignedRes.data : []).map(attachProgress)
+    // 已绑定到本地任务的 planZeal 孪生记录、已被采纳的指派任务不再重复喂给模型，
+    // 否则模型会把同一条任务误判成两条重复记录。
+    const { tasks, assignedTasks } = mergeAiTaskContext(localTasks, pzTasks, assignedTasksRaw)
     const prompts = buildCommandPrompts({
       instruction,
       currentPlan: body.currentPlan || null,
@@ -698,6 +700,9 @@ export function createKorinDeskHandler(options = {}) {
         return isLocal
           ? localTaskStore.stepAction({ id: taskId, action: action.stepAction || action.action, title: action.title, n: action.n })
           : await pzService.stepAction({ id: taskId, action: action.stepAction || action.action, title: action.title, n: action.n, hours: action.hours })
+      case 'progress_task':
+        // 进度记录只保存在 Korin Desk 本地（pz 没有对应概念），本地任务和 pz 任务都可以追加。
+        return taskProgressStore.add({ taskId, text: action.text })
       case 'assign_task':
         return await pzService.assignTask({ id: taskId, to: action.to })
       case 'remove_task':
