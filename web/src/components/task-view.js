@@ -183,6 +183,7 @@
     var onPreviewAttachment = props.onPreviewAttachment;
     var allItems = Array.isArray(props.items) ? props.items : [];
     var versionRecords = Array.isArray(props.versionRecords) ? props.versionRecords : [];
+    var metaDict = props.metaDict || {};
     var taskLinks = props.taskLinks || {};
     var onSetTaskLinks = props.onSetTaskLinks || function () {};
     var onOpenItem = props.onOpenItem || function () {};
@@ -202,6 +203,8 @@
     var progressOpenTick = _progressOpenTick[0], setProgressOpenTick = _progressOpenTick[1];
     var _addingSub = useState(false);
     var addingSub = _addingSub[0], setAddingSub = _addingSub[1];
+    var _linkModalOpen = useState(false);
+    var linkModalOpen = _linkModalOpen[0], setLinkModalOpen = _linkModalOpen[1];
     useEffect(function () {
       if (!actionMenuOpen) return;
       function onDown(e) {
@@ -346,6 +349,34 @@
     var linkedDemandIds = Array.isArray(taskLinks.linkedDemandIds)
       ? taskLinks.linkedDemandIds
       : (Array.isArray(task.linkedDemandIds) ? task.linkedDemandIds : []);
+    var linkedMilestones = Array.isArray(taskLinks.linkedMilestones) ? taskLinks.linkedMilestones.filter(Boolean) : [];
+    var milestoneOptions = useMemo(function () {
+      var seen = {};
+      var out = [];
+      var pushMs = function (system, name, quarter) {
+        var n = String(name || '').trim();
+        if (!n) return;
+        var sys = String(system || '').trim();
+        var key = sys ? (sys + ' · ' + n) : n;
+        if (seen[key]) return;
+        seen[key] = true;
+        out.push({ key: key, title: n, system: sys, quarter: String(quarter || '').trim() });
+      };
+      var bySys = (metaDict && metaDict.milestonesBySystem) || {};
+      Object.keys(bySys).forEach(function (sys) {
+        var list = Array.isArray(bySys[sys]) ? bySys[sys] : [];
+        list.forEach(function (m) {
+          if (typeof m === 'string') pushMs(sys, m, '');
+          else if (m && m.name) pushMs(sys, m.name, m.quarter || '');
+        });
+      });
+      allItems.forEach(function (it) {
+        if (it && it.demand_fields && it.special) {
+          pushMs(it.demand_fields.system || it.tags || '', it.special, it.demand_fields.wecom_quarter || '');
+        }
+      });
+      return out;
+    }, [metaDict, allItems]);
 
     var demandItems = allItems.filter(function (it) {
       if (!it || !it.id) return false;
@@ -546,9 +577,9 @@
                     }, tr('+ Add task context or notes...','＋ 添加任务背景或备注')))
           ),
 
-          // Sub-tasks Card (1-level standalone sub-tasks, plus legacy checklist if present)
-          (!task.parentId || legacySteps.length > 0) && h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3.5' },
-            !task.parentId && h('div', { className: 'space-y-3' },
+          // Sub-tasks Card (1-level standalone sub-tasks)
+          !task.parentId && h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3.5' },
+            h('div', { className: 'space-y-3' },
               h('div', { className: 'flex items-center justify-between gap-2' },
                 h('div', { className: 'flex items-center gap-2' },
                   h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
@@ -663,39 +694,11 @@
                       className: 'h-9 rounded-full bg-[#0022AB] px-4 text-[12px] font-semibold text-white hover:bg-[#00187A] disabled:opacity-40 transition cursor-pointer'
                     }, tr('Add','添加'))
                   )
-                : (childTasks.length === 0 && legacySteps.length === 0 && h('button', {
+                : (childTasks.length === 0 && h('button', {
                     type: 'button',
                     onClick: function () { setAddingSub(true); },
                     className: 'w-full rounded-[12px] border border-dashed border-[#CBD5E1] px-3.5 py-2.5 text-left text-[12.5px] text-[#94A3B8] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
                   }, tr('+ Add sub-task', '+ 添加子任务')))
-            ),
-            legacySteps.length > 0 && h('div', { className: (!task.parentId ? 'border-t border-[#F1F5F9] pt-3.5 ' : '') + 'space-y-2' },
-              h('div', { className: 'text-[12px] font-semibold text-[#64748B]' },
-                'Checklist (' + legacySteps.filter(function (s) { return s.done || s.completed; }).length + '/' + legacySteps.length + ')'
-              ),
-              legacySteps.map(function (st, idx) {
-                var stepDone = Boolean(st.done || st.completed);
-                var stDl = formatDeadline(st.deadline);
-                return h('div', { key: st.id || idx, className: 'group flex items-center justify-between gap-2 rounded-[10px] bg-[#F8FAFC] px-3 py-2' },
-                  h('label', { className: 'flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer' },
-                    h('input', {
-                      type: 'checkbox',
-                      checked: stepDone,
-                      onChange: function () { onStepAction({ id: task.id, action: stepDone ? 'undo' : 'done', n: idx + 1 }); },
-                      className: 'h-3.5 w-3.5 shrink-0 rounded accent-[#0022AB] cursor-pointer'
-                    }),
-                    h('span', { className: 'truncate text-[12.5px] ' + (stepDone ? 'line-through text-[#94A3B8]' : 'text-[#334155]') }, st.title || st.text || '')
-                  ),
-                  h('div', { className: 'flex items-center gap-1.5 shrink-0' },
-                    stDl && h('span', { className: 'text-[11px] text-[#94A3B8] tabular-nums' }, stDl.text),
-                    h('button', {
-                      type: 'button',
-                      onClick: function () { onStepAction({ id: task.id, action: 'rm', n: idx + 1 }); },
-                      className: 'opacity-0 group-hover:opacity-100 text-[12px] text-[#94A3B8] hover:text-[#DC2626] px-1 cursor-pointer'
-                    }, '×')
-                  )
-                );
-              })
             )
           ),
 
@@ -948,96 +951,106 @@
             )
           ),
 
-          // Linked Release & Specs Card (Direct inline actions — no +Link button)
+          // Related Links Card (Collapsed by default; click + 添加 to open 3-tab picker modal)
           h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
-            h('div', { className: 'flex items-center gap-2' },
-              h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
-              h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Linked Release & Specs','关联版本与需求'))
+            h('div', { className: 'flex items-center justify-between gap-2' },
+              h('div', { className: 'flex items-center gap-2' },
+                h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
+                h('h2', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Related Links','关联其他信息'))
+              ),
+              h('button', {
+                type: 'button',
+                onClick: function () { setLinkModalOpen(true); },
+                className: 'rounded-full border border-[#DCE4F2] bg-white px-2.5 py-0.5 text-[11.5px] font-medium text-[#475569] hover:border-[#0022AB] hover:text-[#0022AB] transition cursor-pointer'
+              }, tr('+ Add', '+ 添加'))
             ),
-            (linkedVersions.length > 0 || linkedSpecs.length > 0) && h('div', { className: 'space-y-1.5' },
-              linkedVersions.map(function (lv) {
-                var lvKey = String(lv.id || lv.versionNo);
-                var lvLabel = String(lv.versionNo || lv.id);
-                return h('div', {
-                  key: lvKey,
-                  className: 'group flex items-center justify-between gap-2 rounded-[10px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2 hover:border-[#C7D7FE] hover:bg-[#F5F8FF]/60 transition'
-                },
-                  h('button', {
-                    type: 'button',
-                    onClick: function () { onOpenVersion(lvLabel); },
-                    className: 'flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer'
-                  },
-                    h('span', { className: 'shrink-0 rounded bg-[#EEF3FE] px-1.5 py-0.5 text-[10px] font-semibold text-[#0022AB]' }, 'Release'),
-                    h('span', { className: 'truncate text-[12.5px] font-medium text-[#0F172A] group-hover:text-[#0022AB]' }, lvLabel)
-                  ),
-                  h('button', {
-                    type: 'button',
-                    title: 'Unlink release',
-                    onClick: function () {
-                      var nextVers = linkedVersions.filter(function (x) { return String(x.id || x.versionNo) !== lvKey; });
-                      onSetTaskLinks(task.id, { linkedVersions: nextVers, linkedDemandIds: linkedDemandIds });
+            (linkedMilestones.length > 0 || linkedVersions.length > 0 || linkedSpecs.length > 0)
+              ? h('div', { className: 'space-y-1.5' },
+                  linkedMilestones.map(function (msKey) {
+                    return h('div', {
+                      key: 'ms-' + msKey,
+                      className: 'group flex items-center justify-between gap-2 rounded-[10px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2'
                     },
-                    className: 'opacity-0 group-hover:opacity-100 px-1 text-[12px] text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
-                  }, '×')
-                );
-              }),
-              linkedSpecs.map(function (sp) {
-                return h('div', {
-                  key: sp.id,
-                  className: 'group flex items-center justify-between gap-2 rounded-[10px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2 hover:border-[#C7D7FE] hover:bg-[#F5F8FF]/60 transition'
-                },
-                  h('button', {
-                    type: 'button',
-                    onClick: function () { onOpenItem(sp); },
-                    className: 'flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer'
-                  },
-                    h('span', { className: 'shrink-0 rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#475569]' }, 'Spec'),
-                    h('span', { className: 'truncate text-[12.5px] font-medium text-[#1E293B] group-hover:text-[#0022AB]' }, sp.title)
-                  ),
-                  h('button', {
-                    type: 'button',
-                    title: 'Unlink spec',
-                    onClick: function () {
-                      var nextIds = linkedDemandIds.filter(function (x) { return String(x) !== String(sp.id); });
-                      onSetTaskLinks(task.id, { linkedVersions: linkedVersions, linkedDemandIds: nextIds });
+                      h('div', { className: 'flex min-w-0 flex-1 items-center gap-2' },
+                        h('span', { className: 'shrink-0 rounded bg-[#F5F0FA] px-1.5 py-0.5 text-[10px] font-semibold text-[#6B3FA0]' }, tr('Milestone', '里程碑')),
+                        h('span', { className: 'truncate text-[12.5px] font-medium text-[#1E293B]', title: msKey }, msKey)
+                      ),
+                      h('button', {
+                        type: 'button',
+                        title: tr('Unlink milestone', '取消关联'),
+                        onClick: function () {
+                          var nextMs = linkedMilestones.filter(function (x) { return x !== msKey; });
+                          onSetTaskLinks(task.id, { linkedMilestones: nextMs, linkedVersions: linkedVersions, linkedDemandIds: linkedDemandIds });
+                        },
+                        className: 'opacity-0 group-hover:opacity-100 px-1 text-[12px] text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
+                      }, '×')
+                    );
+                  }),
+                  linkedVersions.map(function (lv) {
+                    var lvKey = String(lv.id || lv.versionNo);
+                    var lvLabel = String(lv.versionNo || lv.id);
+                    return h('div', {
+                      key: lvKey,
+                      className: 'group flex items-center justify-between gap-2 rounded-[10px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2 hover:border-[#C7D7FE] hover:bg-[#F5F8FF]/60 transition'
                     },
-                    className: 'opacity-0 group-hover:opacity-100 px-1 text-[12px] text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
-                  }, '×')
-                );
-              })
-            ),
-            h('div', { className: 'space-y-1.5' },
-              SelectComp && linkableVersions.length > 0 && h(SelectComp, {
-                value: '',
-                placeholder: '+ Link a release...',
-                options: linkableVersions.map(function (v) {
-                  var vName = String(v.version_no || (v.fields && v.fields.version_no) || '').trim();
-                  return { value: String(v.id), label: vName || String(v.id) };
-                }),
-                onChange: function (nextVid) {
-                  if (!nextVid) return;
-                  var foundVer = versionRecords.find(function (v) { return String(v.id) === String(nextVid); });
-                  var vNo = foundVer ? String(foundVer.version_no || (foundVer.fields && foundVer.fields.version_no) || '').trim() : '';
-                  var nextVers = linkedVersions.concat([{ id: String(nextVid), versionNo: vNo || String(nextVid) }]);
-                  onSetTaskLinks(task.id, { linkedVersions: nextVers, linkedDemandIds: linkedDemandIds });
-                },
-                className: 'h-8 w-full rounded-[9px] border border-dashed border-[#CBD5E1] bg-white px-2.5 text-[11.5px] font-medium text-[#64748B] hover:border-[#0022AB]/40 hover:text-[#0022AB] cursor-pointer'
-              }),
-              SelectComp && linkableSpecs.length > 0 && h(SelectComp, {
-                value: '',
-                placeholder: '+ Link a spec...',
-                options: linkableSpecs.map(function (sp) {
-                  var sysLabel = window.KorinSystems ? window.KorinSystems.getSystemMeta(sp.tags).label : (sp.tags || '');
-                  return { value: String(sp.id), label: (sysLabel ? '[' + sysLabel + '] ' : '') + sp.title };
-                }),
-                onChange: function (sid) {
-                  if (!sid) return;
-                  var nextIds = linkedDemandIds.concat([sid]);
-                  onSetTaskLinks(task.id, { linkedVersions: linkedVersions, linkedDemandIds: nextIds });
-                },
-                className: 'h-8 w-full rounded-[9px] border border-dashed border-[#CBD5E1] bg-white px-2.5 text-[11.5px] font-medium text-[#64748B] hover:border-[#0022AB]/40 hover:text-[#0022AB] cursor-pointer'
-              })
-            )
+                      h('button', {
+                        type: 'button',
+                        onClick: function () { onOpenVersion(lvLabel); },
+                        className: 'flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer'
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#EEF3FE] px-1.5 py-0.5 text-[10px] font-semibold text-[#0022AB]' }, tr('Release', '版本')),
+                        h('span', { className: 'truncate text-[12.5px] font-medium text-[#0F172A] group-hover:text-[#0022AB]' }, lvLabel)
+                      ),
+                      h('button', {
+                        type: 'button',
+                        title: tr('Unlink release', '取消关联'),
+                        onClick: function () {
+                          var nextVers = linkedVersions.filter(function (x) { return String(x.id || x.versionNo) !== lvKey; });
+                          onSetTaskLinks(task.id, { linkedMilestones: linkedMilestones, linkedVersions: nextVers, linkedDemandIds: linkedDemandIds });
+                        },
+                        className: 'opacity-0 group-hover:opacity-100 px-1 text-[12px] text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
+                      }, '×')
+                    );
+                  }),
+                  linkedSpecs.map(function (sp) {
+                    return h('div', {
+                      key: sp.id,
+                      className: 'group flex items-center justify-between gap-2 rounded-[10px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2 hover:border-[#C7D7FE] hover:bg-[#F5F8FF]/60 transition'
+                    },
+                      h('button', {
+                        type: 'button',
+                        onClick: function () { onOpenItem(sp); },
+                        className: 'flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer'
+                      },
+                        h('span', { className: 'shrink-0 rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#475569]' }, tr('Spec', '需求')),
+                        h('span', { className: 'truncate text-[12.5px] font-medium text-[#1E293B] group-hover:text-[#0022AB]' }, sp.title)
+                      ),
+                      h('button', {
+                        type: 'button',
+                        title: tr('Unlink spec', '取消关联'),
+                        onClick: function () {
+                          var nextIds = linkedDemandIds.filter(function (x) { return String(x) !== String(sp.id); });
+                          onSetTaskLinks(task.id, { linkedMilestones: linkedMilestones, linkedVersions: linkedVersions, linkedDemandIds: nextIds });
+                        },
+                        className: 'opacity-0 group-hover:opacity-100 px-1 text-[12px] text-[#94A3B8] hover:text-[#DC2626] transition cursor-pointer'
+                      }, '×')
+                    );
+                  })
+                )
+              : h('div', { className: 'text-[12px] text-[#94A3B8]' }, tr('No related links yet.', '暂无关联信息')),
+            linkModalOpen && h(RelatedLinksModal, {
+              milestoneOptions: milestoneOptions,
+              versionRecords: versionRecords,
+              allItems: allItems,
+              linkedMilestones: linkedMilestones,
+              linkedVersions: linkedVersions,
+              linkedDemandIds: linkedDemandIds,
+              onClose: function () { setLinkModalOpen(false); },
+              onSave: function (patch) {
+                onSetTaskLinks(task.id, patch);
+                setLinkModalOpen(false);
+              }
+            })
           ),
 
           // Deliverables Card
@@ -1945,6 +1958,7 @@
               onAddSubTask: handleAddSubTask,
               items: allItems,
               versionRecords: versionRecords,
+              metaDict: props.metaDict || {},
               taskLinks: linksMap[selectedTask.id] || {},
               onSetTaskLinks: function (taskId, linkPatch) {
                 setLinksMap(function (prev) {
@@ -2214,6 +2228,7 @@
       var attachments = attachmentsMap[task.id] || [];
       var links = linksMap[task.id] || {};
       var linkedDemandIds = Array.isArray(links.linkedDemandIds) ? links.linkedDemandIds : (Array.isArray(task.linkedDemandIds) ? task.linkedDemandIds : []);
+      var linkedMilestones = Array.isArray(links.linkedMilestones) ? links.linkedMilestones.filter(Boolean) : [];
       var linkedSpecs = linkedDemandIds.map(function (did) {
         return items.find(function (it) { return it && String(it.id) === String(did); });
       }).filter(Boolean);
@@ -2276,7 +2291,7 @@
                 : h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No notes yet.', '暂无说明'))
             ),
 
-            // Sub-tasks & Checklist Card
+            // Sub-tasks Card
             h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
               h('div', { className: 'flex items-center justify-between gap-2' },
                 h('div', { className: 'flex items-center gap-2' },
@@ -2310,26 +2325,7 @@
                   );
                 })
               ),
-              legacySteps.length > 0 && h('div', { className: (childTasks.length > 0 ? 'border-t border-[#F1F5F9] pt-3 ' : '') + 'space-y-2' },
-                h('div', { className: 'text-[12px] font-semibold text-[#64748B]' },
-                  'Checklist (' + doneStepCount + '/' + legacySteps.length + ')'
-                ),
-                legacySteps.map(function (st, idx) {
-                  var stepDone = Boolean(st.done || st.completed);
-                  var stDl = formatDeadline(st.deadline);
-                  return h('div', {
-                    key: st.id || idx,
-                    className: 'flex items-center justify-between gap-3 rounded-[10px] bg-[#FAFBFD] px-3.5 py-2.5'
-                  },
-                    h('div', { className: 'flex items-center gap-2.5 min-w-0 flex-1' },
-                      h('span', { className: 'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ' + (stepDone ? 'border-[#0022AB] bg-[#0022AB] text-white' : 'border-[#CBD5E1] bg-white') }, stepDone ? '✓' : ''),
-                      h('span', { className: 'text-[12.5px] leading-snug ' + (stepDone ? 'line-through text-[#94A3B8]' : 'text-[#1E293B]') }, st.text || st.title || '')
-                    ),
-                    stDl && h('span', { className: 'shrink-0 text-[11px] text-[#94A3B8] tabular-nums' }, stDl.text)
-                  );
-                })
-              ),
-              childTasks.length === 0 && legacySteps.length === 0 && h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No sub-tasks.', '暂无子任务'))
+              childTasks.length === 0 && h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No sub-tasks.', '暂无子任务'))
             ),
 
             // Progress Updates Card
@@ -2401,15 +2397,18 @@
               )
             ),
 
-            // Linked Release & Specs Card
+            // Related Links Card
             h('section', { className: 'rounded-[18px] border border-[#E2E8F0] bg-white p-5 shadow-[0_4px_18px_rgba(15,23,42,0.03)] space-y-3' },
               h('div', { className: 'flex items-center gap-2' },
                 h('span', { className: 'h-4 w-1 rounded-full bg-[#0022AB]' }),
-                h('h3', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Linked Release & Specs', '关联版本与需求'))
+                h('h3', { className: 'text-[14px] font-bold text-[#0F172A]' }, tr('Related Links', '关联其他信息'))
               ),
-              (linkedVersions.length === 0 && linkedSpecs.length === 0)
-                ? h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No linked releases or specs.', '暂无关联版本或需求'))
+              (linkedMilestones.length === 0 && linkedVersions.length === 0 && linkedSpecs.length === 0)
+                ? h('div', { className: 'text-[12.5px] text-[#94A3B8]' }, tr('No related links yet.', '暂无关联信息'))
                 : h('div', { className: 'flex flex-wrap gap-1.5' },
+                    linkedMilestones.map(function (ms, i) {
+                      return h('span', { key: 'm' + i, className: 'max-w-full truncate rounded-full border border-[#E2D9F3] bg-[#F5F0FA] px-2.5 py-0.5 text-[11.5px] font-medium text-[#6B3FA0]' }, ms);
+                    }),
                     linkedVersions.map(function (v, i) {
                       var label = v.versionNo || v.id;
                       return h('button', { key: 'v' + i, type: 'button', onClick: function () { onOpenVersion(label); }, className: 'rounded-full border border-[#C7D7FE] bg-[#EEF3FE] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#0022AB] hover:bg-[#E0E9FE] cursor-pointer' }, label);
@@ -2479,6 +2478,237 @@
     return (ReactDOM && ReactDOM.createPortal && document.body)
       ? ReactDOM.createPortal(overlay, document.body)
       : overlay;
+  }
+
+  function RelatedLinksModal(props) {
+    var milestoneOptions = Array.isArray(props.milestoneOptions) ? props.milestoneOptions : [];
+    var versionRecords = Array.isArray(props.versionRecords) ? props.versionRecords : [];
+    var allItems = Array.isArray(props.allItems) ? props.allItems : [];
+    var onClose = props.onClose || function () {};
+    var onSave = props.onSave || function () {};
+
+    var _tab = useState('milestone'); // 'milestone' | 'version' | 'demand'
+    var tab = _tab[0], setTab = _tab[1];
+    var _q = useState('');
+    var q = _q[0], setQ = _q[1];
+    var _sysFilter = useState('all');
+    var sysFilter = _sysFilter[0], setSysFilter = _sysFilter[1];
+    var _msPicked = useState((props.linkedMilestones || []).slice());
+    var msPicked = _msPicked[0], setMsPicked = _msPicked[1];
+    var _verPicked = useState((props.linkedVersions || []).map(function (v) { return { id: String(v.id || v.versionNo), versionNo: String(v.versionNo || v.id) }; }));
+    var verPicked = _verPicked[0], setVerPicked = _verPicked[1];
+    var _specPicked = useState((props.linkedDemandIds || []).map(String));
+    var specPicked = _specPicked[0], setSpecPicked = _specPicked[1];
+
+    useEffect(function () {
+      var onKey = function (e) { if (e.key === 'Escape') onClose(); };
+      window.addEventListener('keydown', onKey);
+      return function () { window.removeEventListener('keydown', onKey); };
+    }, []);
+
+    var normQ = q.trim().toLowerCase();
+    var trLocal = function (en, zh) { return window.KorinI18n ? window.KorinI18n.t(en, zh) : zh; };
+    var getVerSys = function (v) { return String((v && v.fields && v.fields.system) || (v && v.system) || '').trim(); };
+    var getSpecSys = function (it) { return String((it && it.demand_fields && it.demand_fields.system) || (it && it.tags) || '').trim(); };
+
+    var sysListForTab = useMemo(function () {
+      var seen = {};
+      var out = [];
+      var add = function (s) {
+        var clean = String(s || '').trim();
+        if (!clean || seen[clean]) return;
+        seen[clean] = true;
+        out.push(clean);
+      };
+      if (tab === 'milestone') milestoneOptions.forEach(function (m) { add(m.system); });
+      else if (tab === 'version') versionRecords.forEach(function (v) { if (v && v.id) add(getVerSys(v)); });
+      else allItems.forEach(function (it) { if (it && it.id && it.demand_fields) add(getSpecSys(it)); });
+      return out;
+    }, [tab, milestoneOptions, versionRecords, allItems]);
+
+    var effectiveSys = (sysFilter !== 'all' && sysListForTab.indexOf(sysFilter) >= 0) ? sysFilter : 'all';
+
+    var toggleMs = function (key) {
+      setMsPicked(function (prev) { return prev.indexOf(key) >= 0 ? prev.filter(function (x) { return x !== key; }) : prev.concat([key]); });
+    };
+    var toggleVer = function (vid, vNo) {
+      setVerPicked(function (prev) {
+        var exists = prev.some(function (x) { return String(x.id) === String(vid) || (vNo && String(x.versionNo) === String(vNo)); });
+        if (exists) return prev.filter(function (x) { return String(x.id) !== String(vid) && !(vNo && String(x.versionNo) === String(vNo)); });
+        return prev.concat([{ id: String(vid), versionNo: String(vNo || vid) }]);
+      });
+    };
+    var toggleSpec = function (sid) {
+      var s = String(sid);
+      setSpecPicked(function (prev) { return prev.indexOf(s) >= 0 ? prev.filter(function (x) { return x !== s; }) : prev.concat([s]); });
+    };
+
+    var filteredMs = milestoneOptions.filter(function (m) {
+      if (effectiveSys !== 'all' && m.system !== effectiveSys) return false;
+      return !normQ || (m.key + ' ' + m.quarter).toLowerCase().indexOf(normQ) >= 0;
+    });
+    var filteredVers = versionRecords.filter(function (v) {
+      if (!v || !v.id) return false;
+      var sys = getVerSys(v);
+      if (effectiveSys !== 'all' && sys !== effectiveSys) return false;
+      var vNo = String(v.version_no || (v.fields && v.fields.version_no) || '').trim();
+      return !normQ || (vNo + ' ' + sys).toLowerCase().indexOf(normQ) >= 0;
+    });
+    var filteredSpecs = allItems.filter(function (it) {
+      if (!it || !it.id || !it.demand_fields) return false;
+      var sys = getSpecSys(it);
+      if (effectiveSys !== 'all' && sys !== effectiveSys) return false;
+      var ver = String(it.demand_fields.iteration_version || it.demand_fields.version_no || '').trim();
+      return !normQ || (String(it.title || '') + ' ' + sys + ' ' + ver).toLowerCase().indexOf(normQ) >= 0;
+    });
+
+    var tabs = [
+      { id: 'milestone', label: trLocal('Milestones', '关联里程碑'), count: msPicked.length },
+      { id: 'version', label: trLocal('Releases', '关联版本'), count: verPicked.length },
+      { id: 'demand', label: trLocal('Specs', '关联需求'), count: specPicked.length }
+    ];
+
+    var overlay = h('div', {
+      style: { position: 'fixed', inset: 0, zIndex: 420 },
+      className: 'flex items-center justify-center bg-slate-900/35 backdrop-blur-[3px] p-5 animate-fadeIn',
+      onMouseDown: function (e) { if (e.target === e.currentTarget) onClose(); }
+    },
+      h('div', {
+        role: 'dialog',
+        'aria-modal': true,
+        className: 'flex max-h-[82vh] w-full max-w-[760px] flex-col gap-3.5 rounded-[18px] border border-[#DCE4F2] bg-white p-5 shadow-[0_24px_64px_rgba(15,23,42,0.22)]'
+      },
+        h('div', { className: 'flex items-center justify-between gap-2' },
+          h('strong', { className: 'text-[16px] font-bold text-[#0F172A]' }, trLocal('Related Links', '关联其他信息')),
+          h('button', { type: 'button', onClick: onClose, className: 'flex h-7 w-7 items-center justify-center rounded-[9px] bg-[#F5F7FC] text-[18px] text-[#475569] hover:text-[#0F172A] cursor-pointer' }, '×')
+        ),
+        // 3 Tabs
+        h('div', { className: 'inline-flex w-fit items-center gap-1 rounded-[12px] bg-[#F1F5FB] p-1' },
+          tabs.map(function (tb) {
+            var active = tab === tb.id;
+            return h('button', {
+              key: tb.id,
+              type: 'button',
+              onClick: function () { setTab(tb.id); setQ(''); },
+              className: 'inline-flex items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12.5px] transition cursor-pointer ' + (
+                active ? 'bg-white font-semibold text-[#0022AB] shadow-[0_1px_4px_rgba(15,23,42,0.08)]' : 'font-medium text-[#64748B] hover:text-[#0F172A]'
+              )
+            },
+              h('span', null, tb.label),
+              tb.count > 0 && h('span', { className: 'rounded-full bg-[#EEF3FE] px-1.5 text-[10.5px] font-semibold text-[#0022AB] tabular-nums' }, tb.count)
+            );
+          })
+        ),
+        // Search
+        h('input', {
+          type: 'text',
+          autoFocus: true,
+          value: q,
+          onChange: function (e) { setQ(e.target.value); },
+          placeholder: tab === 'milestone'
+            ? trLocal('Search milestones...', '搜索里程碑名称或系统...')
+            : tab === 'version'
+              ? trLocal('Search releases...', '搜索版本号或系统...')
+              : trLocal('Search specs...', '搜索需求标题、系统或版本...'),
+          className: 'h-[38px] w-full rounded-[11px] border border-[#DCE4F2] bg-[#FAFBFD] px-3 text-[13px] text-[#0F172A] outline-none focus:border-[#0022AB] focus:bg-white'
+        }),
+        // 2-Column Body: Left System Filter + Right List
+        h('div', { className: 'flex min-h-[220px] max-h-[46vh] flex-1 gap-3 overflow-hidden' },
+          h('div', { className: 'w-[120px] shrink-0 space-y-1 overflow-y-auto rounded-[12px] border border-[#E8EDF4] bg-[#FAFBFD] p-1.5' },
+            ['all'].concat(sysListForTab).map(function (sys) {
+              var active = effectiveSys === sys;
+              var label = sys === 'all' ? trLocal('All', '全部') : sys;
+              return h('button', {
+                key: sys,
+                type: 'button',
+                onClick: function () { setSysFilter(sys); },
+                className: 'w-full truncate rounded-[8px] px-2.5 py-1.5 text-left text-[12px] transition cursor-pointer ' + (
+                  active
+                    ? 'bg-[#EEF3FE] font-semibold text-[#0022AB]'
+                    : 'font-medium text-[#475569] hover:bg-white hover:text-[#0F172A]'
+                ),
+                title: label
+              }, label);
+            })
+          ),
+          h('div', { className: 'min-w-0 flex-1 space-y-1.5 overflow-y-auto pr-1' },
+          tab === 'milestone' && (filteredMs.length === 0
+            ? h('div', { className: 'py-10 text-center text-[12.5px] text-[#94A3B8]' }, trLocal('No milestones found.', '暂无匹配里程碑'))
+            : filteredMs.map(function (m) {
+                var checked = msPicked.indexOf(m.key) >= 0;
+                return h('label', {
+                  key: m.key,
+                  className: 'flex cursor-pointer items-start gap-2.5 rounded-[11px] border px-3 py-2.5 transition ' + (
+                    checked ? 'border-[#0022AB] bg-[#EEF3FE]' : 'border-[#E8EDF4] bg-[#FAFBFD] hover:border-[#B8CAF2] hover:bg-[#F4F8FF]'
+                  )
+                },
+                  h('input', { type: 'checkbox', checked: checked, onChange: function () { toggleMs(m.key); }, className: 'mt-0.5 h-4 w-4 accent-[#0022AB] cursor-pointer' }),
+                  h('div', { className: 'min-w-0 flex-1' },
+                    h('div', { className: 'text-[13px] font-medium text-[#0F172A]' }, m.title),
+                    (m.system || m.quarter) && h('div', { className: 'text-[11.5px] text-[#64748B]' }, [m.system, m.quarter].filter(Boolean).join(' · '))
+                  )
+                );
+              })),
+          tab === 'version' && (filteredVers.length === 0
+            ? h('div', { className: 'py-10 text-center text-[12.5px] text-[#94A3B8]' }, trLocal('No releases found.', '暂无匹配版本'))
+            : filteredVers.map(function (v) {
+                var vNo = String(v.version_no || (v.fields && v.fields.version_no) || v.id).trim();
+                var sys = String((v.fields && v.fields.system) || v.system || '').trim();
+                var st = String(v.status || (v.fields && v.fields.status) || '').trim();
+                var checked = verPicked.some(function (x) { return String(x.id) === String(v.id) || (vNo && String(x.versionNo) === vNo); });
+                return h('label', {
+                  key: v.id,
+                  className: 'flex cursor-pointer items-start gap-2.5 rounded-[11px] border px-3 py-2.5 transition ' + (
+                    checked ? 'border-[#0022AB] bg-[#EEF3FE]' : 'border-[#E8EDF4] bg-[#FAFBFD] hover:border-[#B8CAF2] hover:bg-[#F4F8FF]'
+                  )
+                },
+                  h('input', { type: 'checkbox', checked: checked, onChange: function () { toggleVer(v.id, vNo); }, className: 'mt-0.5 h-4 w-4 accent-[#0022AB] cursor-pointer' }),
+                  h('div', { className: 'min-w-0 flex-1' },
+                    h('div', { className: 'text-[13px] font-medium text-[#0F172A]' }, vNo),
+                    (sys || st) && h('div', { className: 'text-[11.5px] text-[#64748B]' }, [sys, st].filter(Boolean).join(' · '))
+                  )
+                );
+              })),
+          tab === 'demand' && (filteredSpecs.length === 0
+            ? h('div', { className: 'py-10 text-center text-[12.5px] text-[#94A3B8]' }, trLocal('No specs found.', '暂无匹配需求'))
+            : filteredSpecs.map(function (sp) {
+                var sid = String(sp.id);
+                var checked = specPicked.indexOf(sid) >= 0;
+                var sys = String(sp.demand_fields.system || sp.tags || '').trim();
+                var ver = String(sp.demand_fields.iteration_version || sp.demand_fields.version_no || '').trim();
+                var st = String(sp.demand_fields.status || sp.status || '').trim();
+                return h('label', {
+                  key: sid,
+                  className: 'flex cursor-pointer items-start gap-2.5 rounded-[11px] border px-3 py-2.5 transition ' + (
+                    checked ? 'border-[#0022AB] bg-[#EEF3FE]' : 'border-[#E8EDF4] bg-[#FAFBFD] hover:border-[#B8CAF2] hover:bg-[#F4F8FF]'
+                  )
+                },
+                  h('input', { type: 'checkbox', checked: checked, onChange: function () { toggleSpec(sid); }, className: 'mt-0.5 h-4 w-4 accent-[#0022AB] cursor-pointer' }),
+                  h('div', { className: 'min-w-0 flex-1' },
+                    h('div', { className: 'text-[13px] font-medium text-[#0F172A]' }, sp.title || 'Untitled'),
+                    (sys || ver || st) && h('div', { className: 'text-[11.5px] text-[#64748B]' }, [sys, ver, st].filter(Boolean).join(' · '))
+                  )
+                );
+              }))
+        ),
+        ),
+        // Footer
+        h('div', { className: 'flex items-center justify-between gap-2 pt-1' },
+          h('span', { className: 'text-[12px] text-[#64748B]' },
+            trLocal('Selected: ', '已选：') + msPicked.length + ' 里程碑 · ' + verPicked.length + ' 版本 · ' + specPicked.length + ' 需求'
+          ),
+          h('div', { className: 'flex items-center gap-2' },
+            h('button', { type: 'button', onClick: onClose, className: 'h-8 rounded-[10px] border border-[#DCE4F2] bg-white px-3.5 text-[12px] font-medium text-[#475569] hover:text-[#0F172A] cursor-pointer' }, trLocal('Cancel', '取消')),
+            h('button', {
+              type: 'button',
+              onClick: function () { onSave({ linkedMilestones: msPicked, linkedVersions: verPicked, linkedDemandIds: specPicked }); },
+              className: 'h-8 rounded-[10px] bg-[#0022AB] px-4 text-[12px] font-semibold text-white hover:bg-[#00187A] cursor-pointer'
+            }, trLocal('Save', '确认保存'))
+          )
+        )
+      )
+    );
+    return (ReactDOM && ReactDOM.createPortal && document.body) ? ReactDOM.createPortal(overlay, document.body) : overlay;
   }
 
   window.TaskDetailModal = TaskDetailModal;

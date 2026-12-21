@@ -199,9 +199,11 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     "- 如果本轮需要执行写入动作：在 Markdown 回复的**最末尾**，追加一个 ```korin-actions 代码块，里面放纯 JSON 数组，支持以下动作：",
     "```korin-actions",
     "[",
-    `  { "type": "update_demand", "demandId": "需求清单方括号里的真实ID", "changes": { "system": "${exampleSys1}", "priority": "P0" }, "reason": "简短理由" },`,
-    `  { "type": "create_demand", "demand": { "title": "标题", "detail": "详情", "system": "${exampleSys2}", "status": "规划中", "priority": "P1", "version": "", "modules": [], "milestone": "", "quarter": "", "acceptance_date": "", "planned_launch_date": "" }, "reason": "新建说明" },`,
-    '  { "type": "create_local_task", "text": "明天下午3点和王总开会确认方案", "meeting": "pending", "materials": "pending", "reason": "新建本地任务（默认）" },',
+    `  { "type": "update_demand", "demandId": "需求清单方括号里的真实ID", "changes": { "system": "${exampleSys1}", "priority": "P0", "parent_id": "父需求真实ID（设为空字符串可解除父子关联）" }, "reason": "简短理由" },`,
+    `  { "type": "create_demand", "demand": { "title": "标题", "detail": "详情", "system": "${exampleSys2}", "status": "规划中", "priority": "P1", "version": "", "modules": [], "milestone": "", "quarter": "", "acceptance_date": "", "planned_launch_date": "", "parent_id": "可选-挂靠已有父需求真实ID", "parent_title": "可选-若父需求也是本轮新建则填其准确标题" }, "reason": "新建说明" },`,
+    '  { "type": "delete_demand", "demandId": "需求清单方括号里的真实ID", "reason": "删除理由" },',
+    '  { "type": "create_local_task", "text": "明天下午3点和王总开会确认方案", "meeting": "pending", "materials": "pending", "parentId": "可选-挂靠已有本地父任务真实ID", "parent_title": "可选-若父任务也是本轮新建则填其准确标题", "reason": "新建本地任务（默认）" },',
+    '  { "type": "update_local_task", "taskId": "本地任务清单方括号里的真实ID(lt_开头)", "title": "可选-新标题", "parentId": "父任务真实ID（设为空字符串可解除父子关联）", "parent_title": "可选-若父任务是本轮新建则填其准确标题", "reason": "修改本地任务/调整父子归属" },',
     '  { "type": "create_task", "text": "明天下午3点和王总开会确认方案", "meeting": "pending", "materials": "pending", "reason": "用户明确指定写入 planZeal" },',
     '  { "type": "complete_task", "taskId": "个人Task清单方括号里的真实ID", "done": true, "reason": "标记完成" },',
     '  { "type": "move_task", "taskId": "个人Task清单方括号里的真实ID", "quadrant": "q1", "reason": "调整为紧急且重要" },',
@@ -226,11 +228,13 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     "```",
     "",
     "动作严格白名单：",
-    "- 允许的动作类型：需求类（update_demand、create_demand）；本地任务类（create_local_task）；planZeal 任务类（create_task、complete_task、move_task、edit_task、block_task、meeting_task、materials_task、step_task、progress_task、assign_task、remove_task）；planZeal OKR/里程碑类（okr_add、okr_edit、okr_archive、okr_restore、milestone_add、milestone_edit、milestone_status）；摘要类（digest_snapshot、digest_send）。",
+    "- 允许的动作类型：需求类（update_demand、create_demand、delete_demand）；本地任务类（create_local_task、update_local_task）；planZeal 任务类（create_task、complete_task、move_task、edit_task、block_task、meeting_task、materials_task、step_task、progress_task、assign_task、remove_task）；planZeal OKR/里程碑类（okr_add、okr_edit、okr_archive、okr_restore、milestone_add、milestone_edit、milestone_status）；摘要类（digest_snapshot、digest_send）。",
+    "- 本地任务父子关系（单层结构）：本地任务（ID 以 `lt_` 开头）原生支持 `parentId` 字段。新建子任务且父任务已存在时，在 `create_local_task` 里填 `parentId`；本轮同时新建「主任务 + 子任务」时，子任务填 `parent_title` 指向主任务准确标题；调整已有本地任务归属或解除关联时，使用 `update_local_task` 设置 `parentId`（解除传 `\"\"`）。不要再说任务库没有父子字段。",
     "- 任务落库位置（强制默认规则）：**只要用户没有在指令中明确指定「planZeal / pz / 同步到 planZeal」，所有新建任务一律必须使用 create_local_task（本地任务）**，并在回复表格/文案中也明确写「本地任务」；仅当用户明确指明要写入 planZeal 时，才使用 create_task。",
-    "- 严禁删除任何需求；仅当用户明确要求删除某条个人 Task 时才可输出 remove_task。",
+    "- 仅当用户明确要求删除某条需求时才可输出 delete_demand（且必须给出真实 demandId，系统会在确认弹窗里让用户二次确认）；仅当用户明确要求删除某条个人 Task 时才可输出 remove_task。",
     "- 用户给出进展/进度记录时，必须用 progress_task 追加一条进度记录（text 保留用户原话里的日期/内容），不要只用文字描述「已记录」，也不要用 edit_task 改 description 代替；progress_task 只写入 Korin Desk 本地进度，不会同步到 planZeal。",
     "- 主管指派任务（planZeal 主管指派清单）为只读数据，**只能查询与分析，绝对不要对主管指派任务生成任何写动作**。",
+    "- 需求父子关系（单层结构）：需求库支持 `demand_fields.parent_id`。把已有需求挂为某需求的子需求时，用 update_demand 设置 `changes.parent_id`（解除传 `\"\"`）；新建子需求且父需求已存在时填 `demand.parent_id`；若本轮同时新建「主需求 + 子需求」，子需求填 `demand.parent_title` 指向主需求标题，系统会自动关联。",
     "- demandId 必须严格来自下方【当前需求清单】方括号里的 id；taskId 必须严格来自【planZeal 个人任务清单】方括号里的 id。",
     "- move_task 的 quadrant 只能是 \"q1\"（紧急且重要）| \"q2\"（重要不紧急）| \"q3\"（紧急不重要）| \"q4\"（常规事项）。",
     `- system 只能是 ${sysEnumRule}；status 只能是 "规划中" | "研发中" | "测试中" | "验收中" | "已上线" | "已取消"；priority 只能是 "P0" | "P1" | "P2" | "P3"。`,
@@ -319,14 +323,15 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
   };
   userParts.push(
     "",
-    `【planZeal 个人任务清单（共 ${taskList.length} 条，支持新建/完成/调象限）】`,
+    `【个人任务清单（本地 lt_* 与 planZeal 共 ${taskList.length} 条，支持新建/完成/调象限/本地父子挂靠）】`,
     taskList.length
       ? taskList.map((t) => {
           const steps = Array.isArray(t.steps) ? t.steps : [];
           const doneSteps = steps.filter((s) => s && (s.done || s.completed)).length;
           const blocks = Array.isArray(t.blockedReasons) && t.blockedReasons.length ? t.blockedReasons.join("/") : "";
           const desc = String(t.description || "").replace(/\s+/g, " ").slice(0, 60);
-          return `[${t.id}] ${t.title} | 状态:${t.status || "todo"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}` : ""}${blocks ? ` | 阻塞:${blocks}` : ""}${Number(t.meetingStage) === 1 ? " | 待约会" : ""}${Number(t.materialsPending) === 1 ? " | 待收材料" : ""}${t.okrName ? ` | OKR:${t.okrName}` : ""}${t.latestProgress ? ` | 最新进度:${t.latestProgress}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
+          const srcTag = String(t.id || "").startsWith("lt_") ? "本地" : "pz";
+          return `[${t.id}] ${t.title} | 来源:${srcTag} | 状态:${t.status || "todo"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${t.parentId ? ` | 父任务:${t.parentId}` : ""}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}` : ""}${blocks ? ` | 阻塞:${blocks}` : ""}${Number(t.meetingStage) === 1 ? " | 待约会" : ""}${Number(t.materialsPending) === 1 ? " | 待收材料" : ""}${t.okrName ? ` | OKR:${t.okrName}` : ""}${t.latestProgress ? ` | 最新进度:${t.latestProgress}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
         }).join("\n")
       : "（暂无个人任务）",
     "",
@@ -550,6 +555,26 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem, i
           before.business_side = prevBs;
         }
       }
+      if (rawChanges.parent_id !== undefined || rawChanges.parentId !== undefined) {
+        const rawPid = String(rawChanges.parent_id !== undefined ? rawChanges.parent_id : rawChanges.parentId || "").trim();
+        const prevPid = String(target.parentId || target.parent_id || "").trim();
+        if (rawPid === "") {
+          if (prevPid !== "") {
+            cleanChanges.parent_id = "";
+            before.parent_id = prevPid;
+          }
+        } else {
+          const parentTarget = demandById.get(rawPid) || demandByTitle.get(rawPid.toLowerCase()) || null;
+          if (parentTarget && String(parentTarget.id) !== String(target.id) && String(parentTarget.id) !== prevPid) {
+            cleanChanges.parent_id = String(parentTarget.id);
+            before.parent_id = prevPid;
+          }
+        }
+      }
+      if (rawChanges.parent_title !== undefined) {
+        const pTitle = String(rawChanges.parent_title || "").trim();
+        if (pTitle) cleanChanges.parent_title = pTitle;
+      }
 
       if (!Object.keys(cleanChanges).length) return;
 
@@ -615,8 +640,34 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem, i
           planned_launch_date: normalizeDate(rawD.planned_launch_date) || "",
           business_side: normalizeBusinessSides(rawD.business_side) || [],
           remark: String(rawD.remark || "").trim(),
+          parent_id: (() => {
+            const rawPid = String(rawD.parent_id !== undefined ? rawD.parent_id : rawD.parentId || "").trim();
+            if (!rawPid) return "";
+            const pTarget = demandById.get(rawPid) || demandByTitle.get(rawPid.toLowerCase()) || null;
+            return pTarget ? String(pTarget.id) : rawPid;
+          })(),
+          parent_title: String(rawD.parent_title || "").trim(),
         },
         reason: String(act.reason || "").trim() || "根据指令新建需求",
+      });
+      return;
+    }
+
+    if (type === "delete_demand") {
+      let target = act.demandId !== undefined ? demandById.get(String(act.demandId)) : null;
+      if (!target && act.title) {
+        target = demandByTitle.get(String(act.title).trim().toLowerCase()) || null;
+      }
+      if (!target) return;
+      const key = `del:${target.id}`;
+      if (cleanActions.some((a) => a.actionKey === key)) return;
+      cleanActions.push({
+        actionKey: key,
+        type: "delete_demand",
+        demandId: String(target.id),
+        title: target.title,
+        currentSystem: target.system || "",
+        reason: String(act.reason || "").trim() || "根据指令删除需求",
       });
       return;
     }
@@ -624,15 +675,66 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem, i
     if (type === "create_local_task") {
       const text = String(act.text || act.title || "").trim();
       if (!text) return;
+      const rawPid = String(act.parentId !== undefined ? act.parentId : act.parent_id || "").trim();
+      let resolvedParentId = "";
+      if (rawPid) {
+        const pt = taskById.get(rawPid) || taskByTitle.get(rawPid.toLowerCase()) || null;
+        if (pt && String(pt.id).startsWith("lt_")) resolvedParentId = String(pt.id);
+      }
+      const parentTitle = String(act.parent_title || act.parentTitle || "").trim();
       cleanActions.push({
         actionKey: `local_task_new:${idx}:${text.slice(0, 24)}`,
         type: "create_local_task",
         text,
         title: text,
+        parentId: resolvedParentId || undefined,
+        parent_title: parentTitle || undefined,
         meeting: act.meeting === "pending" || act.meeting === "scheduled" ? act.meeting : undefined,
         materials: act.materials === "pending" ? "pending" : undefined,
         reason: String(act.reason || "").trim() || "新建本地任务",
       });
+      return;
+    }
+
+    if (type === "update_local_task") {
+      const tid = String(act.taskId || act.id || "").trim();
+      const target = taskById.get(tid) || taskByTitle.get(String(act.title || "").trim().toLowerCase()) || null;
+      if (!target || !String(target.id).startsWith("lt_")) return;
+      const item = {
+        actionKey: `local_task_upd:${idx}:${target.id}`,
+        type: "update_local_task",
+        taskId: String(target.id),
+        title: String(target.title || ""),
+        reason: String(act.reason || "").trim() || "修改本地任务",
+      };
+      if (act.newTitle || (act.title && String(act.title).trim() !== String(target.title || "").trim() && act.taskId)) {
+        const nt = String(act.newTitle || act.title || "").trim();
+        if (nt && nt !== String(target.title || "").trim()) item.newTitle = nt;
+      }
+      if (act.parentId !== undefined || act.parent_id !== undefined) {
+        const rawPid = String(act.parentId !== undefined ? act.parentId : act.parent_id || "").trim();
+        if (!rawPid) {
+          item.parentId = "";
+        } else {
+          const pt = taskById.get(rawPid) || taskByTitle.get(rawPid.toLowerCase()) || null;
+          if (pt && String(pt.id).startsWith("lt_") && String(pt.id) !== String(target.id)) {
+            item.parentId = String(pt.id);
+          }
+        }
+      }
+      const parentTitle = String(act.parent_title || act.parentTitle || "").trim();
+      if (parentTitle) item.parent_title = parentTitle;
+      if (act.description !== undefined) item.description = String(act.description);
+      if (act.deadline !== undefined) {
+        const d = normalizeDate(act.deadline);
+        if (d !== undefined) item.deadline = d;
+      }
+      if (act.quadrant !== undefined && ["q1", "q2", "q3", "q4"].includes(String(act.quadrant).toLowerCase())) {
+        item.quadrant = String(act.quadrant).toLowerCase();
+      }
+      const hasChange = item.newTitle !== undefined || item.parentId !== undefined || item.parent_title !== undefined || item.description !== undefined || item.deadline !== undefined || item.quadrant !== undefined;
+      if (!hasChange) return;
+      cleanActions.push(item);
       return;
     }
 

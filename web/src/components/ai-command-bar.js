@@ -504,10 +504,12 @@
           var selectedActs = acts.filter(function (a) { return !msg.checkedKeys || msg.checkedKeys[a.actionKey] !== false; });
           var updCount = selectedActs.filter(function (a) { return a.type === 'update_demand'; }).length;
           var newCount = selectedActs.filter(function (a) { return a.type === 'create_demand'; }).length;
-          var taskCount = selectedActs.filter(function (a) { return a.type !== 'update_demand' && a.type !== 'create_demand'; }).length;
+          var delCount = selectedActs.filter(function (a) { return a.type === 'delete_demand'; }).length;
+          var taskCount = selectedActs.filter(function (a) { return a.type !== 'update_demand' && a.type !== 'create_demand' && a.type !== 'delete_demand'; }).length;
           var summaryParts = [];
           if (updCount) summaryParts.push(tr('Update ' + updCount + ' spec(s)', '更新 ' + updCount + ' 条需求'));
           if (newCount) summaryParts.push(tr('Create ' + newCount + ' spec(s)', '新建 ' + newCount + ' 条需求'));
+          if (delCount) summaryParts.push(tr('Delete ' + delCount + ' spec(s)', '删除 ' + delCount + ' 条需求'));
           if (taskCount) summaryParts.push(tr(taskCount + ' task action(s)', taskCount + ' 项任务操作'));
           var summaryLabel = summaryParts.join(' · ');
 
@@ -547,12 +549,15 @@
                 acts.map(function (act) {
                   var checked = !msg.checkedKeys || msg.checkedKeys[act.actionKey] !== false;
                   var isCreate = act.type === 'create_demand';
-                  var isTaskAct = act.type !== 'update_demand' && act.type !== 'create_demand';
+                  var isDeleteDemand = act.type === 'delete_demand';
+                  var isTaskAct = act.type !== 'update_demand' && act.type !== 'create_demand' && !isDeleteDemand;
                   var badgeMap = {
                     create_demand: tr('New', '新建需求'),
                     update_demand: tr('Edit', '修改需求'),
+                    delete_demand: tr('Delete', '删除需求'),
                     create_task: tr('New Task', '新建任务'),
                     create_local_task: tr('New Local', '本地任务'),
+                    update_local_task: tr('Edit Local', '修改本地任务'),
                     complete_task: act.done === false ? tr('Reopen', '重开') : tr('Done', '完成'),
                     move_task: tr('Move', '移动'),
                     edit_task: tr('Edit Task', '编辑任务'),
@@ -574,7 +579,7 @@
                     digest_send: tr('Send Digest', '发送摘要')
                   };
                   var badgeText = badgeMap[act.type] || tr('Action', '操作');
-                  var isDanger = act.type === 'remove_task' || act.type === 'okr_archive' || act.type === 'digest_send';
+                  var isDanger = act.type === 'delete_demand' || act.type === 'remove_task' || act.type === 'okr_archive' || act.type === 'digest_send';
                   var badgeCls = isDanger
                     ? 'bg-[#FFF1F2] text-[#BE123C]'
                     : (isCreate || act.type === 'create_task' || act.type === 'complete_task' || act.type === 'okr_add' || act.type === 'milestone_add')
@@ -583,8 +588,18 @@
                   var itemTitle = isCreate ? act.demand.title : ((act.type === 'create_task' || act.type === 'create_local_task') ? (act.text || act.title) : act.title);
                   var diffSummary = isCreate
                     ? (formatFieldVal('system', act.demand.system) + ' · ' + act.demand.priority + (act.demand.milestone ? ' · ' + formatFieldVal('milestone', act.demand.milestone) : ''))
+                    : isDeleteDemand
+                      ? (formatFieldVal('system', act.currentSystem) + (act.reason ? ' · ' + act.reason : ''))
                     : isTaskAct
-                      ? (act.reason || (act.quadrant ? ('→ ' + String(act.quadrant).toUpperCase()) : ''))
+                      ? (
+                        act.type === 'create_local_task' && (act.parentId || act.parent_title)
+                          ? ('↳ ' + (act.parent_title || act.parentId) + (act.reason ? ' · ' + act.reason : ''))
+                          : act.type === 'update_local_task' && act.parentId === ''
+                            ? (tr('Detach parent', '解除父任务关联') + (act.reason ? ' · ' + act.reason : ''))
+                            : act.type === 'update_local_task' && (act.parentId || act.parent_title)
+                              ? ('↳ ' + (act.parent_title || act.parentId) + (act.reason ? ' · ' + act.reason : ''))
+                              : (act.reason || (act.quadrant ? ('→ ' + String(act.quadrant).toUpperCase()) : ''))
+                      )
                       : Object.keys(act.changes || {}).map(function (k) {
                           return getFieldLabel(k) + ' ' + formatFieldVal(k, act.before && act.before[k]) + '→' + formatFieldVal(k, act.changes[k]);
                         }).join(', ');

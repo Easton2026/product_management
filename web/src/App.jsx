@@ -976,6 +976,7 @@ function AppleWorkstation() {
     var today = creation.created_at;
     var updateMap = {};
     var toCreate = [];
+    var deleteIds = {};
     var taskActions = [];
     var mergedDupCount = 0;
     var normTitleKey = function (t) { return String(t || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
@@ -1013,6 +1014,8 @@ function AppleWorkstation() {
           if (d.acceptance_date) patch.acceptance_date = d.acceptance_date;
           if (d.planned_launch_date) patch.planned_launch_date = d.planned_launch_date;
           if (d.remark) patch.remark = d.remark;
+          if (d.parent_id) patch.parent_id = d.parent_id;
+          if (d.parent_title) patch.parent_title = d.parent_title;
           if (Array.isArray(d.business_side) && d.business_side.length) patch.business_side = d.business_side;
           updateMap[String(matchedExisting.id)] = _objectSpread({}, updateMap[String(matchedExisting.id)] || {}, patch);
           mergedDupCount += 1;
@@ -1020,7 +1023,9 @@ function AppleWorkstation() {
           seenCreateTitles[tKey] = true;
           toCreate.push(act.demand);
         }
-      } else if (act.type && act.type !== 'update_demand' && act.type !== 'create_demand') {
+      } else if (act.type === 'delete_demand' && act.demandId) {
+        deleteIds[String(act.demandId)] = true;
+      } else if (act.type && act.type !== 'update_demand' && act.type !== 'create_demand' && act.type !== 'delete_demand') {
         taskActions.push(act);
       }
     });
@@ -1055,6 +1060,9 @@ function AppleWorkstation() {
       if (patch.business_side !== undefined) {
         var bsStr = Array.isArray(patch.business_side) ? patch.business_side.join('、') : String(patch.business_side || '');
         nextFields.business_side = bsStr;
+      }
+      if (patch.parent_id !== undefined) {
+        nextFields.parent_id = String(patch.parent_id || '').trim();
       }
       return _objectSpread(_objectSpread({}, it), {}, {
         tags: patch.system !== undefined ? patch.system : it.tags,
@@ -1102,14 +1110,59 @@ function AppleWorkstation() {
           wecom_remark: d.remark || '',
           remark: d.remark || '',
           detail_spec: detail,
-          detail: detail
+          detail: detail,
+          parent_id: String(d.parent_id || '').trim(),
+          _pending_parent_title: String(d.parent_title || '').trim()
         }
       };
     });
-    if (updatedCount || createdItems.length) {
+    var deletedCount = Object.keys(deleteIds).length;
+    if (updatedCount || createdItems.length || deletedCount) {
+      var titleToIdMap = {};
+      createdItems.concat(nextItems).forEach(function (it) {
+        if (it && it.title && it.id && !deleteIds[String(it.id)]) {
+          var k = normTitleKey(it.title);
+          if (k && !titleToIdMap[k]) titleToIdMap[k] = String(it.id);
+        }
+      });
+      createdItems.forEach(function (it) {
+        var pending = it.demand_fields && it.demand_fields._pending_parent_title;
+        if (pending && !it.demand_fields.parent_id) {
+          var resolvedPid = titleToIdMap[normTitleKey(pending)] || '';
+          if (resolvedPid && resolvedPid !== String(it.id)) it.demand_fields.parent_id = resolvedPid;
+        }
+        if (it.demand_fields) delete it.demand_fields._pending_parent_title;
+      });
+      nextItems = nextItems.map(function (it) {
+        var patch = it && updateMap[String(it.id)];
+        if (patch && patch.parent_title && !(it.demand_fields && it.demand_fields.parent_id)) {
+          var resolvedPid = titleToIdMap[normTitleKey(patch.parent_title)] || '';
+          if (resolvedPid && resolvedPid !== String(it.id)) {
+            return _objectSpread(_objectSpread({}, it), {}, {
+              demand_fields: _objectSpread(_objectSpread({}, it.demand_fields || {}), {}, { parent_id: resolvedPid })
+            });
+          }
+        }
+        return it;
+      });
       var finalItems = createdItems.concat(nextItems);
+      if (deletedCount) {
+        finalItems = finalItems
+          .filter(function (it) { return it && !deleteIds[String(it.id)]; })
+          .map(function (it) {
+            var pid = it && it.demand_fields && String(it.demand_fields.parent_id || '').trim();
+            if (pid && deleteIds[pid]) {
+              return _objectSpread(_objectSpread({}, it), {}, {
+                demand_fields: _objectSpread(_objectSpread({}, it.demand_fields || {}), {}, { parent_id: '' })
+              });
+            }
+            return it;
+          });
+      }
       setItems(finalItems);
-      if (activeItemPage && updateMap[String(activeItemPage.id)]) {
+      if (activeItemPage && deleteIds[String(activeItemPage.id)]) {
+        setActiveItemPage(null);
+      } else if (activeItemPage && updateMap[String(activeItemPage.id)]) {
         var refreshed = finalItems.find(function (x) { return String(x.id) === String(activeItemPage.id); });
         if (refreshed) setActiveItemPage(refreshed);
       }
@@ -1118,16 +1171,69 @@ function AppleWorkstation() {
     var parts = [];
     if (updatedCount) parts.push('更新 ' + updatedCount + ' 条需求' + (mergedDupCount ? '（已自动合并同名防重）' : ''));
     if (createdItems.length) parts.push('新建 ' + createdItems.length + ' 条需求');
+    if (deletedCount) parts.push('删除 ' + deletedCount + ' 条需求');
 
     if (!taskActions.length) {
       return Promise.resolve(parts.length ? ('已' + parts.join('、')) : '未执行任何变更');
     }
 
     var api = window.CoreStudioDesktopApi;
-    var taskPromises = taskActions.map(function (act) {
-      if (act.type === 'create_local_task' && api && api.localTaskAdd) {
-        return api.localTaskAdd(act.text || act.title);
+    var createdLocalTaskIdByTitle = {};
+    var localTaskParentActions = taskActions.filter(function (a) {
+      return a.type === 'create_local_task' && !a.parent_title && !a.parentId;
+    });
+    var localTaskChildActions = taskActions.filter(function (a) {
+      return a.type === 'create_local_task' && (a.parent_title || a.parentId);
+    });
+    var localTaskUpdateActions = taskActions.filter(function (a) {
+      return a.type === 'update_local_task';
+    });
+    var otherTaskActions = taskActions.filter(function (a) {
+      return a.type !== 'create_local_task' && a.type !== 'update_local_task';
+    });
+
+    var runLocalCreate = function (act) {
+      if (!api || !api.localTaskAdd) return Promise.resolve();
+      var resolvedPid = act.parentId || '';
+      if (!resolvedPid && act.parent_title) {
+        resolvedPid = createdLocalTaskIdByTitle[String(act.parent_title).trim().toLowerCase()] || '';
       }
+      var extra = resolvedPid ? { parentId: resolvedPid } : {};
+      var label = act.text || act.title;
+      return api.localTaskAdd(label, undefined, extra).then(function (res) {
+        var newId = res && res.data && res.data.id;
+        if (newId) {
+          var key1 = String(label || '').trim().toLowerCase();
+          var key2 = String(res.data.title || '').trim().toLowerCase();
+          if (key1) createdLocalTaskIdByTitle[key1] = newId;
+          if (key2) createdLocalTaskIdByTitle[key2] = newId;
+        }
+        return res;
+      });
+    };
+
+    var runLocalUpdate = function (act) {
+      if (!api || !api.localTaskEdit) return Promise.resolve();
+      var payload = { id: act.taskId };
+      if (act.newTitle !== undefined) payload.title = act.newTitle;
+      if (act.description !== undefined) payload.description = act.description;
+      if (act.deadline !== undefined) payload.deadline = act.deadline;
+      if (act.parentId !== undefined) {
+        payload.parentId = act.parentId;
+      } else if (act.parent_title) {
+        var pidFromBatch = createdLocalTaskIdByTitle[String(act.parent_title).trim().toLowerCase()];
+        if (pidFromBatch) payload.parentId = pidFromBatch;
+      }
+      var editPromise = (act.newTitle !== undefined || act.description !== undefined || act.deadline !== undefined || act.parentId !== undefined || act.parent_title !== undefined)
+        ? api.localTaskEdit(payload)
+        : Promise.resolve();
+      if (act.quadrant && api.localTaskMove) {
+        return editPromise.then(function () { return api.localTaskMove(act.taskId, act.quadrant); });
+      }
+      return editPromise;
+    };
+
+    var runOtherTask = function (act) {
       if (api && api.pzExecuteAction) {
         var payload = Object.assign({}, act);
         if (act.type === 'step_task' && act.stepTitle) payload.title = act.stepTitle;
@@ -1146,21 +1252,31 @@ function AppleWorkstation() {
         if (moveFn) return moveFn(act.taskId, act.quadrant);
       }
       return Promise.resolve();
-    });
+    };
 
-    return Promise.all(taskPromises).then(function (taskResults) {
-      var localOnlyCount = (Array.isArray(taskResults) ? taskResults : []).filter(function (r) {
-        return r && r.fallback === 'local';
-      }).length;
-      parts.push('执行 ' + taskActions.length + ' 项任务操作');
-      if (localOnlyCount) parts.push(localOnlyCount + ' 项因 planZeal 不可用已自动存为本地任务');
-      if (taskActions.length) {
-        // 任务页 / 每日页 / 目标页各自缓存任务数据；AI 写库成功后通知它们立即重新拉取，
-        // 否则界面停留在执行前的旧数据，看起来像「已执行但没生效」。
-        try { window.dispatchEvent(new Event('korin-desk:tasks-changed')); } catch (e) {}
-      }
-      return '已' + parts.join('、');
-    });
+    return Promise.all(localTaskParentActions.map(runLocalCreate))
+      .then(function (r1) {
+        return Promise.all(localTaskChildActions.map(runLocalCreate)).then(function (r2) {
+          return Promise.all(localTaskUpdateActions.map(runLocalUpdate)).then(function (r3) {
+            return Promise.all(otherTaskActions.map(runOtherTask)).then(function (r4) {
+              return [].concat(r1, r2, r3, r4);
+            });
+          });
+        });
+      })
+      .then(function (taskResults) {
+        var localOnlyCount = (Array.isArray(taskResults) ? taskResults : []).filter(function (r) {
+          return r && r.fallback === 'local';
+        }).length;
+        parts.push('执行 ' + taskActions.length + ' 项任务操作');
+        if (localOnlyCount) parts.push(localOnlyCount + ' 项因 planZeal 不可用已自动存为本地任务');
+        if (taskActions.length) {
+          // 任务页 / 每日页 / 目标页各自缓存任务数据；AI 写库成功后通知它们立即重新拉取，
+          // 否则界面停留在执行前的旧数据，看起来像「已执行但没生效」。
+          try { window.dispatchEvent(new Event('korin-desk:tasks-changed')); } catch (e) {}
+        }
+        return '已' + parts.join('、');
+      });
   };
   var handleSyncWecomSheet = function handleSyncWecomSheet(parsed, options) {
     var opts = options || {};
@@ -10500,6 +10616,7 @@ function AppleWorkstation() {
       openReport: function () { openTopMenuHome('review'); },
       items: items,
       versionRecords: versionRecords,
+      metaDict: metaDict,
       dailyAffairs: (items || []).filter(function (it) { return isWenyuanItem(it) && !isQuickNoteItem(it); }),
       dailySpecials: (adminSpecialShells || []).filter(function (sp) { return isWenyuanSpecialShell(sp); }),
       onOpenItem: function (it) {
@@ -10625,6 +10742,7 @@ function AppleWorkstation() {
     }) : currentTab === 'meeting' ? renderMeetingCollabPage() : currentTab === 'wenyuan' ? (window.TaskView ? /*#__PURE__*/React.createElement(window.TaskView, {
       items: items,
       versionRecords: versionRecords,
+      metaDict: metaDict,
       key: focusTask?.ts || 'tasks', focusTask: focusTask,
       go: openTopMenuHome,
       onDetailOpenChange: setTaskDetailOpen,

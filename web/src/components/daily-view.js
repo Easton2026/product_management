@@ -404,8 +404,14 @@
         });
         activeAccs.sort();
         activeRels.sort();
-        var uatDate = (activeAccs.length ? activeAccs[activeAccs.length - 1] : '') || String(vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10);
-        var relDate = (activeRels.length ? activeRels[activeRels.length - 1] : '') || String(vf.planned_launch_time || v.planned_launch_time || vf.actual_launch_time || v.actual_launch_time || '').slice(0, 10);
+        var rawVerUat = String(vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10);
+        var rawVerRel = String(vf.planned_launch_time || v.planned_launch_time || vf.actual_launch_time || v.actual_launch_time || '').slice(0, 10);
+        var uatDate = (vf.uat_manual && rawVerUat)
+          ? rawVerUat
+          : ((activeAccs.length ? activeAccs[activeAccs.length - 1] : '') || rawVerUat);
+        var relDate = (vf.launch_manual && rawVerRel)
+          ? rawVerRel
+          : ((activeRels.length ? activeRels[activeRels.length - 1] : '') || rawVerRel);
 
         if (uatDate) {
           var du = diffDays(uatDate, todayStr);

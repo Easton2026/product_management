@@ -10,7 +10,7 @@ const taskFields = ['title', 'description', 'deadline', 'tags', 'stakeholders', 
   'completedAt', 'meetingStage', 'materialsPending', 'okrId', 'okrName', 'milestoneId', 'teamMilestoneId']
 const taskValues = task => Object.fromEntries(taskFields.filter(key => task[key] !== undefined).map(key => [key, task[key]]))
 
-function createWorkspace(dir, pz, tasks) {
+function createWorkspace(dir, pz, tasks, progressStore) {
   const file = path.join(dir, 'goal-workspace.json')
   const running = new Set()
   const remoteTasks = new Map()
@@ -261,6 +261,28 @@ function createWorkspace(dir, pz, tasks) {
       const q = ['urgent_important','important_not_urgent','urgent_not_important','not_urgent_not_important'].indexOf(t.quadrant)
       if (q >= 0) await pz.moveQuadrant({ id: remoteId, quadrant: 'q' + (q + 1) })
       await pz.toggleDone({ id: remoteId, done: t.status === 'done' })
+      // Sync local progress entries to PlanZeal steps in chronological order (oldest -> newest).
+      let syncedProgressIds = Array.isArray(t.pzSyncedProgressIds) ? t.pzSyncedProgressIds.slice() : []
+      if (progressStore && typeof progressStore.listAll === 'function' && typeof pz.stepAction === 'function') {
+        const progressMap = progressStore.listAll() || {}
+        const rawEntries = Array.isArray(progressMap[String(id)]) ? progressMap[String(id)] : []
+        const syncedSet = new Set(syncedProgressIds.map(x => String(x)))
+        const pendingEntries = rawEntries
+          .filter(e => e && String(e.text || '').trim() && !syncedSet.has(String(e.id || '')))
+          .slice()
+          .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
+        for (const entry of pendingEntries) {
+          const dt = entry.createdAt ? String(entry.createdAt).slice(5, 10) : ''
+          const body = String(entry.text || '').replace(/\s+/g, ' ').trim()
+          const stepTitle = dt ? `[${dt}] ${body}` : body
+          await pz.stepAction({ id: remoteId, action: 'add', title: stepTitle })
+          if (entry.id) {
+            syncedProgressIds.push(String(entry.id))
+            syncedSet.add(String(entry.id))
+            tasks.patch(id, { pzSyncedProgressIds: syncedProgressIds })
+          }
+        }
+      }
       tasks.patch(id, { pzSyncedAt: new Date().toISOString() })
       return { ok: true, newTaskId: id, remoteId }
     })

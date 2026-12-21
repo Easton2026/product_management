@@ -197,7 +197,7 @@
     var activeSystem = props.activeSystem || '';
     var onChangeSystem = props.onChangeSystem || function () {};
 
-    var _subView = useState('all'); // 'all' | 'by_version' | 'by_milestone' | 'pool'
+    var _subView = useState('in_progress'); // 'all' | 'in_progress' | 'pool' | 'by_milestone'
     var subView = _subView[0], setSubView = _subView[1];
 
     var displayType = props.displayType || 'table';
@@ -423,6 +423,7 @@
     var filteredRows = useMemo(function () {
       var kw = String(query || '').trim().toLowerCase();
       return demandRows.filter(function (r) {
+        if (subView === 'in_progress' && !(r.status === '研发中' || r.status === '测试中' || r.status === '验收中')) return false;
         if (subView === 'pool' && r.version) return false;
         if (filterVersion === '__none__' && r.version) return false;
         if (filterVersion && filterVersion !== '__none__' && r.version !== filterVersion) return false;
@@ -1171,8 +1172,9 @@
           h('div', { className: 'inline-flex flex-wrap items-center gap-1 rounded-full bg-[#E9EEF7] p-1' },
             [
               { id: 'all', label: tr('All', '全部') },
-              { id: 'by_milestone', label: tr('By Milestone', '按里程碑') },
-              { id: 'pool', label: tr('Backlog Pool', '未排期池') }
+              { id: 'in_progress', label: tr('In Progress', '进行中') },
+              { id: 'pool', label: tr('Unscheduled', '未排期') },
+              { id: 'by_milestone', label: tr('By Milestone', '按里程碑') }
             ].map(function (tab) {
               var active = subView === tab.id;
               return h('button', {

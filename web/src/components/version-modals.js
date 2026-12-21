@@ -779,7 +779,7 @@
     var onClose = props.onClose || function () {};
     var onToast = props.onToast || function () {};
 
-    var _includeDetail = useState(true);
+    var _includeDetail = useState(false);
     var includeDetail = _includeDetail[0], setIncludeDetail = _includeDetail[1];
 
     var _impactText = useState('');
@@ -1034,16 +1034,16 @@
                   h('div', { className: 'inline-flex rounded-full border border-[#DCE4F2] bg-white p-0.5 text-[10.5px]' },
                     h('button', {
                       type: 'button',
-                      onClick: function () { setIncludeDetail(true); },
-                      className: 'rounded-full px-2 py-0.5 font-semibold transition-colors ' +
-                        (includeDetail ? 'bg-[#EEF3FE] text-[#0022AB]' : 'text-[#64748B]')
-                    }, 'With Details'),
-                    h('button', {
-                      type: 'button',
                       onClick: function () { setIncludeDetail(false); },
                       className: 'rounded-full px-2 py-0.5 font-semibold transition-colors ' +
                         (!includeDetail ? 'bg-[#EEF3FE] text-[#0022AB]' : 'text-[#64748B]')
-                    }, 'Titles Only')
+                    }, 'Titles Only'),
+                    h('button', {
+                      type: 'button',
+                      onClick: function () { setIncludeDetail(true); },
+                      className: 'rounded-full px-2 py-0.5 font-semibold transition-colors ' +
+                        (includeDetail ? 'bg-[#EEF3FE] text-[#0022AB]' : 'text-[#64748B]')
+                    }, 'With Details')
                   )
                 ),
                 h('button', {

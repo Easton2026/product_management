@@ -169,8 +169,8 @@ export function createKorinDeskHandler(options = {}) {
   const weeklyReviewStore = createWeeklyReviewStore(dataDir)
   const pzService = options.pzService || createPzService()
   const localTaskStore = createLocalTaskStore(dataDir)
-  const workspace = createWorkspace(dataDir, pzService, localTaskStore)
   const taskProgressStore = createTaskProgressStore(dataDir)
+  const workspace = createWorkspace(dataDir, pzService, localTaskStore, taskProgressStore)
   const taskLinksStore = createTaskLinksStore(dataDir)
   const taskAttachmentStore = createTaskAttachmentStore(dataDir)
 
@@ -601,7 +601,6 @@ export function createKorinDeskHandler(options = {}) {
         '- deadline: 截止日期 YYYY-MM-DD（根据今天日期准确换算明天/后天/本周五等；未提及则为 null）',
         '- quadrant: "q1"（紧急且重要，如明天给领导汇报/近期截止）| "q2"（重要不紧急）| "q3"（紧急不重要）| "q4"（常规）',
         '- stakeholders: 相关人姓名数组（如 ["Daniel"]，无则 []）',
-        '- steps: 拆出 0~3 条简短可执行的子步骤字符串数组（简单单步事项可给 []）',
       ].join('\n')
       const user = `今天是 ${today}（${weekday}）。\n用户输入：${rawText}`
 
@@ -625,7 +624,7 @@ export function createKorinDeskHandler(options = {}) {
             stakeholders: Array.isArray(parsed.stakeholders) ? parsed.stakeholders : [],
             meetingStage: 0,
             materialsPending: 0,
-            steps: Array.isArray(parsed.steps) ? parsed.steps : [],
+            steps: [],
           }
         } else {
           aiError = '模型返回非 JSON'
@@ -637,7 +636,14 @@ export function createKorinDeskHandler(options = {}) {
       aiError = 'DSH 模型上下文未就绪'
     }
 
-    const saved = localTaskStore.add({ ...enriched, goal: body.goal })
+    const saved = localTaskStore.add({
+      ...enriched,
+      goal: body.goal,
+      ...(body.parentId ? { parentId: String(body.parentId).trim() } : {}),
+      ...(body.description && !enriched.description ? { description: String(body.description).trim() } : {}),
+      ...(body.deadline && !enriched.deadline ? { deadline: String(body.deadline).slice(0, 10) } : {}),
+      ...(body.quadrant && !enriched.quadrant ? { quadrant: body.quadrant } : {}),
+    })
     return { ...saved, aiUsed, aiEngine, aiError }
   }
 

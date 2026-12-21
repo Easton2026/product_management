@@ -146,7 +146,10 @@
     taskPromoteToPz: function (payload) { return post('/tasks/promote-to-pz', payload || {}); },
     taskConvertToLocal: function (payload) { return post('/tasks/convert-to-local', payload || {}); },
     localTaskList: function () { return request('/local-tasks'); },
-    localTaskAdd: function (text, goal) { return post('/local-tasks/add', { text: text, goal: goal }); },
+    localTaskAdd: function (text, goal, extra) {
+      var body = Object.assign({}, extra && typeof extra === 'object' ? extra : {}, { text: text, goal: goal });
+      return post('/local-tasks/add', body);
+    },
     localTaskAddSub: function (payload) { return post('/local-tasks/add-sub', payload || {}); },
     localTaskAdoptAssigned: function (task) { return post('/local-tasks/adopt-assigned', { task: task }); },
     localTaskToggle: function (id, done) { return post('/local-tasks/toggle', { id: id, done: Boolean(done) }); },

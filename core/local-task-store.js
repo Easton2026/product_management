@@ -71,11 +71,66 @@ function createLocalTaskStore(dataDir) {
     return readAll()
   }
 
+  function hasGoal(t) {
+    return Boolean(t && (t.okrId || t.okrName || t.milestoneId || t.teamMilestoneId))
+  }
+
+  function applyParentDefaults(child, parent, opts = {}) {
+    if (!child || !parent || String(child.id) === String(parent.id)) return child
+    const next = { ...child }
+    let changed = false
+    if (opts.priority === true || (!next.quadrant && parent.quadrant)) {
+      if (parent.quadrant && next.quadrant !== parent.quadrant) {
+        next.quadrant = parent.quadrant
+        next.urgency = parent.urgency ?? (parent.quadrant === 'urgent_important' || parent.quadrant === 'urgent_not_important' ? 4 : 3)
+        next.importance = parent.importance ?? (parent.quadrant === 'urgent_important' || parent.quadrant === 'important_not_urgent' ? 4 : 3)
+        next.quadrantInherited = true
+        changed = true
+      }
+    }
+    if (!next.deadline && parent.deadline) {
+      next.deadline = parent.deadline
+      changed = true
+    }
+    if ((!Array.isArray(next.stakeholders) || next.stakeholders.length === 0) && Array.isArray(parent.stakeholders) && parent.stakeholders.length > 0) {
+      next.stakeholders = parent.stakeholders.slice()
+      changed = true
+    }
+    if (!hasGoal(next) && hasGoal(parent)) {
+      next.okrId = String(parent.okrId || '')
+      next.okrName = String(parent.okrName || '')
+      next.milestoneId = String(parent.milestoneId || '')
+      next.teamMilestoneId = String(parent.teamMilestoneId || '')
+      changed = true
+    }
+    return changed ? next : child
+  }
+
+  function syncChildrenFromParent(all, parent) {
+    if (!parent || !parent.id) return false
+    const now = new Date().toISOString()
+    let anyChanged = false
+    for (let i = 0; i < all.length; i++) {
+      const c = all[i]
+      if (String(c.parentId || '') !== String(parent.id)) continue
+      const updated = applyParentDefaults(c, parent, { priority: !c.quadrant || Boolean(c.quadrantInherited) })
+      if (updated !== c) {
+        all[i] = { ...updated, updatedAt: now }
+        anyChanged = true
+      }
+    }
+    return anyChanged
+  }
+
   function add(payload = {}) {
     const rawText = String(payload.text || payload.title || '').trim()
     if (!rawText) throw Object.assign(new Error('请输入任务内容'), { status: 400 })
     const now = new Date().toISOString()
-    const quadrant = QUADRANT_SHORT_TO_KEY[String(payload.quadrant || '').toLowerCase()] || 'important_not_urgent'
+    const all = readAll()
+    const parentId = payload.parentId ? String(payload.parentId).trim() : ''
+    const parent = parentId ? all.find(t => String(t.id) === parentId) : null
+    const explicitQuadrant = payload.quadrant ? QUADRANT_SHORT_TO_KEY[String(payload.quadrant).toLowerCase()] : ''
+    const quadrant = explicitQuadrant || (parent && parent.quadrant) || 'important_not_urgent'
     const deadline = payload.deadline ? String(payload.deadline).slice(0, 10) : inferDeadlineFromText(rawText)
 
     const steps = Array.isArray(payload.steps)
@@ -111,7 +166,8 @@ function createLocalTaskStore(dataDir) {
       urgency: quadrant === 'urgent_important' || quadrant === 'urgent_not_important' ? 4 : 3,
       importance: quadrant === 'urgent_important' || quadrant === 'important_not_urgent' ? 4 : 3,
       quadrant,
-      parentId: payload.parentId ? String(payload.parentId).trim() : '',
+      ...(parent && !explicitQuadrant ? { quadrantInherited: true } : {}),
+      parentId,
       steps,
       deadline,
       stakeholders: splitList(payload.stakeholders),
@@ -122,10 +178,10 @@ function createLocalTaskStore(dataDir) {
       updatedAt: now,
     }
 
-    const all = readAll()
-    all.unshift(task)
+    const finalTask = parent ? applyParentDefaults(task, parent) : task
+    all.unshift(finalTask)
     writeAll(all)
-    return { ok: true, data: task, tasks: all }
+    return { ok: true, data: finalTask, tasks: all }
   }
 
   function stageRemote(remote) {
@@ -159,7 +215,22 @@ function createLocalTaskStore(dataDir) {
   function move(payload = {}) {
     const q = QUADRANT_SHORT_TO_KEY[String(payload.quadrant || '').toLowerCase()]
     if (!q) throw Object.assign(new Error('无效的象限值'), { status: 400 })
-    return mutate(payload.id, (t) => ({ ...t, quadrant: q }))
+    const cleanId = String(payload.id || '').trim()
+    const all = readAll()
+    const idx = all.findIndex(t => String(t.id) === cleanId)
+    if (idx === -1) throw Object.assign(new Error('找不到指定的本地任务'), { status: 404 })
+    const updated = {
+      ...all[idx],
+      quadrant: q,
+      urgency: q === 'urgent_important' || q === 'urgent_not_important' ? 4 : 3,
+      importance: q === 'urgent_important' || q === 'important_not_urgent' ? 4 : 3,
+      quadrantInherited: false,
+      updatedAt: new Date().toISOString(),
+    }
+    all[idx] = updated
+    syncChildrenFromParent(all, updated)
+    writeAll(all)
+    return { ok: true, data: updated, tasks: all }
   }
 
   function adoptAssigned(payload = {}) {
@@ -232,42 +303,57 @@ function createLocalTaskStore(dataDir) {
   }
 
   function edit(payload = {}) {
-    return mutate(payload.id, (t) => {
-      const next = { ...t }
-      if (payload.title !== undefined && String(payload.title).trim()) next.title = String(payload.title).trim()
-      if (payload.description !== undefined) next.description = String(payload.description)
-      if (payload.deadline !== undefined) next.deadline = payload.deadline ? String(payload.deadline).slice(0, 10) : null
-      if (payload.tags !== undefined) next.tags = splitList(payload.tags)
-      if (payload.stakeholders !== undefined) next.stakeholders = splitList(payload.stakeholders)
-      if (payload.linkedVersionId !== undefined) next.linkedVersionId = String(payload.linkedVersionId || '').trim()
-      if (payload.linkedVersionNo !== undefined) next.linkedVersionNo = String(payload.linkedVersionNo || '').trim()
-      if (payload.linkedDemandIds !== undefined) {
-        next.linkedDemandIds = Array.isArray(payload.linkedDemandIds)
-          ? Array.from(new Set(payload.linkedDemandIds.map(x => String(x || '').trim()).filter(Boolean)))
-          : []
+    const cleanId = String(payload.id || '').trim()
+    const all = readAll()
+    const idx = all.findIndex(t => String(t.id) === cleanId)
+    if (idx === -1) throw Object.assign(new Error('找不到指定的本地任务'), { status: 404 })
+    const t = all[idx]
+    let next = { ...t }
+    if (payload.title !== undefined && String(payload.title).trim()) next.title = String(payload.title).trim()
+    if (payload.description !== undefined) next.description = String(payload.description)
+    if (payload.deadline !== undefined) next.deadline = payload.deadline ? String(payload.deadline).slice(0, 10) : null
+    if (payload.tags !== undefined) next.tags = splitList(payload.tags)
+    if (payload.stakeholders !== undefined) next.stakeholders = splitList(payload.stakeholders)
+    if (payload.linkedVersionId !== undefined) next.linkedVersionId = String(payload.linkedVersionId || '').trim()
+    if (payload.linkedVersionNo !== undefined) next.linkedVersionNo = String(payload.linkedVersionNo || '').trim()
+    if (payload.linkedDemandIds !== undefined) {
+      next.linkedDemandIds = Array.isArray(payload.linkedDemandIds)
+        ? Array.from(new Set(payload.linkedDemandIds.map(x => String(x || '').trim()).filter(Boolean)))
+        : []
+    }
+    if (payload.okrId !== undefined) next.okrId = String(payload.okrId || '')
+    if (payload.milestoneId !== undefined) next.milestoneId = String(payload.milestoneId || '')
+    if (payload.okrId !== undefined && next.okrId !== t.okrId && payload.milestoneId === undefined) next.milestoneId = ''
+    if (payload.syncTarget !== undefined) {
+      next.syncTarget = payload.syncTarget === 'pz' ? 'pz' : 'local'
+    }
+    if (payload.okr !== undefined || payload.okrName !== undefined) {
+      const v = String(payload.okr !== undefined ? payload.okr : payload.okrName || '').trim()
+      next.okrName = v === 'none' ? '' : v
+    }
+    if (payload.teamMilestone !== undefined || payload.teamMilestoneId !== undefined) {
+      const v = String(payload.teamMilestone !== undefined ? payload.teamMilestone : payload.teamMilestoneId || '').trim()
+      next.teamMilestoneId = v === 'none' ? '' : v
+    }
+    if (payload.meetingStage !== undefined) {
+      next.meetingStage = Number(payload.meetingStage) || 0
+    }
+    if (payload.materialsPending !== undefined) {
+      next.materialsPending = Number(payload.materialsPending) ? 1 : 0
+    }
+    if (payload.parentId !== undefined) {
+      const nextPid = String(payload.parentId || '').trim()
+      next.parentId = nextPid === String(t.id) ? '' : nextPid
+      if (next.parentId && next.parentId !== String(t.parentId || '')) {
+        const parent = all.find(row => String(row.id) === next.parentId)
+        if (parent) next = applyParentDefaults(next, parent)
       }
-      if (payload.okrId !== undefined) next.okrId = String(payload.okrId || '')
-      if (payload.milestoneId !== undefined) next.milestoneId = String(payload.milestoneId || '')
-      if (payload.okrId !== undefined && next.okrId !== t.okrId && payload.milestoneId === undefined) next.milestoneId = ''
-      if (payload.syncTarget !== undefined) {
-        next.syncTarget = payload.syncTarget === 'pz' ? 'pz' : 'local'
-      }
-      if (payload.okr !== undefined || payload.okrName !== undefined) {
-        const v = String(payload.okr !== undefined ? payload.okr : payload.okrName || '').trim()
-        next.okrName = v === 'none' ? '' : v
-      }
-      if (payload.teamMilestone !== undefined || payload.teamMilestoneId !== undefined) {
-        const v = String(payload.teamMilestone !== undefined ? payload.teamMilestone : payload.teamMilestoneId || '').trim()
-        next.teamMilestoneId = v === 'none' ? '' : v
-      }
-      if (payload.meetingStage !== undefined) {
-        next.meetingStage = Number(payload.meetingStage) || 0
-      }
-      if (payload.materialsPending !== undefined) {
-        next.materialsPending = Number(payload.materialsPending) ? 1 : 0
-      }
-      return next
-    })
+    }
+    next.updatedAt = new Date().toISOString()
+    all[idx] = next
+    syncChildrenFromParent(all, next)
+    writeAll(all)
+    return { ok: true, data: next, tasks: all }
   }
 
   function setBlock(payload = {}) {
@@ -338,7 +424,8 @@ function createLocalTaskStore(dataDir) {
     if (!title) throw Object.assign(new Error('请输入子任务标题'), { status: 400 })
     const all = readAll()
     const parent = all.find(t => String(t.id) === parentId)
-    const quadrant = QUADRANT_SHORT_TO_KEY[String(payload.quadrant || (parent && parent.quadrant) || '').toLowerCase()] || 'important_not_urgent'
+    const explicitQuadrant = payload.quadrant ? QUADRANT_SHORT_TO_KEY[String(payload.quadrant).toLowerCase()] : ''
+    const quadrant = explicitQuadrant || (parent && parent.quadrant) || 'important_not_urgent'
     const now = new Date().toISOString()
     const child = {
       id: 'lt_sub_' + Date.now().toString(36) + '_' + crypto.randomBytes(2).toString('hex'),
@@ -353,9 +440,10 @@ function createLocalTaskStore(dataDir) {
       urgency: quadrant === 'urgent_important' || quadrant === 'urgent_not_important' ? 4 : 3,
       importance: quadrant === 'urgent_important' || quadrant === 'important_not_urgent' ? 4 : 3,
       quadrant,
+      ...(parent && !explicitQuadrant ? { quadrantInherited: true } : {}),
       steps: [],
       deadline: payload.deadline ? String(payload.deadline).slice(0, 10) : null,
-      stakeholders: [],
+      stakeholders: splitList(payload.stakeholders),
       tags: [],
       blockedReasons: [],
       linkedVersionId: '',
@@ -365,9 +453,10 @@ function createLocalTaskStore(dataDir) {
       createdAt: now,
       updatedAt: now,
     }
-    all.unshift(child)
+    const finalChild = parent ? applyParentDefaults(child, parent) : child
+    all.unshift(finalChild)
     writeAll(all)
-    return { ok: true, data: child, tasks: all }
+    return { ok: true, data: finalChild, tasks: all }
   }
 
   function convertFromPz(pzTask = {}) {
@@ -713,11 +802,14 @@ function createTaskLinksStore(dataDir) {
       linkedDemandIds: payload.linkedDemandIds !== undefined
         ? (Array.isArray(payload.linkedDemandIds) ? Array.from(new Set(payload.linkedDemandIds.map(x => String(x || '').trim()).filter(Boolean))) : [])
         : (Array.isArray(prev.linkedDemandIds) ? prev.linkedDemandIds : []),
+      linkedMilestones: payload.linkedMilestones !== undefined
+        ? (Array.isArray(payload.linkedMilestones) ? Array.from(new Set(payload.linkedMilestones.map(x => String(x || '').trim()).filter(Boolean))) : [])
+        : (Array.isArray(prev.linkedMilestones) ? prev.linkedMilestones : []),
       blockerReasons: Array.isArray(prev.blockerReasons) ? prev.blockerReasons : [],
       blockerType: prev.blockerType === 'blocker' ? 'blocker' : 'waiting',
       updatedAt: new Date().toISOString(),
     }
-    if (!next.linkedVersions.length && !next.linkedDemandIds.length && !next.blockerReasons.length) {
+    if (!next.linkedVersions.length && !next.linkedDemandIds.length && !next.linkedMilestones.length && !next.blockerReasons.length) {
       delete map[taskId]
     } else {
       map[taskId] = next
@@ -738,16 +830,18 @@ function createTaskLinksStore(dataDir) {
     const linkedVersions = normalizeVersions(prev.linkedVersions, prev.linkedVersionId, prev.linkedVersionNo)
     const firstVer = linkedVersions[0] || { id: '', versionNo: '' }
     const linkedDemandIds = Array.isArray(prev.linkedDemandIds) ? prev.linkedDemandIds : []
+    const linkedMilestones = Array.isArray(prev.linkedMilestones) ? prev.linkedMilestones : []
     const next = {
       linkedVersions,
       linkedVersionId: firstVer.id,
       linkedVersionNo: firstVer.versionNo,
       linkedDemandIds,
+      linkedMilestones,
       blockerReasons: reasons,
       blockerType: reasons.length ? blockerType : 'waiting',
       updatedAt: new Date().toISOString(),
     }
-    if (!next.linkedVersions.length && !next.linkedDemandIds.length && !next.blockerReasons.length) {
+    if (!next.linkedVersions.length && !next.linkedDemandIds.length && !next.linkedMilestones.length && !next.blockerReasons.length) {
       delete map[taskId]
     } else {
       map[taskId] = next
