@@ -171,6 +171,33 @@ export function createKorinDeskHandler(options = {}) {
   const localTaskStore = createLocalTaskStore(dataDir)
   const taskProgressStore = createTaskProgressStore(dataDir)
   const workspace = createWorkspace(dataDir, pzService, localTaskStore, taskProgressStore)
+  const silentSyncTimers = new Map()
+  function scheduleSilentPzSync(taskId, includeChildren = false) {
+    const cleanId = String(taskId || '').trim()
+    if (!cleanId) return
+    const all = localTaskStore.list()
+    const targetIds = []
+    const root = all.find(t => String(t.id) === cleanId)
+    if (root && root.pzTaskId) targetIds.push(cleanId)
+    if (includeChildren) {
+      all.forEach(t => {
+        if (String(t.parentId || '') === cleanId && t.pzTaskId) targetIds.push(String(t.id))
+      })
+    }
+    targetIds.forEach(id => {
+      if (silentSyncTimers.has(id)) clearTimeout(silentSyncTimers.get(id))
+      const timer = setTimeout(() => {
+        silentSyncTimers.delete(id)
+        const latest = localTaskStore.list().find(t => String(t.id) === id)
+        if (!latest || !latest.pzTaskId) return
+        workspace.push(id).catch(err => {
+          console.warn('[korin-desk] silent PlanZeal sync failed for', id, err && err.message)
+        })
+      }, 600)
+      if (typeof timer.unref === 'function') timer.unref()
+      silentSyncTimers.set(id, timer)
+    })
+  }
   const taskLinksStore = createTaskLinksStore(dataDir)
   const taskAttachmentStore = createTaskAttachmentStore(dataDir)
 
@@ -706,9 +733,11 @@ export function createKorinDeskHandler(options = {}) {
         return isLocal
           ? localTaskStore.stepAction({ id: taskId, action: action.stepAction || action.action, title: action.title, n: action.n })
           : await pzService.stepAction({ id: taskId, action: action.stepAction || action.action, title: action.title, n: action.n, hours: action.hours })
-      case 'progress_task':
-        // 进度记录只保存在 Korin Desk 本地（pz 没有对应概念），本地任务和 pz 任务都可以追加。
-        return taskProgressStore.add({ taskId, text: action.text })
+      case 'progress_task': {
+        const res = taskProgressStore.add({ taskId, text: action.text })
+        scheduleSilentPzSync(taskId)
+        return res
+      }
       case 'assign_task':
         return await pzService.assignTask({ id: taskId, to: action.to })
       case 'remove_task':
@@ -1098,22 +1127,40 @@ export function createKorinDeskHandler(options = {}) {
           return sendJson(res, 200, localTaskStore.adoptAssigned(await readJsonBody(req)))
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/toggle') {
-          return sendJson(res, 200, localTaskStore.toggle(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = localTaskStore.toggle(body)
+          scheduleSilentPzSync(body.id)
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/move') {
-          return sendJson(res, 200, localTaskStore.move(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = localTaskStore.move(body)
+          scheduleSilentPzSync(body.id, true)
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/edit') {
-          return sendJson(res, 200, localTaskStore.edit(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = localTaskStore.edit(body)
+          scheduleSilentPzSync(body.id, true)
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/block') {
-          return sendJson(res, 200, localTaskStore.setBlock(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = localTaskStore.setBlock(body)
+          scheduleSilentPzSync(body.id)
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/meeting') {
-          return sendJson(res, 200, localTaskStore.setMeeting(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = localTaskStore.setMeeting(body)
+          scheduleSilentPzSync(body.id)
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/materials') {
-          return sendJson(res, 200, localTaskStore.setMaterials(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = localTaskStore.setMaterials(body)
+          scheduleSilentPzSync(body.id)
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/step') {
           return sendJson(res, 200, localTaskStore.stepAction(await readJsonBody(req)))
@@ -1131,7 +1178,10 @@ export function createKorinDeskHandler(options = {}) {
           return sendJson(res, 200, taskLinksStore.setLinks(await readJsonBody(req)))
         }
         if (req.method === 'POST' && subPath === '/api/task-progress/add') {
-          return sendJson(res, 200, taskProgressStore.add(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = taskProgressStore.add(body)
+          scheduleSilentPzSync(body.taskId)
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/task-progress/rm') {
           return sendJson(res, 200, taskProgressStore.remove(await readJsonBody(req)))
