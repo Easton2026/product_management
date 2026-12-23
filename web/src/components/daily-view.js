@@ -257,7 +257,8 @@
         var assignedList = rawAssigned.map(function (t) {
           return Object.assign({}, t, { __assigned: true, __source: 'assigned' });
         });
-        setTasks(localList.concat(pzList));
+        var mergedDailyTasks = localList.concat(pzList);
+        setTasks(window.KorinTaskDisplay ? window.KorinTaskDisplay.withParentTitles(mergedDailyTasks) : mergedDailyTasks);
         setAssignedTasks(assignedList);
         setLoadingTasks(false);
       }).catch(function (e) {
@@ -528,7 +529,7 @@
           id: 'task_' + t.id,
           kind: 'task',
           task: t,
-          title: t.title || '未命名任务',
+          title: (t.parentTitle ? t.parentTitle + ' / ' : '') + (t.title || '未命名任务'),
           systemShort: 'Task',
           blocker: note
         });
@@ -870,7 +871,7 @@
       const linked=meta.milestones.find(m=>window.KorinModel.linked(m,t.milestoneId))?.title || window.KorinModel.goalFor(t,meta)?.name || t.okrName
       return h('div',{className:'kw-check',key:t.id},
         h('input',{type:'checkbox',checked:done,'aria-label':(done?'重新打开':'完成')+t.title,onChange:()=>handleToggleTask(t,!done)}),
-        h('button',{type:'button',onClick:()=>openTaskModal(t)},t.title),
+        h('button',{type:'button',onClick:()=>openTaskModal(t)}, t.parentTitle ? (t.parentTitle + ' / ' + t.title) : t.title),
         !done && t.deadline && t.deadline<todayStr && h('small',{className:'kw-orange'},'逾期 '+t.deadline.slice(5)),
         !done && t.quadrant==='urgent_important' && h('small',{className:'kw-orange'},tr('Urgent & Important','紧急重要')),
         t.leaderName && h('small',null,t.leaderName+'指派'), linked && h('small',null,'◎ '+linked))
@@ -1028,7 +1029,7 @@
                       onClick: function () { openTaskModal(t); },
                       className: 'w-full rounded-[12px] border border-[#EEF2F8] bg-[#FAFBFD] px-3 py-2 text-left hover:border-[#B88655]/40 hover:bg-[#FFFDF9] transition cursor-pointer space-y-1'
                     },
-                      h('div', { className: 'text-[12px] font-semibold text-[#0F172A] line-clamp-1' }, t.title),
+                      h('div', { className: 'text-[12px] font-semibold text-[#0F172A] line-clamp-1' }, (t.parentTitle ? t.parentTitle + ' / ' : '') + t.title),
                       waitingNote && h('div', { className: 'text-[11px] text-[#92400E] line-clamp-2 leading-relaxed' }, waitingNote),
                       people && h('div', { className: 'text-[10.5px] text-[#64748B] truncate' }, people)
                     );

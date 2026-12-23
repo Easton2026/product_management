@@ -18,6 +18,26 @@
     h('button', { type: 'button', className: cls, onClick: action, ...options }, label);
   const arrow = (name, title, action, disabled) => btn(icon(name), action, 'wr-arrow', { title, 'aria-label': title, disabled });
 
+  // Parent task title for a task row (live rows carry parentTitle; archived rows may only have pzTask.parentId).
+  function taskParentTitle(row, allRows) {
+    if (!row) return '';
+    if (row.parentTitle) return String(row.parentTitle);
+    const task = row.pzTask || row;
+    if (!task.parentId) return '';
+    for (const other of (allRows || [])) {
+      const otherTask = other && (other.pzTask || other);
+      if (otherTask && String(otherTask.id) === String(task.parentId)) {
+        return String(otherTask.title || other.title || '');
+      }
+    }
+    return '';
+  }
+
+  function taskDisplayTitle(row, allRows) {
+    const parent = taskParentTitle(row, allRows);
+    return parent ? (parent + ' / ' + row.title) : row.title;
+  }
+
   function overview(groups, data, manual, status) {
     const rows = groups.flatMap(g => g.rows);
     const versions = groups.filter(g => g.version).length;
@@ -50,7 +70,7 @@
     return { title: title || tr('Weekly review', '本周工作回顾'), info, issues, versions, n };
   }
 
-  function agenda(week, specs, tasks) {
+  function agenda(week, specs, tasks, allRows) {
     const rows = [];
     for (const group of window.KorinWeeklyBrief.groupReleases({ launchedOrReady: specs })) {
       for (const field of ['acceptanceDate', 'launchDate']) {
@@ -64,7 +84,7 @@
       }
     }
     for (const task of tasks) {
-      if (task.deadline) rows.push({ date: task.deadline, type: tr('Due', '任务截止'), task, title: task.title });
+      if (task.deadline) rows.push({ date: task.deadline, type: tr('Due', '任务截止'), task, title: taskDisplayTitle(task, allRows || tasks) });
     }
     return rows.filter(r => r.date >= week.weekStart && r.date <= week.weekEnd)
       .sort((a, b) => a.date.localeCompare(b.date));
@@ -161,6 +181,7 @@
 
   function Tasks({ data, today, onOpenTask, archived }) {
     const done = data.completedAffairs || [];
+    const allRows = [...done, ...data.otherAffairs];
     const waiting = t => t.status === '等待中' || t.pzTask?.blockedReasons?.length > 0;
     const ongoing = data.otherAffairs.slice().sort((a, b) =>
       Number(waiting(b)) - Number(waiting(a)) || Number(!!b.isAssigned) - Number(!!a.isAssigned) ||
@@ -173,6 +194,7 @@
         const date = finished ? row.completedDate : row.deadline;
         const late = !finished && date && date < today;
         const progress = row.latestProgress || row.summary;
+        const parentTitle = taskParentTitle(row, allRows);
         const context = [
           !finished && waiting(row) && tr('Waiting', '等待中'),
           row.pzTask?.okrName,
@@ -180,6 +202,7 @@
         ].filter(Boolean);
         return h('div', { className: 'wr-row', key: row.key },
           h('div', {className: 'wr-task-body'},
+            parentTitle && h('div', { className: 'wr-parent-title' }, '↳ ' + tr('Parent task: ', '上级任务：') + parentTitle),
             h('div', {className: 'wr-task-line'},
               btn(row.title, () => onOpenTask(row), 'wr-title'),
               taskBadges(row).map(({kind, text, label}) => h('span', {
@@ -203,7 +226,7 @@
     const root = useRef(null);
     const { data, groups, week, nextWeek, onOpenItem, onOpenVersion, onOpenTask } = p;
     const summary = overview(groups, data, p.note, p.status);
-    const plan = agenda(nextWeek, p.nextSpecs, data.otherAffairs);
+    const plan = agenda(nextWeek, p.nextSpecs, data.otherAffairs, [...(data.completedAffairs || []), ...data.otherAffairs]);
     const labels = [tr('Overview', '本周概览'), tr('Releases', '版本进展'), tr('Tasks', '任务进展'), tr('Next week', '下周安排')];
     useEffect(() => {
       if (!focus) return;
@@ -250,5 +273,5 @@
     return focus ? window.ReactDOM.createPortal(report, document.body) : report;
   }
 
-  window.KorinReport = { Report, overview, agenda, taskBadges };
+  window.KorinReport = { Report, overview, agenda, taskBadges, taskParentTitle, taskDisplayTitle };
 })();
