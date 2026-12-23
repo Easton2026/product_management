@@ -288,6 +288,8 @@
     const [match,setMatch]=useState('')
     const update = task.pzTaskId || task.__source==='pz'
     const title = task.pzUncertain ? '核对远端任务' : update ? tr('Update PlanZeal','更新到 PlanZeal') : tr('Push to PlanZeal','推送到 PlanZeal')
+    const icon = compact ? (update ? '⟳' : '↥') : title
+    const iconClass = compact ? (update ? 'kw-update' : 'kw-upload') : 'kw-link'
     const openModal = () => {
       setShow(true);setError('')
       if(task.pzUncertain)api.pzListTasks('all').then(res=>setMatches(res.data)).catch(e=>setError(e.message))
@@ -309,7 +311,7 @@
       finally {setBusy(false)}
     }
     return h('span',{className:'kw kw-sync',onClick:e=>e.stopPropagation()},
-      !hideTrigger && button(compact ? '↥' : title,openModal,compact?'kw-upload':'kw-link',{title,'aria-label':title}),
+      !hideTrigger && button(icon,openModal,iconClass,{title,'aria-label':title}),
       show && ReactDOM.createPortal(
         h('div', {className:'kw kw-picker-shade', onMouseDown:e => { if (!busy && e.target === e.currentTarget) setShow(false) },
           onKeyDown:e => { if (e.key === 'Escape' && !busy) setShow(false) }},
