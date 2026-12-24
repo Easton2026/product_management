@@ -344,6 +344,8 @@
         urgent_not_important: '紧急',
         not_urgent_not_important: '常规'
       };
+      var weeklyTaskById = {};
+      pzTasks.forEach(function (t) { if (t && t.id) weeklyTaskById[String(t.id)] = t; });
       pzTasks.forEach(function (t) {
         if (!t) return;
         var isDone = t.status === 'done' || Boolean(t.completedAt && t.status !== 'todo' && t.status !== 'in_progress');
@@ -351,6 +353,8 @@
         var leader = String(t.leaderName || t.assignerName || t.originalAssigned?.leaderName || t.originalAssigned?.assignerName || '').trim();
         var steps = Array.isArray(t.steps) ? t.steps : [];
         var doneSteps = steps.filter(function (s) { return s && (s.done || s.completed); }).length;
+        var parentTask = t.parentId ? weeklyTaskById[String(t.parentId)] : null;
+        var parentTitle = parentTask && parentTask.title ? String(parentTask.title) : '';
 
         if (isDone) {
           var doneYmd = formatLocalYmd(t.completedAt || t.updatedAt || t.deadline);
@@ -365,6 +369,7 @@
             isAssigned: isAssignedTask,
             leaderName: leader,
             title: t.title || '未命名任务',
+            parentTitle: parentTitle,
             deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
             quadrant: t.quadrant || 'not_urgent_not_important',
             quadrantLabel: qLabelMap[t.quadrant] || '常规',
@@ -391,6 +396,7 @@
           isAssigned: isAssignedTask,
           leaderName: leader,
           title: t.title || '未命名任务',
+          parentTitle: parentTitle,
           deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
           quadrant: t.quadrant || 'not_urgent_not_important',
           quadrantLabel: qLabelMap[t.quadrant] || '常规',

@@ -321,6 +321,8 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     urgent_not_important: "Q3紧急不重要",
     not_urgent_not_important: "Q4常规",
   };
+  const taskTitleById = {};
+  taskList.forEach((t) => { if (t && t.id) taskTitleById[String(t.id)] = t.title || ""; });
   userParts.push(
     "",
     `【个人任务清单（本地 lt_* 与 planZeal 共 ${taskList.length} 条，支持新建/完成/调象限/本地父子挂靠）】`,
@@ -331,7 +333,7 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
           const blocks = Array.isArray(t.blockedReasons) && t.blockedReasons.length ? t.blockedReasons.join("/") : "";
           const desc = String(t.description || "").replace(/\s+/g, " ").slice(0, 60);
           const srcTag = String(t.id || "").startsWith("lt_") ? "本地" : "pz";
-          return `[${t.id}] ${t.title} | 来源:${srcTag} | 状态:${t.status || "todo"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${t.parentId ? ` | 父任务:${t.parentId}` : ""}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}` : ""}${blocks ? ` | 阻塞:${blocks}` : ""}${Number(t.meetingStage) === 1 ? " | 待约会" : ""}${Number(t.materialsPending) === 1 ? " | 待收材料" : ""}${t.okrName ? ` | OKR:${t.okrName}` : ""}${t.latestProgress ? ` | 最新进度:${t.latestProgress}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
+          return `[${t.id}] ${t.title} | 来源:${srcTag} | 状态:${t.status || "todo"} | 象限:${qMap[t.quadrant] || t.quadrant || "-"} | 截止:${t.deadline ? String(t.deadline).slice(0, 10) : "-"}${t.parentId ? ` | 父任务:${taskTitleById[String(t.parentId)] || t.parentId}` : ""}${steps.length ? ` | 步骤:${doneSteps}/${steps.length}` : ""}${blocks ? ` | 阻塞:${blocks}` : ""}${Number(t.meetingStage) === 1 ? " | 待约会" : ""}${Number(t.materialsPending) === 1 ? " | 待收材料" : ""}${t.okrName ? ` | OKR:${t.okrName}` : ""}${t.latestProgress ? ` | 最新进度:${t.latestProgress}` : ""}${desc ? ` | 说明:${desc}` : ""}`;
         }).join("\n")
       : "（暂无个人任务）",
     "",

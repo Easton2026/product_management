@@ -1460,7 +1460,8 @@
         var pMap = (results[3] && results[3].progressMap && typeof results[3].progressMap === 'object') ? results[3].progressMap : {};
         var aMap = (results[4] && results[4].attachmentsMap && typeof results[4].attachmentsMap === 'object') ? results[4].attachmentsMap : {};
         var lMap = (results[5] && results[5].linksMap && typeof results[5].linksMap === 'object') ? results[5].linksMap : {};
-        setTasks(localList.concat(pzList));
+        var mergedTasks = localList.concat(pzList);
+        setTasks(window.KorinTaskDisplay ? window.KorinTaskDisplay.withParentTitles(mergedTasks) : mergedTasks);
         setAssigned(assignedList);
         setProgressMap(pMap);
         setAttachmentsMap(aMap);
@@ -1674,8 +1675,9 @@
     var taskById = useMemo(function () {
       var map = {};
       tasks.forEach(function (t) { if (t && t.id) map[t.id] = t; });
+      assigned.forEach(function (t) { if (t && t.id && !map[t.id]) map[t.id] = t; });
       return map;
-    }, [tasks]);
+    }, [tasks, assigned]);
 
     var childrenByParent = useMemo(function () {
       var map = {};
@@ -1701,7 +1703,7 @@
       var childList = (!isSub && !isAssigned && childrenByParent[t.id]) ? childrenByParent[t.id] : [];
       var doneChildren = childList.filter(function (c) { return c.status === 'done'; }).length;
       var isExpanded = Boolean(expandedParents[t.id]);
-      var parentTitle = (!isSub && t.parentId && taskById[t.parentId]) ? taskById[t.parentId].title : '';
+      var parentTitle = t.parentTitle || ((t.parentId && taskById[t.parentId]) ? taskById[t.parentId].title : '');
       var qInfo = QUADRANT_MAP[t.quadrant] || QUADRANTS[3];
       var progEntries = Array.isArray(progressMap[t.id]) ? progressMap[t.id] : [];
       var latestProg = progEntries[0] || null;

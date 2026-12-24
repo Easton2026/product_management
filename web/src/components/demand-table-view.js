@@ -54,6 +54,19 @@
     return [{ id: '', label: 'All', fullName: 'All Systems' }].concat(getSystemChoices());
   }
 
+  function getDefaultSystemId() {
+    var list = getSystemChoices();
+    return list.length ? list[0].id : '';
+  }
+
+  function normalizeSystemId(sys) {
+    var list = getSystemChoices();
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].id === sys) return sys;
+    }
+    return list.length ? list[0].id : '';
+  }
+
   function getSystemMeta(sys) {
     if (window.KorinSystems) return window.KorinSystems.getSystemMeta(sys);
     var found = getSystemChoices().find(function (s) { return s.id === sys; });
@@ -229,7 +242,7 @@
     var _selectedIds = useState([]);
     var selectedIds = _selectedIds[0], setSelectedIds = _selectedIds[1];
 
-    var _releaseSystem = useState('业务中台');
+    var _releaseSystem = useState(function () { return getDefaultSystemId(); });
     var releaseSystem = _releaseSystem[0], setReleaseSystem = _releaseSystem[1];
 
     var _releaseVerInput = useState('');
@@ -237,6 +250,12 @@
 
     var _releaseDateInput = useState(new Date().toISOString().slice(0, 10));
     var releaseDateInput = _releaseDateInput[0], setReleaseDateInput = _releaseDateInput[1];
+
+    // 归属系统只能取「元数据字典」里配置的系统；配置晚于组件加载或已变更时，回落到第一个已配置系统。
+    useEffect(function () {
+      var next = normalizeSystemId(releaseSystem);
+      if (next !== releaseSystem) setReleaseSystem(next);
+    });
 
     var _exporting = useState(false);
     var exporting = _exporting[0], setExporting = _exporting[1];
@@ -475,7 +494,7 @@
           var firstRow = demandRows.find(function (r) { return next.indexOf(r.id) >= 0 && r.version; });
           if (firstRow) {
             setReleaseVerInput(firstRow.version);
-            setReleaseSystem(firstRow.system || '业务中台');
+            setReleaseSystem(normalizeSystemId(firstRow.system));
             if (firstRow.releaseDate) setReleaseDateInput(firstRow.releaseDate);
           }
         }
@@ -498,7 +517,7 @@
         showToast('Select at least 1 spec first');
         return;
       }
-      var sys = overrideSystem || releaseSystem || rowsList[0].system || '业务中台';
+      var sys = overrideSystem || normalizeSystemId(releaseSystem) || rowsList[0].system || getDefaultSystemId();
       var ver = overrideVersion || releaseVerInput || (rowsList.find(function (r) { return r.version; }) || {}).version || 'V1.0.0';
       var dates = rowsList.map(function (r) { return r.releaseDate; }).filter(Boolean).sort();
       var dateIso = overrideDate || (dates.length ? dates[dates.length - 1] : releaseDateInput) || new Date().toISOString().slice(0, 10);
@@ -529,7 +548,7 @@
 
     function copyAnnouncementForRows(rowsList) {
       if (!rowsList || !rowsList.length) return;
-      var sys = releaseSystem || rowsList[0].system || '业务中台';
+      var sys = normalizeSystemId(releaseSystem) || rowsList[0].system || getDefaultSystemId();
       var ver = releaseVerInput || (rowsList.find(function (r) { return r.version; }) || {}).version || 'V1.0.0';
       var cn = formatCnDate(releaseDateInput);
       var listText = rowsList.map(function (r, idx) {
@@ -1337,11 +1356,11 @@
         h('div', { className: 'flex flex-wrap items-center gap-2 text-[12px]' },
           h('span', { className: 'font-bold' }, selectedRows.length + ' selected'),
           h('select', {
-            value: releaseSystem,
+            value: normalizeSystemId(releaseSystem),
             onChange: function (e) { setReleaseSystem(e.target.value); },
             className: 'h-[26px] rounded-[7px] border border-white/25 bg-white/15 px-2 text-[11.5px] font-semibold text-white outline-none'
           },
-            ['业务中台', '智链平台', '技术中台'].map(function (s) { return h('option', { key: s, value: s, className: 'text-[#0F172A]' }, trSystem(s)); })
+            getSystemChoices().map(function (s) { return h('option', { key: s.id, value: s.id, className: 'text-[#0F172A]' }, trSystem(s.id)); })
           ),
           h('input', {
             type: 'text',

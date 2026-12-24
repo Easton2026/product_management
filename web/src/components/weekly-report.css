@@ -83,6 +83,7 @@
 .wr-tasks h3 small { margin:0; font-size:.8em; font-weight:500; color:#576984; }
 .wr-tasks .wr-row { margin:0 12px 0 var(--indent); padding:13px 0; }
 .wr-task-body { min-width:0; }
+.wr-parent-title { margin-bottom:3px; color:#7b879b; font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
 .wr-task-line { display:flex; flex-wrap:wrap; align-items:center; gap:5px 6px; }
 .wr-tasks .wr-title { max-width:100%; text-align:left; font-weight:500; color:#263952; margin-right:3px; overflow-wrap:anywhere; }
 .wr-task-line .wr-pill {

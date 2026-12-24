@@ -87,6 +87,7 @@ function buildWeeklyReviewPrompts({ weekLabel, weekRange, launchedOrReady = [], 
   const fmtAffair = (a) => {
     const parts = [
       a.title || '未命名事务',
+      a.parentTitle ? `上级任务:${a.parentTitle}` : '',
       a.status ? `(${a.status})` : '',
       a.relation ? `关联:${a.relation}` : '',
       a.summary ? `进展:${String(a.summary).slice(0, 80)}` : '',

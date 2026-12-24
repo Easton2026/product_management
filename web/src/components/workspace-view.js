@@ -256,7 +256,7 @@
   function Summary({task, close, open}) {
     if (!task) return null
     return modal(tr('Task summary','任务摘要'),close,h(React.Fragment,null,
-      h('h2',null,task.title),muted([task.status==='done'?'已完成':'进行中', task.deadline && '截止 '+task.deadline, task.leaderName && task.leaderName+'指派'].filter(Boolean).join(' · ')),
+      h('h2',null,task.parentTitle ? (task.parentTitle + ' / ' + task.title) : task.title),muted([task.status==='done'?'已完成':'进行中', task.deadline && '截止 '+task.deadline, task.leaderName && task.leaderName+'指派'].filter(Boolean).join(' · ')),
       task.description && h('p',{className:'kw-brief'},task.description),
       task.okrName && h('p',null,'◎ '+task.okrName),
       task.stakeholders?.length>0 && muted('关联方　'+[].concat(task.stakeholders).join('、')),
@@ -288,6 +288,8 @@
     const [match,setMatch]=useState('')
     const update = task.pzTaskId || task.__source==='pz'
     const title = task.pzUncertain ? '核对远端任务' : update ? tr('Update PlanZeal','更新到 PlanZeal') : tr('Push to PlanZeal','推送到 PlanZeal')
+    const icon = compact ? (update ? '⟳' : '↥') : title
+    const iconClass = compact ? (update ? 'kw-update' : 'kw-upload') : 'kw-link'
     const openModal = () => {
       setShow(true);setError('')
       if(task.pzUncertain)api.pzListTasks('all').then(res=>setMatches(res.data)).catch(e=>setError(e.message))
@@ -309,14 +311,14 @@
       finally {setBusy(false)}
     }
     return h('span',{className:'kw kw-sync',onClick:e=>e.stopPropagation()},
-      !hideTrigger && button(compact ? '↥' : title,openModal,compact?'kw-upload':'kw-link',{title,'aria-label':title}),
+      !hideTrigger && button(icon,openModal,iconClass,{title,'aria-label':title}),
       show && ReactDOM.createPortal(
         h('div', {className:'kw kw-picker-shade', onMouseDown:e => { if (!busy && e.target === e.currentTarget) setShow(false) },
           onKeyDown:e => { if (e.key === 'Escape' && !busy) setShow(false) }},
           h('section', {role:'dialog', 'aria-modal':true, 'aria-label':title, className:'kw-confirm-dialog'},
             between(h('strong', {className:'kw-picker-title'}, title), button('×', () => setShow(false), 'kw-close', {'aria-label':'关闭', disabled:busy})),
             h('div', {className:'kw-confirm-meta'},
-              h('div', {className:'kw-confirm-task'}, task.title),
+              h('div', {className:'kw-confirm-task'}, task.parentTitle ? (task.parentTitle + ' / ' + task.title) : task.title),
               muted([task.deadline, task.okrName, task.status==='done'?'已完成':'进行中'].filter(Boolean).join(' · '))),
             task.pzUncertain
               ? label('上次创建结果不明确，请先核对 PlanZeal', select('核对远端任务', match,
@@ -372,7 +374,8 @@
         warnings.push('PlanZeal 任务：'+e.message);return {data:[]}
       }),api.taskLinksList()]).then(([meta,local,remote,links])=>{
         if (!live) return
-        setData({...empty,...meta,tasks:[...local.data,...remote.data],links:links.linksMap || {}})
+        const mergedTasks=[...local.data,...remote.data]
+        setData({...empty,...meta,tasks:window.KorinTaskDisplay ? window.KorinTaskDisplay.withParentTitles(mergedTasks) : mergedTasks,links:links.linksMap || {}})
         setError([...warnings,...(meta.errors || [])].join(' · '))
       }).catch(e=>{if(live)setError(e.message)}).finally(()=>{if(live)setLoading(false)})
       return ()=>{live=false}
@@ -810,7 +813,7 @@
                 }
                 return h('div', {key: t.id, className:'kw-demand-row kw-task-link-row', onClick: () => onTask(t)},
                   h('span', {className:'kw-task-dot' + (done ? ' is-done' : '')}, done ? '✓' : ''),
-                  h('span', {className:'kw-demand-title' + (done ? ' is-done' : '')}, t.title || '未命名任务'),
+                  h('span', {className:'kw-demand-title' + (done ? ' is-done' : '')}, (t.parentTitle ? t.parentTitle + ' / ' : '') + (t.title || '未命名任务')),
                   t.deadline && h('span', {className:'kw-demand-meta'}, String(t.deadline).slice(5)),
                   button('×', unlinkTask, 'kw-progress-del', {title:'取消关联', 'aria-label':'取消关联', disabled: busy}))
               }))
@@ -1089,7 +1092,7 @@
             }),muted('¹ 实际占比与权重相差的百分点'))),
         between(muted('按本期全部已完成任务数计算，含未关联任务'),button('未关联目标　'+missing.length+' 项 ›',()=>setSelected(selected==='missing'?null:'missing'),'kw-orange')),
         selected && h('div',null,h('h3',null,(group?.goal.name || '未关联目标')+' · '+tasks.length+' 项'),
-          tasks.map(t=>button(t.title,()=>onTask(t),'kw-list',{key:t.id})))))
+          tasks.map(t=>button(t.parentTitle ? (t.parentTitle + ' / ' + t.title) : t.title,()=>onTask(t),'kw-list',{key:t.id})))))
   }
   window.KorinWork={Tabs,Workspace,GoalPicker,Summary,Push,editorApi}
 })()

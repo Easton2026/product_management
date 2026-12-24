@@ -140,7 +140,7 @@
 .kw .kw-q-ms:hover{border-color:#b8caf2;box-shadow:0 2px 8px #0022ab0d}
 .kw .kw-q-ms-title{font-size:13px;color:var(--ink);line-height:1.45}
 .kw .kw-q-ms:hover .kw-q-ms-title{color:var(--blue)}
-.kw .kw-quarters b,.kw .kw-upload,.kw-picker.compact{color:#0022ab}
+.kw .kw-quarters b,.kw .kw-upload,.kw .kw-update,.kw-picker.compact{color:#0022ab}
 .kw .kw-empty{padding:36px 10px;text-align:center;color:var(--sub)}
 .kw .kw-list{display:flex;width:100%;gap:12px;padding:12px 0;border-top:1px solid var(--rule);text-align:left;align-items:center;flex-wrap:wrap}
 .kw.kw-shade{position:fixed;inset:0;background:#14223c30;z-index:350;display:flex;justify-content:flex-end}
@@ -218,8 +218,8 @@
 .kw .kw-progress-text{flex:1;min-width:0;font-size:13px;color:var(--ink);white-space:pre-line;line-height:1.55}
 .kw .kw-progress-del{flex:none;width:22px;height:22px;border-radius:6px;color:var(--sub);font-size:15px;line-height:1;display:grid;place-items:center}
 .kw .kw-progress-del:hover{background:#fff1f0;color:#c9372c}
-.kw .kw-upload{height:28px;width:28px;font-size:17px;border-radius:9px}
-.kw .kw-upload:hover{background:#eef3ff}
+.kw .kw-upload,.kw .kw-update{height:28px;width:28px;font-size:17px;border-radius:9px}
+.kw .kw-upload:hover,.kw .kw-update:hover{background:#eef3ff}
 .kw [role=alert]{color:#ad4308}
 .kw-picker{min-width:0;width:min(100%,215px)}
 .kw-picker.compact{width:auto;max-width:160px;border:0;background:transparent;font-weight:550;padding:4px 6px;justify-content:flex-end;gap:4px}
@@ -278,5 +278,6 @@
 .kw-spinner{width:14px;height:14px;border-radius:50%;border:2px solid #c9d9fb;border-top-color:#0022ab;animation:kw-spin .7s linear infinite;flex:none}
 .kw-spinner.is-light{border-color:#ffffff4d;border-top-color:#ffffff}
 @keyframes kw-spin{to{transform:rotate(360deg)}}
-.kw-sync button.kw-upload{font-size:0}
+.kw-sync button.kw-upload,.kw-sync button.kw-update{font-size:0}
 .kw-sync button.kw-upload::before{content:'';display:block;margin:auto;width:15px;height:15px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4'/%3E%3C/svg%3E") center/contain no-repeat}
+.kw-sync button.kw-update::before{content:'';display:block;margin:auto;width:15px;height:15px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3Cpath d='M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16'/%3E%3Cpath d='M8 16H3v5'/%3E%3C/svg%3E") center/contain no-repeat}
