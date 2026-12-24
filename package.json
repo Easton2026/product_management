@@ -4,6 +4,9 @@
   "description": "DeepSeek Harness 插件：Korin Desk 产品需求、版本规划、周会与发版资料全栈工作台。",
   "type": "module",
   "main": "src/host.js",
+  "bin": {
+    "kd": "./bin/kd.mjs"
+  },
   "exports": {
     ".": "./src/host.js",
     "./client": "./src/client.js",
@@ -39,12 +42,14 @@
     "dev": "node scripts/dev-preview.mjs"
   },
   "files": [
+    "bin",
     "src",
     "core",
     "web",
     "templates",
     "scripts",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "SKILL.md"
   ]
 }

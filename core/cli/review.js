@@ -1,0 +1,157 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFile } = require("node:child_process");
+const { createWeeklyReviewStore } = require("../weekly-review-store.js");
+const {
+  argError,
+  notFoundError,
+  parseArgs,
+  getStringFlag,
+  requireYes,
+  formatTable,
+  formatOutput,
+} = require("./format.js");
+
+const WEEKLY_SCRIPT = path.resolve(__dirname, "../../scripts/generate-product-weekly-meeting.js");
+
+const HELP = `用法: kd review <subcommand> [options]
+
+子命令:
+  list            查看已保存的周报复盘列表 [--week <YYYY-Www>]
+  save            新建或更新指定周次的复盘记录
+                  kd review save --week <YYYY-Www> [--label <标签>]
+                  [--week-start <YYYY-MM-DD>] [--week-end <YYYY-MM-DD>]
+                  [--launched-summary <上线总结>] [--in-progress-summary <在研总结>]
+                  [--affairs-summary <事务总结>] [--rag <on_track|at_risk|blocked>]
+                  [--blockers-note <卡点备注>] [--payload <json> | --file <json文件>]
+  rm              删除指定周次的复盘记录（需 --yes）
+                  kd review rm <YYYY-Www> --yes
+  weekly-meeting  生成产品周会纪要（调用内置周会生成脚本）
+                  kd review weekly-meeting [--date <YYYY-MM-DD>]`;
+
+function runWeeklyScript(dataDir, { date, dryRun } = {}) {
+  return new Promise((resolve, reject) => {
+    const args = [WEEKLY_SCRIPT, "--data-dir", dataDir];
+    if (date) args.push("--date", String(date));
+    if (dryRun) args.push("--dry-run");
+    execFile(process.execPath, args, { timeout: 30_000 }, (error, stdout, stderr) => {
+      if (error) {
+        reject(new Error((stderr || error.message || "周会生成失败").trim()));
+        return;
+      }
+      resolve({ ok: true, stdout: String(stdout || "").trim(), stderr: String(stderr || "").trim() });
+    });
+  });
+}
+
+function renderReviewTable(list) {
+  return formatTable(
+    [
+      { label: "周次", key: "weekKey", maxWidth: 10 },
+      { label: "状态", key: "ragStatus", maxWidth: 10 },
+      { label: "周期", get: (r) => [r.weekStart, r.weekEnd].filter(Boolean).join(" ~ ") || "-", maxWidth: 24 },
+      { label: "上线总结", key: "launchedSummary", maxWidth: 36 },
+      { label: "更新时间", get: (r) => String(r.updatedAt || "").slice(0, 10), maxWidth: 12 },
+    ],
+    list
+  );
+}
+
+module.exports = async function handleReview(argv, ctx) {
+  const sub = argv[0];
+  if (!sub || sub === "-h" || sub === "--help") {
+    formatOutput(ctx, { help: HELP }, HELP);
+    return;
+  }
+
+  const store = createWeeklyReviewStore(ctx.dataDir);
+  const { positionals, flags } = parseArgs(argv.slice(1));
+  if (flags.help) {
+    formatOutput(ctx, { help: HELP }, HELP);
+    return;
+  }
+
+  if (sub === "list") {
+    let list = store.list();
+    const week = getStringFlag(flags, "week");
+    if (week) list = list.filter((r) => r.weekKey === week);
+    formatOutput(ctx, { data: list, total: list.length }, renderReviewTable(list));
+    return;
+  }
+
+  if (sub === "save") {
+    let payload = {};
+    const filePath = getStringFlag(flags, "file");
+    const rawPayload = getStringFlag(flags, "payload");
+    if (filePath) {
+      if (!fs.existsSync(filePath)) throw argError(`文件不存在：${filePath}`, "FILE_NOT_FOUND");
+      try {
+        payload = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      } catch (err) {
+        throw argError(`JSON 文件解析失败：${err.message}`, "INVALID_JSON");
+      }
+    } else if (rawPayload) {
+      try {
+        payload = JSON.parse(rawPayload);
+      } catch (err) {
+        throw argError(`--payload JSON 解析失败：${err.message}`, "INVALID_JSON");
+      }
+    }
+
+    const weekKey = getStringFlag(flags, "week", "week-key") || positionals[0] || payload.weekKey;
+    if (!weekKey) throw argError("缺少周次标识（如 --week 2026-W52）", "MISSING_WEEK");
+    payload.weekKey = weekKey;
+
+    const label = getStringFlag(flags, "label");
+    if (label !== undefined) payload.label = label;
+    const weekStart = getStringFlag(flags, "week-start");
+    if (weekStart !== undefined) payload.weekStart = weekStart;
+    const weekEnd = getStringFlag(flags, "week-end");
+    if (weekEnd !== undefined) payload.weekEnd = weekEnd;
+    const launchedSummary = getStringFlag(flags, "launched-summary");
+    if (launchedSummary !== undefined) payload.launchedSummary = launchedSummary;
+    const inProgressSummary = getStringFlag(flags, "in-progress-summary");
+    if (inProgressSummary !== undefined) payload.inProgressSummary = inProgressSummary;
+    const affairsSummary = getStringFlag(flags, "affairs-summary");
+    if (affairsSummary !== undefined) payload.affairsSummary = affairsSummary;
+    const ragStatus = getStringFlag(flags, "rag", "rag-status");
+    if (ragStatus !== undefined) payload.ragStatus = ragStatus;
+    const blockersNote = getStringFlag(flags, "blockers-note");
+    if (blockersNote !== undefined) payload.blockersNote = blockersNote;
+
+    if (ctx.dryRun) {
+      formatOutput(ctx, { dryRun: true, preview: payload }, `[dry-run 预览] 将保存周报复盘: ${payload.weekKey}`);
+      return;
+    }
+    const res = store.save(payload);
+    formatOutput(ctx, { data: res.review }, `已保存周报复盘: ${res.review.weekKey} (${res.review.ragStatus})`);
+    return;
+  }
+
+  if (sub === "rm") {
+    const weekKey = positionals[0] || getStringFlag(flags, "week");
+    if (!weekKey) throw argError("用法: kd review rm <YYYY-Www> --yes", "MISSING_WEEK");
+    if (!ctx.dryRun) requireYes(ctx, "删除周报复盘");
+    const existing = store.list().find((r) => r.weekKey === weekKey);
+    if (!existing) throw notFoundError(`未找到周报复盘：${weekKey}`, "NOT_FOUND");
+    if (ctx.dryRun) {
+      formatOutput(ctx, { dryRun: true, removed: existing }, `[dry-run 预览] 将删除周报复盘: ${weekKey}`);
+      return;
+    }
+    store.remove({ weekKey });
+    formatOutput(ctx, { removed: existing }, `已删除周报复盘: ${weekKey}`);
+    return;
+  }
+
+  if (sub === "weekly-meeting") {
+    const date = getStringFlag(flags, "date");
+    const res = await runWeeklyScript(ctx.dataDir, { date, dryRun: ctx.dryRun });
+    const prefix = ctx.dryRun ? "[dry-run 预览] 周会纪要生成完成" : "周会纪要生成完成";
+    formatOutput(ctx, { ...res, dryRun: ctx.dryRun }, res.stdout || prefix);
+    return;
+  }
+
+  throw argError(`未知 review 子命令：${sub}`, "UNKNOWN_SUBCOMMAND");
+};
