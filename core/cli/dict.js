@@ -2,7 +2,7 @@
 
 const fs = require("node:fs");
 const { createMetaDictStore } = require("../meta-dict.js");
-const { argError, parseArgs, getStringFlag, getListFlag, formatDetail, formatOutput } = require("./format.js");
+const { argError, runtimeError, parseArgs, getStringFlag, getListFlag, formatDetail, formatOutput } = require("./format.js");
 
 const HELP = `用法: kd dict <subcommand> [options]
 
@@ -44,21 +44,30 @@ module.exports = async function handleDict(argv, ctx) {
     let input = {};
     const filePath = getStringFlag(flags, "file");
     const payloadRaw = getStringFlag(flags, "payload");
-    if (filePath) {
+    if (filePath !== undefined) {
       if (!fs.existsSync(filePath)) {
         throw argError(`配置文件不存在：${filePath}`, "FILE_NOT_FOUND");
       }
+      let raw;
       try {
-        input = JSON.parse(fs.readFileSync(filePath, "utf8"));
+        raw = fs.readFileSync(filePath, "utf8");
+      } catch (err) {
+        throw runtimeError(`读取配置文件失败：${err.message}`, "FILE_READ_FAILED");
+      }
+      try {
+        input = JSON.parse(raw);
       } catch (err) {
         throw argError(`JSON 文件解析失败：${err.message}`, "INVALID_JSON");
       }
-    } else if (payloadRaw) {
+    } else if (payloadRaw !== undefined) {
       try {
         input = JSON.parse(payloadRaw);
       } catch (err) {
         throw argError(`--payload JSON 解析失败：${err.message}`, "INVALID_JSON");
       }
+    }
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw argError("元数据字典配置必须为 JSON 对象", "INVALID_PAYLOAD");
     }
 
     const systems = getListFlag(flags, "systems");

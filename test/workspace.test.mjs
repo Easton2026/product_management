@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -141,4 +141,124 @@ test('uncertain CLI result blocks duplicate creation until the user reconciles i
   await workspace.push(id)
   assert.equal(count,1)
   assert.equal(tasks.list()[0].pzTaskId,'published')
+})
+
+test('P1-2: syncTaskProgress only appends unsynced steps chronologically and records partial success on failure', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'korin-ws-pg-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { createLocalTaskStore, createTaskProgressStore } = await import('../core/local-task-store.js')
+  const { createWorkspace } = await import('../core/workspace.js')
+  const taskStore = createLocalTaskStore(dir)
+  const progressStore = createTaskProgressStore(dir)
+  const calls = []
+  let failOnSecond = true
+  const pz = {
+    async editTask() { calls.push('editTask') },
+    async moveQuadrant() { calls.push('moveQuadrant') },
+    async toggleDone() { calls.push('toggleDone') },
+    async addTask() { calls.push('addTask'); return { ok: true, data: { id: 'pz_x' } } },
+    async stepAction(p) {
+      calls.push(`step:${p.title}`)
+      if (failOnSecond && p.title.includes('第二步')) throw new Error('network drop')
+      return { ok: true }
+    },
+  }
+  const ws = createWorkspace(dir, pz, taskStore, progressStore)
+  const task = taskStore.add({ text: '已绑定任务' }).data
+  taskStore.patch(task.id, { pzTaskId: 'pz_bound_1' })
+
+  const e1 = progressStore.add({ taskId: task.id, text: '第一步' }).entry
+  await new Promise((r) => setTimeout(r, 10))
+  const e2 = progressStore.add({ taskId: task.id, text: '第二步' }).entry
+
+  await assert.rejects(
+    () => ws.syncTaskProgress(task.id),
+    (err) => err && err.code === 'PROGRESS_SYNC_FAILED' && err.details.syncedEntryIds.includes(e1.id) && err.details.uncertainEntryIds.includes(e2.id)
+  )
+  // No edit/move/toggle/addTask calls!
+  assert.equal(calls.some((c) => !c.startsWith('step:')), false)
+  // First step persisted in pzSyncedProgressIds
+  assert.deepEqual(taskStore.list()[0].pzSyncedProgressIds, [e1.id])
+
+  // Subsequent sync only appends the remaining step
+  failOnSecond = false
+  const okRes = await ws.syncTaskProgress(task.id)
+  assert.deepEqual(okRes.syncedEntryIds, [e2.id])
+  assert.deepEqual(taskStore.list()[0].pzSyncedProgressIds, [e1.id, e2.id])
+})
+
+test('P1-3: goal edit preserves omitted fields, publish returns unchanged when clean, and remote not-found does not delete local goal', async t => {
+  let editCalls = 0
+  let archiveCalls = 0
+  const { workspace } = setup(t, {
+    addOkr: async () => ({ ok: true, data: { id: 'okr_r_1' } }),
+    editOkr: async () => { editCalls++; return { ok: true, data: { id: 'okr_r_1' } } },
+    archiveOkr: async () => { archiveCalls++; throw new Error('OKR not found on remote') },
+  })
+  const created = workspace.save({ kind: 'goal', name: '初始目标', weight: 60, description: '原描述', year: 2027, result: '原结果' }).data
+  // Edit name only -> weight, description, year, result preserved
+  const renamed = workspace.save({ kind: 'goal', id: created.id, name: '更名目标' }).data
+  assert.equal(renamed.weight, 60)
+  assert.equal(renamed.description, '原描述')
+  assert.equal(renamed.result, '原结果')
+  assert.equal(renamed.year, 2027)
+  // Explicit weight 0 and empty description apply
+  const zeroed = workspace.save({ kind: 'goal', id: created.id, weight: 0, description: '' }).data
+  assert.equal(zeroed.weight, 0)
+  assert.equal(zeroed.description, '')
+
+  const pub1 = await workspace.publishGoal(created.id)
+  assert.equal(pub1.unchanged, false)
+  const pub2 = await workspace.publishGoal(created.id)
+  assert.equal(pub2.unchanged, true)
+  assert.equal(editCalls, 0)
+
+  // Remote archive error containing "not found" MUST NOT silently delete local goal
+  await assert.rejects(() => workspace.deleteGoal(created.id), /not found/i)
+  assert.equal(archiveCalls, 1)
+  const afterMeta = await workspace.meta(undefined, true)
+  assert.equal(afterMeta.okrs.some((g) => g.id === created.id), true)
+})
+
+test('P1-11 & P0-6: real FS EISDIR wraps as PROGRESS_SYNC_FAILED, corrupt task-progress.json refuses overwrite/sync, and unbound task keeps >50 unsynced entries', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'korin-ws-eisdir-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { createLocalTaskStore, createTaskProgressStore } = await import('../core/local-task-store.js')
+  const { createWorkspace } = await import('../core/workspace.js')
+  const taskStore = createLocalTaskStore(dir)
+  const progressStore = createTaskProgressStore(dir)
+  const task = taskStore.add({ text: '落盘失败测试' }).data
+  taskStore.patch(task.id, { pzTaskId: 'pz_io_1' })
+  const e1 = progressStore.add({ taskId: task.id, text: '步骤1' }).entry
+
+  // Real FS EISDIR: create directory at local-tasks.json.tmp so taskStore.patch throws real EISDIR
+  const tmpBlocker = join(dir, 'local-tasks.json.tmp')
+  mkdirSync(tmpBlocker, { recursive: true })
+  const ws = createWorkspace(dir, { stepAction: async () => ({ ok: true }) }, taskStore, progressStore)
+  await assert.rejects(
+    () => ws.syncTaskProgress(task.id),
+    (err) =>
+      err &&
+      err.code === 'PROGRESS_SYNC_FAILED' &&
+      err.exitCode === 1 &&
+      err.details.localPersistFailed === true &&
+      err.details.uncertainEntryIds.includes(e1.id)
+  )
+  rmSync(tmpBlocker, { recursive: true, force: true })
+
+  // Corrupt task-progress.json -> progressStore.add & syncTaskProgress throw DATA_READ_FAILED with zero remote calls and file preserved
+  const corruptDir = mkdtempSync(join(tmpdir(), 'korin-ws-corrupt-pg-'))
+  t.after(() => rmSync(corruptDir, { recursive: true, force: true }))
+  const ts2 = createLocalTaskStore(corruptDir)
+  const ps2 = createTaskProgressStore(corruptDir)
+  const t2 = ts2.add({ text: '损坏进展测试' }).data
+  ts2.patch(t2.id, { pzTaskId: 'pz_io_2' })
+  const corruptBytes = '{"' + t2.id + '":[{"id":"old","text":"keep"}],'
+  writeFileSync(ps2.filePath, corruptBytes, 'utf8')
+  let remoteSteps = 0
+  const ws2 = createWorkspace(corruptDir, { stepAction: async () => { remoteSteps++; return { ok: true } } }, ts2, ps2)
+  assert.throws(() => ps2.add({ taskId: t2.id, text: 'NEW' }), (e) => e && e.code === 'DATA_READ_FAILED')
+  await assert.rejects(() => ws2.syncTaskProgress(t2.id), (e) => e && e.code === 'DATA_READ_FAILED')
+  assert.equal(remoteSteps, 0)
+  assert.equal(readFileSync(ps2.filePath, 'utf8'), corruptBytes)
 })

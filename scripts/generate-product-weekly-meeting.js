@@ -3,6 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
+const { withReadOnlyDbSnapshot, computeRevisionFromConnection } = require("../core/database.js");
 
 function parseArgs(argv) {
   const args = { dataDir: "", dbPath: "", date: "", dryRun: false };
@@ -240,12 +241,52 @@ function main() {
   const runDate = args.date || getShanghaiDateKey();
   parseDate(runDate);
 
+  if (args.dryRun) {
+    withReadOnlyDbSnapshot(dbPath, (db) => {
+      const readIfExists = (table) => {
+        const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+        return exists ? readPayloads(db, table) : [];
+      };
+      const records = readIfExists("records");
+      const specials = readIfExists("specials");
+      const versions = readIfExists("versions");
+      const draft = buildProductWeeklyMeetingDraft(records, versions, runDate);
+      const existing = specials.find((special) => {
+        if (!special) return false;
+        const fields = special.detail_fields || {};
+        const meetingType = fields.meeting_type || special.meeting_type || "";
+        const meetingDate = fields.product_weekly_range_end || special.start_date || special.created_at || "";
+        return meetingType === "产品周会" && (special.name === draft.title || isSameIsoWeek(meetingDate, runDate));
+      }) || null;
+      console.log(JSON.stringify({
+        ok: true,
+        dryRun: true,
+        action: existing ? "update" : "create",
+        title: draft.title,
+        range: `${draft.rangeStart} 至 ${draft.rangeEnd}`,
+        launchedCount: draft.launchedCount,
+        startedCount: draft.startedCount,
+        dbPath
+      }, null, 2));
+    });
+    return;
+  }
+
   const db = new DatabaseSync(dbPath);
   try {
     db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-    const records = readPayloads(db, "records");
-    const specials = readPayloads(db, "specials");
-    const versions = readPayloads(db, "versions");
+    db.exec("BEGIN");
+    let records, specials, versions, baseRevision;
+    try {
+      records = readPayloads(db, "records");
+      specials = readPayloads(db, "specials");
+      versions = readPayloads(db, "versions");
+      baseRevision = computeRevisionFromConnection(db);
+      db.exec("COMMIT");
+    } catch (readErr) {
+      try { db.exec("ROLLBACK"); } catch (_) {}
+      throw readErr;
+    }
     const draft = buildProductWeeklyMeetingDraft(records, versions, runDate);
     const existing = specials.find((special) => {
       if (!special) return false;
@@ -288,25 +329,18 @@ function main() {
       updated_at: runDate
     };
 
-    if (args.dryRun) {
-      console.log(JSON.stringify({
-        ok: true,
-        dryRun: true,
-        action: existing ? "update" : "create",
-        title: draft.title,
-        range: `${draft.rangeStart} 至 ${draft.rangeEnd}`,
-        launchedCount: draft.launchedCount,
-        startedCount: draft.startedCount,
-        dbPath
-      }, null, 2));
-      return;
-    }
-
     const backupPath = createBackup(db, dbPath);
     const payload = JSON.stringify(nextSpecial);
     const savedAt = new Date().toISOString();
     db.exec("BEGIN IMMEDIATE");
     try {
+      const currentRevision = computeRevisionFromConnection(db);
+      if (currentRevision !== baseRevision) {
+        throw Object.assign(
+          new Error("数据库在生成周会期间已被并发修改，写入已中止，请重新生成。"),
+          { code: "SNAPSHOT_CONFLICT", exitCode: 1 }
+        );
+      }
       if (existing) {
         db.prepare("INSERT INTO payload_history (table_name, record_key, payload, saved_at) VALUES (?, ?, ?, ?)")
           .run("specials", existing.name, JSON.stringify(existing), savedAt);
@@ -320,7 +354,10 @@ function main() {
       db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)").run("last_saved_at", savedAt);
       db.exec("COMMIT");
     } catch (error) {
-      db.exec("ROLLBACK");
+      try { db.exec("ROLLBACK"); } catch (_) {}
+      if (error && error.code === "SNAPSHOT_CONFLICT" && backupPath && fs.existsSync(backupPath)) {
+        try { fs.unlinkSync(backupPath); } catch (_) {}
+      }
       throw error;
     }
 
@@ -342,6 +379,8 @@ function main() {
 try {
   main();
 } catch (error) {
-  console.error(`产品周会自动生成失败：${error && error.message ? error.message : error}`);
+  const code = (error && error.code) || "WEEKLY_MEETING_FAILED";
+  const message = `产品周会自动生成失败：${error && error.message ? error.message : error}`;
+  console.error(JSON.stringify({ ok: false, code, error: message }));
   process.exitCode = 1;
 }

@@ -29,7 +29,7 @@
     }
   },
   "engines": {
-    "node": ">=22",
+    "node": ">=22.13.0",
     "dsh": ">=0.2.1-rc.5 <0.3.0"
   },
   "keywords": [
@@ -39,7 +39,8 @@
     "korin-desk"
   ],
   "scripts": {
-    "dev": "node scripts/dev-preview.mjs"
+    "dev": "node scripts/dev-preview.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "files": [
     "bin",

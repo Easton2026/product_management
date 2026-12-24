@@ -16,7 +16,9 @@ const { buildWecomDemandsXlsx } = require("../wecom-sheet-exporter.js");
 const { parseWecomSheet } = require("../wecom-sheet-parser.js");
 const {
   argError,
+  runtimeError,
   parseArgs,
+  assertMaxPositionals,
   getStringFlag,
   getListFlag,
   requireYes,
@@ -28,7 +30,7 @@ const {
 const HELP = `用法: kd demand <subcommand> [options]
 
 子命令:
-  list    查询需求列表
+  list    查询需求列表（仅返回需求记录，自动排除计划/随手记/资料等非需求记录）
           [--system <sys>] [--status <st>] [--version <ver>] [--milestone <ms>]
           [--priority <P0|P1|P2>] [--parent <id|none>] [--search <kw>]
           [--subview <all|active|unscheduled>]
@@ -42,16 +44,16 @@ const HELP = `用法: kd demand <subcommand> [options]
           [--launch-date <YYYY-MM-DD>] [--remark <备注>] [--detail <正文>]
           [--parent <父需求ID>]
   edit    编辑需求
-          kd demand edit <id> [同 add 的可选字段] [--parent <父需求ID|空>]
+          kd demand edit <id> [同 add 的可选字段] [--parent <父需求ID|空>] [--clear]
   link    绑定或解绑父需求
           kd demand link <id> --parent <父需求ID>
           kd demand link <id> --clear
-  rm      删除需求（自动清空子需求 parent_id，需 --yes）
+  rm      删除需求（自动清空子需求 parent_id 及版本引用，需 --yes）
           kd demand rm <id> --yes
   export  导出需求清单（支持 --csv | --md | --xlsx）
           kd demand export (--csv|--md|--xlsx) [--out <文件路径>] [同 list 筛选参数]
   import-wecom
-          从企微智能表格（.xlsx/.csv/.tsv）解析并导入需求
+          从企微智能表格（.xlsx/.csv/.tsv）解析并在单次快照中原子导入需求
           kd demand import-wecom <文件路径> [--system <默认系统>]`;
 
 function renderDemandTable(list) {
@@ -147,7 +149,8 @@ module.exports = async function handleDemand(argv, ctx) {
   }
 
   const service = createDemandService(ctx.dataDir);
-  const { positionals, flags } = parseArgs(argv.slice(1), ["clear", "csv", "md", "xlsx"]);
+  const parseOpts = sub === "rm" ? { allowedFlags: [] } : {};
+  const { positionals, flags } = parseArgs(argv.slice(1), ["clear", "csv", "md", "xlsx"], parseOpts);
   if (flags.help) {
     formatOutput(ctx, { help: HELP }, HELP);
     return;
@@ -213,6 +216,7 @@ module.exports = async function handleDemand(argv, ctx) {
   }
 
   if (sub === "rm") {
+    assertMaxPositionals(positionals, 1, "kd demand rm <id> --yes");
     const id = positionals[0];
     if (!id) throw argError("请提供需求 ID：kd demand rm <id> --yes", "MISSING_ID");
     if (!ctx.dryRun) requireYes(ctx, "删除需求");
@@ -224,10 +228,14 @@ module.exports = async function handleDemand(argv, ctx) {
   }
 
   if (sub === "export") {
-    const fmt = flags.xlsx ? "xlsx" : flags.csv ? "csv" : flags.md ? "md" : "";
-    if (!fmt) {
+    const selectedFormats = ["xlsx", "csv", "md"].filter((k) => Boolean(flags[k]));
+    if (!selectedFormats.length) {
       throw argError("请指定导出格式：--csv、--md 或 --xlsx", "MISSING_FORMAT");
     }
+    if (selectedFormats.length > 1) {
+      throw argError(`只能选择一种导出格式，收到：${selectedFormats.map((f) => "--" + f).join(", ")}`, "CONFLICTING_FORMAT");
+    }
+    const fmt = selectedFormats[0];
     const listRes = service.listDemands({
       system: getStringFlag(flags, "system"),
       status: getStringFlag(flags, "status"),
@@ -339,42 +347,32 @@ module.exports = async function handleDemand(argv, ctx) {
     if (!fs.existsSync(resolved)) {
       throw argError(`文件不存在：${resolved}`, "FILE_NOT_FOUND");
     }
-    const base64 = fs.readFileSync(resolved).toString("base64");
+    let base64;
+    try {
+      base64 = fs.readFileSync(resolved).toString("base64");
+    } catch (err) {
+      throw runtimeError(`读取导入文件失败：${err.message}`, "FILE_READ_FAILED");
+    }
     const parsed = parseWecomSheet({ base64, fileName: path.basename(resolved) });
     const parsedDemands = Array.isArray(parsed.demands) ? parsed.demands : [];
     const overrideSys = getStringFlag(flags, "system");
 
-    const existing = service.listDemands({ subview: "all" }).data;
-    const existingKeys = new Set(
-      existing.map((r) => `${getDemandSystem(r)}::${String(r.title || "").trim().toLowerCase()}`)
-    );
+    const items = parsedDemands.map((d) => ({
+      title: d.title,
+      detail: d.detail || "",
+      system: overrideSys || d.system || "智链平台",
+      status: d.status || "规划中",
+      priority: d.priority || "P1",
+      version: d.versionNo || "",
+      milestone: d.milestone || "",
+      quarter: d.quarter || "",
+      modules: Array.isArray(d.modules) ? d.modules : [],
+      acceptance_date: d.acceptanceDate || "",
+      planned_launch_date: d.releaseDate || "",
+      remark: d.remark || "",
+    }));
 
-    const toCreate = [];
-    const skipped = [];
-    for (const d of parsedDemands) {
-      const sys = overrideSys || d.system || "智链平台";
-      const key = `${sys}::${String(d.title || "").trim().toLowerCase()}`;
-      if (existingKeys.has(key)) {
-        skipped.push({ title: d.title, system: sys });
-        continue;
-      }
-      existingKeys.add(key);
-      toCreate.push({
-        title: d.title,
-        detail: d.detail || "",
-        system: sys,
-        status: d.status || "规划中",
-        priority: d.priority || "P1",
-        version: d.versionNo || "",
-        milestone: d.milestone || "",
-        quarter: d.quarter || "",
-        modules: Array.isArray(d.modules) ? d.modules : [],
-        acceptance_date: d.acceptanceDate || "",
-        planned_launch_date: d.releaseDate || "",
-        remark: d.remark || "",
-      });
-    }
-
+    const res = service.importDemands(items, { dryRun: ctx.dryRun });
     if (ctx.dryRun) {
       formatOutput(
         ctx,
@@ -382,30 +380,25 @@ module.exports = async function handleDemand(argv, ctx) {
           dryRun: true,
           sourceFile: resolved,
           parsedCount: parsedDemands.length,
-          toCreateCount: toCreate.length,
-          skippedCount: skipped.length,
-          toCreate,
+          toCreateCount: res.toCreateCount,
+          skippedCount: res.skippedCount,
+          toCreate: res.toCreate,
         },
-        `[dry-run 预览] 解析 ${parsedDemands.length} 条需求：拟新增 ${toCreate.length} 条，跳过重复 ${skipped.length} 条`
+        `[dry-run 预览] 解析 ${parsedDemands.length} 条需求：拟新增 ${res.toCreateCount} 条，跳过重复 ${res.skippedCount} 条`
       );
       return;
     }
 
-    const created = [];
-    for (const item of toCreate) {
-      const res = service.addDemand(item);
-      created.push(res.data);
-    }
     formatOutput(
       ctx,
       {
         sourceFile: resolved,
         parsedCount: parsedDemands.length,
-        createdCount: created.length,
-        skippedCount: skipped.length,
-        created,
+        createdCount: res.createdCount,
+        skippedCount: res.skippedCount,
+        created: res.created,
       },
-      `导入完成：解析 ${parsedDemands.length} 条，新增 ${created.length} 条，跳过重复 ${skipped.length} 条`
+      `导入完成：解析 ${parsedDemands.length} 条，新增 ${res.createdCount} 条，跳过重复 ${res.skippedCount} 条`
     );
     return;
   }

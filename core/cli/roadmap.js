@@ -6,6 +6,7 @@ const { createRoadmapStore } = require("../roadmap-store.js");
 const {
   argError,
   parseArgs,
+  assertMaxPositionals,
   getStringFlag,
   getListFlag,
   requireYes,
@@ -43,6 +44,21 @@ function renderRoadmapTable(list) {
   );
 }
 
+function validateHtmlInputFile(filePath) {
+  const resolved = path.resolve(String(filePath || "").trim());
+  const ext = path.extname(resolved).toLowerCase();
+  if (ext !== ".html" && ext !== ".htm") {
+    throw argError(`仅支持 .html 或 .htm 规划文件：${resolved}`, "INVALID_FILE_TYPE");
+  }
+  if (!fs.existsSync(resolved)) {
+    throw argError(`文件不存在：${resolved}`, "FILE_NOT_FOUND");
+  }
+  if (!fs.statSync(resolved).isFile()) {
+    throw argError(`指定路径不是文件：${resolved}`, "INVALID_FILE");
+  }
+  return resolved;
+}
+
 module.exports = async function handleRoadmap(argv, ctx) {
   const sub = argv[0];
   if (!sub || sub === "-h" || sub === "--help") {
@@ -51,7 +67,8 @@ module.exports = async function handleRoadmap(argv, ctx) {
   }
 
   const store = createRoadmapStore(ctx.dataDir);
-  const { positionals, flags } = parseArgs(argv.slice(1));
+  const parseOpts = sub === "rm" ? { allowedFlags: [] } : {};
+  const { positionals, flags } = parseArgs(argv.slice(1), [], parseOpts);
   if (flags.help) {
     formatOutput(ctx, { help: HELP }, HELP);
     return;
@@ -68,13 +85,14 @@ module.exports = async function handleRoadmap(argv, ctx) {
   }
 
   if (sub === "add") {
-    const sourcePath = getStringFlag(flags, "file", "source") || positionals[0] || "";
-    const html = getStringFlag(flags, "html") || "";
+    const sourcePath = String(getStringFlag(flags, "file", "source") || positionals[0] || "").trim();
+    const html = String(getStringFlag(flags, "html") || "").trim();
     if (!sourcePath && !html) {
-      throw argError("请提供 HTML 文件路径：kd roadmap add <html文件路径>", "MISSING_SOURCE");
+      throw argError("请提供 HTML 文件路径或非空 --html 内容：kd roadmap add <html文件路径>", "MISSING_SOURCE");
     }
+    const resolvedSource = sourcePath ? validateHtmlInputFile(sourcePath) : "";
     const payload = {
-      sourcePath,
+      sourcePath: resolvedSource,
       html,
       title: getStringFlag(flags, "title"),
       system: getStringFlag(flags, "system"),
@@ -83,7 +101,11 @@ module.exports = async function handleRoadmap(argv, ctx) {
       tags: getListFlag(flags, "tags"),
     };
     if (ctx.dryRun) {
-      formatOutput(ctx, { dryRun: true, preview: payload }, `[dry-run 预览] 将导入规划文档: ${payload.title || sourcePath}`);
+      formatOutput(
+        ctx,
+        { dryRun: true, preview: payload },
+        `[dry-run 预览] 将导入规划文档: ${payload.title || resolvedSource}`
+      );
       return;
     }
     const res = store.create(payload);
@@ -108,8 +130,7 @@ module.exports = async function handleRoadmap(argv, ctx) {
     if (tags !== undefined) patch.tags = tags;
     const file = getStringFlag(flags, "file", "source");
     if (file !== undefined) {
-      const resolved = path.resolve(file);
-      if (!fs.existsSync(resolved)) throw argError(`文件不存在：${resolved}`, "FILE_NOT_FOUND");
+      const resolved = validateHtmlInputFile(file);
       patch.html = fs.readFileSync(resolved, "utf8");
       patch.sourcePath = resolved;
     }
@@ -129,18 +150,24 @@ module.exports = async function handleRoadmap(argv, ctx) {
     const id = positionals[0];
     if (!id) throw argError("用法: kd roadmap sync <id> [--file <源文件路径>]", "MISSING_ID");
     const target = resolvePrefix(store.list(), id, (r) => String(r.id), "规划文档");
-    const sourcePath = getStringFlag(flags, "file", "source") || target.sourcePath;
-    if (!sourcePath) throw argError("该规划文档未绑定源文件路径，请通过 --file 指定", "MISSING_SOURCE");
+    const rawSource = getStringFlag(flags, "file", "source") || target.sourcePath;
+    if (!rawSource) throw argError("该规划文档未绑定源文件路径，请通过 --file 指定", "MISSING_SOURCE");
+    const resolvedSource = validateHtmlInputFile(rawSource);
     if (ctx.dryRun) {
-      formatOutput(ctx, { dryRun: true, id: target.id, sourcePath }, `[dry-run 预览] 将从 ${sourcePath} 同步规划文档 ${target.id}`);
+      formatOutput(
+        ctx,
+        { dryRun: true, id: target.id, sourcePath: resolvedSource },
+        `[dry-run 预览] 将从 ${resolvedSource} 同步规划文档 ${target.id}`
+      );
       return;
     }
-    const res = store.syncFromSource({ id: target.id, sourcePath });
+    const res = store.syncFromSource({ id: target.id, sourcePath: resolvedSource });
     formatOutput(ctx, { data: res.roadmap }, `已同步规划文档: ${res.roadmap.id} (${res.roadmap.sizeBytes} bytes)`);
     return;
   }
 
   if (sub === "rm") {
+    assertMaxPositionals(positionals, 1, "kd roadmap rm <id> --yes");
     const id = positionals[0];
     if (!id) throw argError("用法: kd roadmap rm <id> --yes", "MISSING_ID");
     if (!ctx.dryRun) requireYes(ctx, "删除规划文档");

@@ -651,6 +651,86 @@ function AppleWorkstation() {
     var q = Math.ceil(Number(m[2]) / 3);
     return m[1] + '-Q' + q;
   };
+  var normalizeVerBodyForMatch = function normalizeVerBodyForMatch(raw, sys) {
+    var s = String(raw || '').trim();
+    if (!s || s === '—' || s === '-') return '';
+    var sysList = ['智链平台', '业务中台', '技术中台'];
+    var curSys = normalizeDemandCategory(sys || '');
+    if (curSys && sysList.indexOf(curSys) < 0) sysList.unshift(curSys);
+    for (var i = 0; i < sysList.length; i++) {
+      var prefix = sysList[i];
+      if (prefix && s.indexOf(prefix) === 0) {
+        s = s.slice(prefix.length).replace(/^[\s\-—–·:：]+/, '').trim();
+        break;
+      }
+    }
+    if (!s) return '';
+    if (/^\d+(?:\.\d+){1,3}$/.test(s)) return 'V' + s;
+    s = s.replace(/\bv\s*(\d+(?:\.\d+){1,3})\b/gi, function (_, num) { return 'V' + num; });
+    return s.replace(/\s+/g, ' ').trim();
+  };
+  var demandHasVersionToken = function demandHasVersionToken(df, itemSys, targetUpper) {
+    if (!targetUpper || !df) return false;
+    var fields = [df.iteration_version, df.version_no, df.version, df.planned_version];
+    for (var i = 0; i < fields.length; i++) {
+      var raw = String(fields[i] || '').trim();
+      if (!raw) continue;
+      if (normalizeVerBodyForMatch(raw, itemSys).toUpperCase() === targetUpper) return true;
+      var parts = raw.split(/[/,，、;；]+/);
+      for (var j = 0; j < parts.length; j++) {
+        if (normalizeVerBodyForMatch(parts[j], itemSys).toUpperCase() === targetUpper) return true;
+      }
+    }
+    return false;
+  };
+  var getItemSystemForVersion = function getItemSystemForVersion(it) {
+    var df = (it && it.demand_fields) || {};
+    return normalizeDemandCategory((it && it.tags) || df.system || '');
+  };
+  var isDemandRecordItem = function isDemandRecordItem(it) {
+    if (!it || isQuickNoteItem(it) || isMaterialRecord(it) || it.tags === '__demandPlan') return false;
+    return isDemandCategory(getItemSystemForVersion(it));
+  };
+  var replaceVersionTokenInFields = function replaceVersionTokenInFields(df, itemSys, matchUpperSet, replacementValue) {
+    var nextDf = _objectSpread({}, df || {});
+    var keys = ['iteration_version', 'version_no', 'version', 'planned_version'];
+    var changed = false;
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var raw = String(nextDf[k] || '').trim();
+      if (!raw) continue;
+      var directUpper = normalizeVerBodyForMatch(raw, itemSys).toUpperCase();
+      if (directUpper && matchUpperSet.has(directUpper)) {
+        if (nextDf[k] !== replacementValue) {
+          nextDf[k] = replacementValue;
+          changed = true;
+        }
+        continue;
+      }
+      if (/[/,，、;；]/.test(raw)) {
+        var parts = raw.split(/[/,，、;；]+/).map(function (p) { return p.trim(); }).filter(Boolean);
+        var nextParts = [];
+        var hit = false;
+        for (var j = 0; j < parts.length; j++) {
+          var partUpper = normalizeVerBodyForMatch(parts[j], itemSys).toUpperCase();
+          if (partUpper && matchUpperSet.has(partUpper)) {
+            hit = true;
+            if (replacementValue && nextParts.indexOf(replacementValue) < 0) nextParts.push(replacementValue);
+          } else if (nextParts.indexOf(parts[j]) < 0) {
+            nextParts.push(parts[j]);
+          }
+        }
+        if (hit) {
+          nextDf[k] = nextParts.join(' / ');
+          changed = true;
+        }
+      }
+    }
+    return { nextDf: nextDf, changed: changed };
+  };
+  var removeVersionTokenFromFields = function removeVersionTokenFromFields(df, itemSys, matchUpperSet) {
+    return replaceVersionTokenInFields(df, itemSys, matchUpperSet, '');
+  };
   var syncVersionDatesFromDemands = function syncVersionDatesFromDemands(sourceItems, sourceVersions) {
     if (!Array.isArray(sourceVersions) || !sourceVersions.length) return sourceVersions;
     var extractIso = function (val) {
@@ -658,7 +738,7 @@ function AppleWorkstation() {
       return m ? m[0] : '';
     };
     var demandList = (sourceItems || []).filter(function (it) {
-      return it && isDemandCategory(it.tags);
+      return isDemandRecordItem(it);
     });
     var today = new Date().toISOString().split('T')[0];
     var anyChanged = false;
@@ -673,23 +753,18 @@ function AppleWorkstation() {
       var launchManual = Boolean(vf.launch_manual);
       if (dispatchManual && devManual && sitManual && uatManual && launchManual) return v;
 
-      var sys = String(v.system || '').trim();
+      var sys = normalizeDemandCategory(v.system || '');
       var rawVer = String(v.version_no || vf.version_no || '').trim();
-      var pureM = rawVer.match(/V\d+(?:\.\d+){1,3}/i);
-      var pureCode = pureM ? pureM[0].toUpperCase() : '';
-      var pureRe = pureCode ? new RegExp('(^|[^A-Z0-9])' + pureCode.replace(/\./g, '\\.') + '([^0-9]|$)', 'i') : null;
+      var verUpper = normalizeVerBodyForMatch(rawVer, sys).toUpperCase();
       var explicitIds = Array.isArray(v.linked_demand_ids) ? v.linked_demand_ids.map(String) : [];
 
       var linked = demandList.filter(function (it) {
         if (explicitIds.indexOf(String(it.id)) >= 0) return true;
+        if (!verUpper) return false;
         var df = it.demand_fields || {};
-        var vText = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ').toUpperCase();
-        if (!vText) return false;
-        var itSys = String(it.tags || df.system || '').trim();
-        var sysMatches = !sys || !itSys || itSys === sys;
-        if (!sysMatches) return false;
-        if (pureRe && pureRe.test(vText)) return true;
-        return Boolean(rawVer && vText.indexOf(rawVer.toUpperCase()) >= 0);
+        var itSys = normalizeDemandCategory(it.tags || df.system || '');
+        if (sys && itSys && itSys !== sys) return false;
+        return demandHasVersionToken(df, itSys, verUpper);
       });
 
       var activeLinked = linked.filter(function (it) {
@@ -728,11 +803,12 @@ function AppleWorkstation() {
       var curAcc = extractIso(vf.acceptance_date || vf.dev_test_time || vf.acceptance_time);
       var curLaunch = extractIso(vf.planned_launch_time || v.planned_launch_time || vf.actual_launch_time || v.actual_launch_time);
 
-      var needDispatchUpdate = !dispatchManual && derivedDispatch !== curDispatch;
-      var needDevUpdate = !devManual && derivedDev !== curDev;
-      var needSitUpdate = !sitManual && derivedSit !== curSit;
-      var needAccUpdate = !uatManual && derivedAcc !== curAcc;
-      var needLaunchUpdate = !launchManual && derivedLaunch !== curLaunch;
+      // Preserve version's own stored date when active linked demands carry no date for that milestone.
+      var needDispatchUpdate = !dispatchManual && Boolean(derivedDispatch) && derivedDispatch !== curDispatch;
+      var needDevUpdate = !devManual && Boolean(derivedDev) && derivedDev !== curDev;
+      var needSitUpdate = !sitManual && Boolean(derivedSit) && derivedSit !== curSit;
+      var needAccUpdate = !uatManual && Boolean(derivedAcc) && derivedAcc !== curAcc;
+      var needLaunchUpdate = !launchManual && Boolean(derivedLaunch) && derivedLaunch !== curLaunch;
       if (!needDispatchUpdate && !needDevUpdate && !needSitUpdate && !needAccUpdate && !needLaunchUpdate) return v;
 
       anyChanged = true;
@@ -1713,7 +1789,13 @@ function AppleWorkstation() {
       var fetchOptions = Object.assign({ keepalive: true }, options || {});
       return fetch(path, fetchOptions).then(function (response) {
         return response.json().catch(function () { return {}; }).then(function (data) {
-          if (!response.ok) throw new Error(data.error || ('Request failed: ' + response.status));
+          if (!response.ok) {
+            var err = new Error(data.error || ('Request failed: ' + response.status));
+            err.status = response.status;
+            if (data.code) err.code = data.code;
+            if (data.details !== undefined) err.details = data.details;
+            throw err;
+          }
           return data;
         });
       }).catch(function (error) {
@@ -1737,22 +1819,30 @@ function AppleWorkstation() {
     var apiPrefix = window.__KORIN_API_PREFIX__ || (location.pathname.indexOf('/korin-desk') === 0 ? '/korin-desk/api' : '/api');
     var safeSaveAll = function safeSaveAll(payload) {
       var state = window.__coreStudioSaveState;
-      if (state.activePromise) {
-        state.pendingPayload = payload;
-        return state.activePromise;
+      if (state && state.frozen) {
+        var frozenErr = new Error('快照已冲突，保存队列已暂停，请先复制未保存内容后再重新加载');
+        frozenErr.status = 409;
+        frozenErr.code = 'SNAPSHOT_CONFLICT';
+        return Promise.reject(frozenErr);
       }
-      state.activePromise = localPost(apiPrefix + '/save-all', payload).finally(function () {
-        state.activePromise = null;
-        if (state.pendingPayload) {
-          var next = state.pendingPayload;
+      return localPost(apiPrefix + '/save-all', payload).catch(function (err) {
+        if (state && err && err.status === 409) {
+          state.frozen = true;
           state.pendingPayload = null;
-          return safeSaveAll(next);
         }
+        throw err;
       });
-      return state.activePromise;
     };
     desktopApi = {
-      loadAll: function loadAll() { return localRequest(apiPrefix + '/load-all'); },
+      loadAll: function loadAll() {
+        return localRequest(apiPrefix + '/load-all').then(function (data) {
+          if (window.__coreStudioSaveState) {
+            window.__coreStudioSaveState.frozen = false;
+            window.__coreStudioSaveState.pendingPayload = null;
+          }
+          return data;
+        });
+      },
       saveAll: function saveAll(payload) { return safeSaveAll(payload); },
       getStorageInfo: function getStorageInfo() { return localRequest(apiPrefix + '/storage-info'); },
       loadAiConfig: function loadAiConfig() { return localRequest(apiPrefix + '/ai/config'); },
@@ -1770,7 +1860,10 @@ function AppleWorkstation() {
     setDesktopDataReady = _useStateDesktopDataReady2[1];
   const [loadFailed, setLoadFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [saveConflict, setSaveConflict] = useState(null);
   const loadedSnapshot = React.useRef(null);
+  const snapshotRevisionRef = React.useRef('');
+  const saveQueueRef = React.useRef({ inFlight: false, frozen: false, pending: null });
   const pendingDeletes = React.useRef({ records: new Set(), specials: new Set(), versions: new Set() });
   useEffect(function () {
     if (!metaDictLoaded || !desktopDataReady) return;
@@ -2446,6 +2539,10 @@ function AppleWorkstation() {
         versions: readTable(data.versions, 'id')
       };
       loadedSnapshot.current = snapshot;
+      snapshotRevisionRef.current = String(data.revision || '');
+      saveQueueRef.current = { inFlight: false, frozen: false, pending: null };
+      setSaveConflict(null);
+      setSaveFailed(false);
       setItems(snapshot.records);
       setAdminSpecialShells(snapshot.specials);
       setVersionRecords(snapshot.versions);
@@ -2459,21 +2556,60 @@ function AppleWorkstation() {
       cancelled = true;
     };
   }, []);
-  function saveSnapshot(records, specials, versions) {
+  function flushSaveQueue() {
+    var queue = saveQueueRef.current;
     if (!desktopDataReady || !desktopApi || !desktopApi.saveAll) return;
-    const deletedKeys = {};
-    for (const [table, keys] of Object.entries(pendingDeletes.current)) {
+    if (queue.frozen || queue.inFlight || !queue.pending) return;
+    var nextSnap = queue.pending;
+    queue.pending = null;
+    queue.inFlight = true;
+    var deletedKeys = {};
+    for (var [table, keys] of Object.entries(pendingDeletes.current)) {
       if (keys.size) deletedKeys[table] = Array.from(keys);
     }
-    desktopApi.saveAll({ records, specials, versions, deletedKeys }).then(function () {
-      for (const [table, keys] of Object.entries(deletedKeys)) {
-        keys.forEach(key => pendingDeletes.current[table].delete(key));
+    var baseRevision = snapshotRevisionRef.current;
+    desktopApi.saveAll({
+      records: nextSnap.records,
+      specials: nextSnap.specials,
+      versions: nextSnap.versions,
+      deletedKeys: deletedKeys,
+      baseRevision: baseRevision
+    }).then(function (res) {
+      if (!res || typeof res.revision !== 'string' || !res.revision.trim()) {
+        throw new Error('保存响应缺少有效 revision，已保留待删键');
+      }
+      snapshotRevisionRef.current = res.revision.trim();
+      for (var [tName, tKeys] of Object.entries(deletedKeys)) {
+        tKeys.forEach(function (key) { pendingDeletes.current[tName].delete(key); });
       }
       setSaveFailed(false);
+      setSaveConflict(null);
+      queue.inFlight = false;
+      if (!queue.frozen && queue.pending) {
+        flushSaveQueue();
+      }
     }).catch(function (err) {
       console.error('CoreStudio local database save failed', err);
+      queue.inFlight = false;
+      if (err && err.status === 409) {
+        queue.frozen = true;
+        queue.pending = null;
+        setSaveConflict(err.message || tr(
+          'Data was modified elsewhere. Saving is paused to avoid overwriting. Copy your unsaved changes before reloading.',
+          '数据已在其他窗口或命令行修改，已暂停保存以防覆盖。请先复制未保存内容，再重新加载页面。'
+        ));
+        setSaveFailed(true);
+        return;
+      }
       setSaveFailed(true);
     });
+  }
+  function saveSnapshot(records, specials, versions) {
+    if (!desktopDataReady || !desktopApi || !desktopApi.saveAll) return;
+    var queue = saveQueueRef.current;
+    if (queue.frozen) return;
+    queue.pending = { records: records, specials: specials, versions: versions };
+    flushSaveQueue();
   }
   useEffect(function () {
     if (!desktopApi || !desktopDataReady) return;
@@ -5494,19 +5630,21 @@ function AppleWorkstation() {
     if (!payload || !payload.versionNo) return;
     var today = new Date().toISOString().slice(0, 10);
     var cleanNo = String(payload.versionNo || '').trim();
-    var pureNoMatch = cleanNo.match(/V\s*\d+(?:\.\d+){1,3}/i);
-    var pureNoUpper = String(payload.pureVersionNo || (pureNoMatch ? pureNoMatch[0].replace(/\s+/g, '') : cleanNo)).trim().toUpperCase();
-    var prevNoUpper = String(payload.previousVersionNo || '').trim().toUpperCase();
-    var cleanNoUpper = cleanNo.toUpperCase();
-    var selectedSet = new Set((payload.linkedDemandIds || []).map(String));
+    var targetSys = normalizeDemandCategory(payload.system || '智链平台');
+    var curVerUpper = normalizeVerBodyForMatch(cleanNo, targetSys).toUpperCase();
     var existingId = payload.existingRecordId || '';
     var existingRec = existingId ? (versionRecords || []).find(function (r) { return String(r.id) === String(existingId); }) : null;
+    var prevSys = normalizeDemandCategory((existingRec && existingRec.system) || targetSys);
+    var prevRawNo = String(payload.previousVersionNo || (existingRec && (existingRec.version_no || (existingRec.fields && existingRec.fields.version_no))) || '').trim();
+    var prevVerUpper = normalizeVerBodyForMatch(prevRawNo, prevSys).toUpperCase();
+    var selectedSet = new Set((payload.linkedDemandIds || []).map(String));
     var prevLinkedSet = new Set(existingRec && Array.isArray(existingRec.linked_demand_ids) ? existingRec.linked_demand_ids.map(String) : []);
+    var clearMatchSet = new Set([prevVerUpper, curVerUpper].filter(Boolean));
 
     var nextRecord = {
       id: existingRec ? existingRec.id : ('ver-' + Date.now()),
       version_no: cleanNo,
-      system: payload.system || '智链平台',
+      system: targetSys || '智链平台',
       status: payload.status || '规划中',
       planned_launch_time: payload.launchDate || '',
       actual_launch_time: payload.launchDate || '',
@@ -5536,22 +5674,27 @@ function AppleWorkstation() {
       })
     };
 
-    var nextVersions = existingRec
+    var baseVersions = existingRec
       ? (versionRecords || []).map(function (r) { return String(r.id) === String(existingRec.id) ? nextRecord : r; })
       : [nextRecord].concat(versionRecords || []);
+    // Remove explicitly selected demands from other versions' linked_demand_ids
+    var nextVersions = baseVersions.map(function (r) {
+      if (!r || String(r.id) === String(nextRecord.id) || !Array.isArray(r.linked_demand_ids)) return r;
+      var filtered = r.linked_demand_ids.filter(function (id) { return !selectedSet.has(String(id)); });
+      return filtered.length === r.linked_demand_ids.length ? r : _objectSpread(_objectSpread({}, r), {}, { linked_demand_ids: filtered });
+    });
 
     var verDerivedQuarter = deriveQuarterFromDate(payload.acceptanceDate || '');
 
     var nextItems = (items || []).map(function (it) {
-      if (!it || !isDemandCategory(it.tags)) return it;
+      if (!isDemandRecordItem(it)) return it;
       var did = String(it.id);
       var df = it.demand_fields || {};
-      var itemVerRaw = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ').toUpperCase();
-      var pureMatch = itemVerRaw.match(/V\d+(?:\.\d+){1,3}/i);
-      var itemVerPure = pureMatch ? pureMatch[0].toUpperCase() : itemVerRaw.trim();
+      var itSys = getItemSystemForVersion(it);
+      var samePrevSys = !prevSys || !itSys || itSys === prevSys;
       var wasInThisVersion = prevLinkedSet.has(did) ||
-        (prevNoUpper && (itemVerPure === prevNoUpper || itemVerRaw.indexOf(prevNoUpper) >= 0)) ||
-        (existingRec && (itemVerPure === pureNoUpper || itemVerPure === cleanNoUpper || itemVerRaw.indexOf(cleanNoUpper) >= 0));
+        (samePrevSys && prevVerUpper && demandHasVersionToken(df, itSys, prevVerUpper)) ||
+        (existingRec && samePrevSys && curVerUpper && demandHasVersionToken(df, itSys, curVerUpper));
 
       if (selectedSet.has(did)) {
         var nextDf = _objectSpread(_objectSpread({}, df), {}, {
@@ -5559,6 +5702,12 @@ function AppleWorkstation() {
           iteration_version: cleanNo,
           version_no: cleanNo
         });
+        if (nextDf.version && prevVerUpper && normalizeVerBodyForMatch(nextDf.version, itSys).toUpperCase() === prevVerUpper) {
+          nextDf.version = cleanNo;
+        }
+        if (nextDf.planned_version && prevVerUpper && normalizeVerBodyForMatch(nextDf.planned_version, itSys).toUpperCase() === prevVerUpper) {
+          nextDf.planned_version = cleanNo;
+        }
         if (verDerivedQuarter) nextDf.wecom_quarter = verDerivedQuarter;
         return _objectSpread(_objectSpread({}, it), {}, {
           status: payload.status || it.status,
@@ -5566,15 +5715,12 @@ function AppleWorkstation() {
           demand_fields: nextDf
         });
       }
-      if (wasInThisVersion) {
+      if (wasInThisVersion && samePrevSys) {
+        var cleared = removeVersionTokenFromFields(df, itSys, clearMatchSet);
+        if (!cleared.changed) return it;
         return _objectSpread(_objectSpread({}, it), {}, {
           updated_at: today,
-          demand_fields: _objectSpread(_objectSpread({}, df), {}, {
-            iteration_version: '',
-            version_no: '',
-            version: '',
-            planned_version: ''
-          })
+          demand_fields: cleared.nextDf
         });
       }
       return it;
@@ -5589,21 +5735,24 @@ function AppleWorkstation() {
     if (!record || !record.id) return;
     pendingDeletes.current.versions.add(String(record.id));
     var today = new Date().toISOString().slice(0, 10);
-    var delVerUpper = String(record.version_no || (record.fields && record.fields.version_no) || '').trim().toUpperCase();
+    var delSys = normalizeDemandCategory(record.system || '');
+    var delRawNo = String(record.version_no || (record.fields && record.fields.version_no) || '').trim();
+    var delVerUpper = normalizeVerBodyForMatch(delRawNo, delSys).toUpperCase();
     var delLinkedSet = new Set(Array.isArray(record.linked_demand_ids) ? record.linked_demand_ids.map(String) : []);
+    var delMatchSet = new Set([delVerUpper].filter(Boolean));
     var nextVersions = (versionRecords || []).filter(function (r) { return String(r.id) !== String(record.id); });
     var nextItems = (items || []).map(function (it) {
-      if (!it || !isDemandCategory(it.tags)) return it;
+      if (!isDemandRecordItem(it)) return it;
       var df = it.demand_fields || {};
-      var itemVerUpper = String(df.iteration_version || df.version_no || df.version || '').trim().toUpperCase();
-      if (!delLinkedSet.has(String(it.id)) && (!delVerUpper || itemVerUpper !== delVerUpper)) return it;
+      var itSys = getItemSystemForVersion(it);
+      if (delSys && itSys && itSys !== delSys) return it;
+      var isMatched = delLinkedSet.has(String(it.id)) || (delVerUpper && demandHasVersionToken(df, itSys, delVerUpper));
+      if (!isMatched) return it;
+      var cleared = removeVersionTokenFromFields(df, itSys, delMatchSet);
+      if (!cleared.changed) return it;
       return _objectSpread(_objectSpread({}, it), {}, {
         updated_at: today,
-        demand_fields: _objectSpread(_objectSpread({}, df), {}, {
-          iteration_version: '',
-          version_no: '',
-          version: ''
-        })
+        demand_fields: cleared.nextDf
       });
     });
     setVersionRecords(nextVersions);
@@ -5766,12 +5915,7 @@ function AppleWorkstation() {
     var handleDeleteVersionItem = function handleDeleteVersionItem(version) {
       if (!version || !version.id) return;
       if (!window.confirm('Delete this release? It will be removed from Releases.')) return;
-      pendingDeletes.current.versions.add(String(version.id));
-      setVersionRecords(function (prev) {
-        var nextVersions = (prev || []).filter(function (record) { return record.id !== version.id; });
-        saveAllImmediate(items, adminSpecialShells, nextVersions);
-        return nextVersions;
-      });
+      handleDeleteVersionRecord(version);
       setVersionActionMenuId(null);
     };
 
@@ -5800,7 +5944,9 @@ function AppleWorkstation() {
     var handleAdvanceVersionStatus = function handleAdvanceVersionStatus(versionOrView, nextStatus) {
       if (!versionOrView || !nextStatus) return;
       var rawRec = versionOrView.record ? versionOrView.record : (versionOrView.id ? versionOrView : null);
-      var targetVerNo = String(versionOrView.versionNo || (rawRec && (rawRec.version_no || (rawRec.fields && rawRec.fields.version_no))) || '').trim().toUpperCase();
+      var targetSys = normalizeDemandCategory(versionOrView.system || (rawRec && rawRec.system) || '');
+      var rawVerNo = String(versionOrView.versionNo || (rawRec && (rawRec.version_no || (rawRec.fields && rawRec.fields.version_no))) || '').trim();
+      var targetVerUpper = normalizeVerBodyForMatch(rawVerNo, targetSys).toUpperCase();
       var linkedIdSet = new Set();
       if (Array.isArray(versionOrView.linkedDemands)) {
         versionOrView.linkedDemands.forEach(function (d) { if (d && d.id) linkedIdSet.add(String(d.id)); });
@@ -5816,9 +5962,9 @@ function AppleWorkstation() {
         var nextFields = _objectSpread(_objectSpread({}, record.fields || {}), {}, { status: nextStatus });
         return _objectSpread(_objectSpread({}, record), {}, { status: nextStatus, updated_at: today, fields: nextFields });
       });
-      if (!foundReal && targetVerNo) {
-        var vSys = String(versionOrView.system || '智链平台').trim();
-        var fullName = String(versionOrView.displayName || targetVerNo).trim();
+      if (!foundReal && targetVerUpper) {
+        var vSys = targetSys || '智链平台';
+        var fullName = String(versionOrView.displayName || rawVerNo).trim();
         var newVerRec = {
           id: 'ver-' + Date.now(),
           version_no: fullName,
@@ -5841,12 +5987,13 @@ function AppleWorkstation() {
         nextVersions = [newVerRec].concat(nextVersions);
       }
 
-      // 版本状态切换时，同步更新该版本下所有关联需求的状态（绝不改动上线日）
+      // 版本状态切换时，按同系统 + 规范化精确版本号同步更新关联需求状态（绝不误改其他系统或 V2.10 等前缀版本）
       var nextItems = (items || []).map(function (it) {
-        if (!it || !isDemandCategory(it.tags)) return it;
+        if (!isDemandRecordItem(it)) return it;
         var df = it.demand_fields || {};
-        var itemVer = String(df.iteration_version || df.version_no || df.version || '').trim().toUpperCase();
-        var isLinked = linkedIdSet.has(String(it.id)) || (targetVerNo && itemVer && itemVer.indexOf(targetVerNo) >= 0);
+        var itSys = getItemSystemForVersion(it);
+        var sameSys = !targetSys || !itSys || itSys === targetSys;
+        var isLinked = linkedIdSet.has(String(it.id)) || (sameSys && Boolean(targetVerUpper) && demandHasVersionToken(df, itSys, targetVerUpper));
         if (!isLinked) return it;
         return _objectSpread(_objectSpread({}, it), {}, {
           status: nextStatus,
@@ -5945,15 +6092,25 @@ function AppleWorkstation() {
       if (patch.acceptanceDate !== undefined) {
         var nextQuarter = deriveQuarterFromDate(patch.acceptanceDate);
         if (nextQuarter) {
-          var linkedSet = new Set(Array.isArray(version.linked_demand_ids) ? version.linked_demand_ids.map(String) : []);
-          var verNoUpper = String(version.version_no || (version.fields && version.fields.version_no) || '').trim().toUpperCase();
-          var pureVerM = verNoUpper.match(/V\d+(?:\.\d+){1,3}/i);
-          var pureVerUpper = pureVerM ? pureVerM[0].toUpperCase() : verNoUpper;
+          var linkedSet = new Set();
+          if (Array.isArray(version.linked_demand_ids)) {
+            version.linked_demand_ids.forEach(function (id) { linkedSet.add(String(id)); });
+          }
+          if (Array.isArray(version.linkedDemandIds)) {
+            version.linkedDemandIds.forEach(function (id) { linkedSet.add(String(id)); });
+          }
+          if (Array.isArray(version.linkedDemands)) {
+            version.linkedDemands.forEach(function (d) { if (d && d.id) linkedSet.add(String(d.id)); });
+          }
+          var targetSys = normalizeDemandCategory(version.system || '');
+          var rawVer = String(version.version_no || version.versionNo || (version.fields && version.fields.version_no) || '').trim();
+          var verUpper = normalizeVerBodyForMatch(rawVer, targetSys).toUpperCase();
           nextItems = (items || []).map(function (it) {
-            if (!it || !isDemandCategory(it.tags)) return it;
+            if (!isDemandRecordItem(it)) return it;
             var df = it.demand_fields || {};
-            var itemVer = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ').toUpperCase();
-            var isLinked = linkedSet.has(String(it.id)) || (pureVerUpper && itemVer && itemVer.indexOf(pureVerUpper) >= 0);
+            var itSys = getItemSystemForVersion(it);
+            var sameSys = !targetSys || !itSys || itSys === targetSys;
+            var isLinked = linkedSet.has(String(it.id)) || (sameSys && Boolean(verUpper) && demandHasVersionToken(df, itSys, verUpper));
             if (!isLinked) return it;
             return _objectSpread(_objectSpread({}, it), {}, {
               updated_at: today,
@@ -5973,25 +6130,58 @@ function AppleWorkstation() {
     var handleAssignDemandToVersion = function handleAssignDemandToVersion(demand, targetVersion) {
       if (!demand || !targetVersion) return;
       var demandId = String(demand.id);
-      var currentLinked = Array.isArray(targetVersion.linked_demand_ids) ? targetVersion.linked_demand_ids.map(function (id) { return String(id); }) : [];
-      if (!currentLinked.includes(demandId)) {
-        currentLinked = currentLinked.concat([demandId]);
-      }
+      var demandSys = getItemSystemForVersion(demand);
+      var demandDf = demand.demand_fields || {};
+      var oldMatchUpperSet = new Set();
+
+      // Collect old versions that previously claimed this demand (explicitly or by same-system version token) and detach from them.
       var nextVersions = (versionRecords || []).map(function (v) {
-        if (v.id !== targetVersion.id) return v;
-        return _objectSpread(_objectSpread({}, v), {}, { linked_demand_ids: currentLinked, updated_at: today });
+        if (!v) return v;
+        var vLinked = Array.isArray(v.linked_demand_ids) ? v.linked_demand_ids.map(function (id) { return String(id); }) : [];
+        if (String(v.id) === String(targetVersion.id)) {
+          var added = vLinked.indexOf(demandId) >= 0 ? vLinked : vLinked.concat([demandId]);
+          return _objectSpread(_objectSpread({}, v), {}, { linked_demand_ids: added, updated_at: today });
+        }
+        var vSys = normalizeDemandCategory(v.system || '');
+        var vRawNo = String(v.version_no || (v.fields && v.fields.version_no) || '').trim();
+        var vUpper = normalizeVerBodyForMatch(vRawNo, vSys || demandSys).toUpperCase();
+        var hadExplicit = vLinked.indexOf(demandId) >= 0;
+        var sameSys = !vSys || !demandSys || vSys === demandSys;
+        var hadToken = sameSys && Boolean(vUpper) && demandHasVersionToken(demandDf, demandSys, vUpper);
+        if ((hadExplicit || hadToken) && vUpper) {
+          oldMatchUpperSet.add(vUpper);
+        }
+        if (hadExplicit) {
+          return _objectSpread(_objectSpread({}, v), {}, {
+            linked_demand_ids: vLinked.filter(function (id) { return id !== demandId; }),
+            updated_at: today
+          });
+        }
+        return v;
       });
-      var vNo = targetVersion.version_no || targetVersion.fields && targetVersion.fields.version_no || '';
+
+      var vNo = String(targetVersion.version_no || (targetVersion.fields && targetVersion.fields.version_no) || '').trim();
       var tvf = targetVersion.fields || {};
       var verAcc = String(tvf.acceptance_date || tvf.dev_test_time || tvf.acceptance_time || '').slice(0, 10);
       var derivedQ = deriveQuarterFromDate(verAcc);
       var nextItems = items;
       if (vNo) {
         nextItems = (items || []).map(function (it) {
-          if (it.id !== demand.id) return it;
-          var fields = _objectSpread(_objectSpread({}, it.demand_fields || {}), {}, { iteration_version: vNo, version_no: vNo });
-          if (derivedQ) fields.wecom_quarter = derivedQ;
-          return _objectSpread(_objectSpread({}, it), {}, { demand_fields: fields, updated_at: today });
+          if (String(it.id) !== demandId) return it;
+          var df = _objectSpread({}, it.demand_fields || {});
+          var itSys = getItemSystemForVersion(it);
+          var hadOnlyPlanned = !String(df.iteration_version || '').trim() && !String(df.version_no || '').trim() && Boolean(String(df.planned_version || '').trim());
+          if (oldMatchUpperSet.size > 0) {
+            var replaced = replaceVersionTokenInFields(df, itSys, oldMatchUpperSet, vNo);
+            df = replaced.nextDf;
+          }
+          df.iteration_version = vNo;
+          df.version_no = vNo;
+          if (hadOnlyPlanned) {
+            df.planned_version = vNo;
+          }
+          if (derivedQ) df.wecom_quarter = derivedQ;
+          return _objectSpread(_objectSpread({}, it), {}, { demand_fields: df, updated_at: today });
         });
         setItems(nextItems);
       }
@@ -10014,7 +10204,14 @@ function AppleWorkstation() {
     React.createElement('datalist', { id: 'korin-requesters' },
       Array.from(new Set(items.map(it => String(it.demand_fields?.requester || '').trim()).filter(Boolean)))
         .map(name => React.createElement('option', { key: name, value: name }))),
-    saveFailed && React.createElement('div', {
+    saveConflict && React.createElement('div', {
+      role: 'alert', className: 'fixed top-2 left-1/2 -translate-x-1/2 z-[99999] bg-amber-50 border border-amber-300 text-amber-900 shadow px-4 py-2 rounded-lg max-w-2xl text-sm'
+    }, saveConflict,
+      React.createElement('button', {
+        type: 'button', className: 'ml-3 underline font-medium',
+        onClick: function () { window.location.reload(); }
+      }, tr('Reload page', '重新加载'))),
+    !saveConflict && saveFailed && React.createElement('div', {
       role: 'alert', className: 'fixed top-2 left-1/2 -translate-x-1/2 z-[99999] bg-red-50 text-red-800 shadow px-4 py-2 rounded-lg'
     }, tr('Changes not saved. Keep this page open.', '更改未保存，请先保留当前页面。'),
       React.createElement('button', {

@@ -16,7 +16,9 @@ const { buildWecomDemandsXlsx } = require('../core/wecom-sheet-exporter.js')
 const { createMetaDictStore } = require('../core/meta-dict.js')
 const { extractJson, buildMatchPrompts, sanitizeAiResult, localFallbackMatch } = require('../core/meta-matcher.js')
 const { buildCommandPrompts, parseAiCommandResponse, sanitizeCommandPlan, mergeAiTaskContext } = require('../core/ai-command.js')
-const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbackSummary, sanitizeSummaryText } = require('../core/release-summary.js')
+const { createReleaseSummaryStore, buildReleaseSummaryPrompts, buildLocalFallbackSummary, sanitizeSummaryText, buildVersionSummaryKey, computeDemandSignature } = require('../core/release-summary.js')
+const { isDemandRecord, demandMatchesVersionRecord } = require('../core/demand-service.js')
+const { computeVersionDates } = require('../core/version-service.js')
 const { createRoadmapStore } = require('../core/roadmap-store.js')
 const { createWeeklyReviewStore, buildWeeklyReviewPrompts, buildLocalWeeklyFallback, cleanParagraph } = require('../core/weekly-review-store.js')
 const { createWorkspace } = require('../core/workspace.js')
@@ -402,15 +404,22 @@ export function createKorinDeskHandler(options = {}) {
   }
 
   async function generateReleaseSummaryWithFallback(body = {}) {
-    const versionKey = String(body.versionKey || body.versionNo || '').trim()
     const versionNo = String(body.versionNo || '').trim()
     const system = String(body.system || '').trim()
-    const signature = String(body.signature || '').trim()
+    const versionKey = String(body.versionKey || '').trim() || (versionNo ? buildVersionSummaryKey(system, versionNo) : '')
     const demands = Array.isArray(body.demands) ? body.demands : []
+    const signature = String(body.signature || '').trim() || computeDemandSignature(demands)
     const force = Boolean(body.force)
 
     if (!versionKey) {
       throw Object.assign(new Error('缺少版本标识'), { status: 400 })
+    }
+
+    const allCached = releaseSummaryStore.loadAll()
+    const existing = allCached[versionKey]
+    // Manual summaries are protected from automatic overwrite; only explicit force replaces them.
+    if (!force && existing && existing.summary && existing.engine === 'manual') {
+      return { ok: true, versionKey, cached: true, ...existing }
     }
 
     if (!demands.length) {
@@ -418,12 +427,13 @@ export function createKorinDeskHandler(options = {}) {
         summary: '暂未关联需求',
         signature,
         engine: 'local-empty',
-      })
+      }, { preserveManual: true, force })
+      if (saved.preservedManual) {
+        return { ok: true, versionKey, cached: true, summary: saved.summary, signature: saved.signature, engine: saved.engine, updatedAt: saved.updatedAt }
+      }
       return { ok: true, versionKey, cached: false, ...saved }
     }
 
-    const allCached = releaseSummaryStore.loadAll()
-    const existing = allCached[versionKey]
     if (!force && existing && existing.summary && existing.signature === signature) {
       return { ok: true, versionKey, cached: true, ...existing }
     }
@@ -444,7 +454,10 @@ export function createKorinDeskHandler(options = {}) {
             summary: clean,
             signature,
             engine: `dsh:${model}`,
-          })
+          }, { preserveManual: true, force })
+          if (saved.preservedManual) {
+            return { ok: true, versionKey, cached: true, summary: saved.summary, signature: saved.signature, engine: saved.engine, updatedAt: saved.updatedAt }
+          }
           return { ok: true, versionKey, cached: false, ...saved }
         }
       } catch (_err) {
@@ -458,7 +471,10 @@ export function createKorinDeskHandler(options = {}) {
       summary: fallbackText,
       signature,
       engine: 'local-rules',
-    })
+    }, { preserveManual: true, force })
+    if (saved.preservedManual) {
+      return { ok: true, versionKey, cached: true, summary: saved.summary, signature: saved.signature, engine: saved.engine, updatedAt: saved.updatedAt }
+    }
     return { ok: true, versionKey, cached: false, ...saved }
   }
 
@@ -768,10 +784,13 @@ export function createKorinDeskHandler(options = {}) {
     }
   }
 
-  const wecomWebhookService = createWecomWebhookService(dataDir)
+  const wecomWebhookService = createWecomWebhookService(dataDir, { fetch: options.fetch })
   const loadWecomWebhookConfig = () => wecomWebhookService.loadConfig()
-  const saveWecomWebhookConfig = (body) => wecomWebhookService.saveConfig(body)
-  const sendWecomWebhookNotification = (body) => wecomWebhookService.sendNotification(body)
+  const saveWecomWebhookConfig = (body) => {
+    const saved = wecomWebhookService.saveConfig(body)
+    return { ok: true, config: saved.config }
+  }
+  const sendWecomWebhookNotification = (body) => wecomWebhookService.sendNotification(body, { allowDefault: false })
 
   async function handleRequest(req, res) {
     const url = new URL(req.url || '/', 'http://127.0.0.1')
@@ -810,7 +829,46 @@ export function createKorinDeskHandler(options = {}) {
           })
         }
         if (req.method === 'POST' && subPath === '/api/save-all') {
-          return sendJson(res, 200, store.saveAll(await readJsonBody(req)))
+          const payload = await readJsonBody(req)
+          // Enforce baseRevision 409 FIRST inside BEGIN IMMEDIATE, then validate version linked_demand_ids (400)
+          // so missing/stale revision always returns 409 and non-array/invalid/non-demand linked_demand_ids returns 400.
+          const validatePayload = () => {
+            if (!payload || !Array.isArray(payload.records) || !Array.isArray(payload.versions)) return
+            const dict = metaDictStore.load()
+            const demandIdSet = new Set(
+              payload.records
+                .filter(r => r && r.id !== undefined && isDemandRecord(r, dict))
+                .map(r => String(r.id))
+            )
+            for (const ver of payload.versions) {
+              if (!ver || typeof ver !== 'object') continue
+              if (ver.linked_demand_ids !== undefined && !Array.isArray(ver.linked_demand_ids)) {
+                throw Object.assign(
+                  new Error(`版本 ${ver.version_no || ver.id || ''} 的 linked_demand_ids 必须为数组`),
+                  { status: 400 }
+                )
+              }
+              const explicitIds = Array.isArray(ver.linked_demand_ids) ? ver.linked_demand_ids : []
+              const badIds = []
+              for (const rawId of explicitIds) {
+                if (typeof rawId !== 'string' || !rawId.trim()) {
+                  badIds.push(String(rawId ?? ''))
+                  continue
+                }
+                const id = rawId.trim()
+                if (!demandIdSet.has(id)) badIds.push(id)
+              }
+              if (badIds.length) {
+                throw Object.assign(
+                  new Error(`版本 ${ver.version_no || ver.id || ''} 包含无效或非需求关联 ID：${badIds.join(', ')}`),
+                  { status: 400 }
+                )
+              }
+              const matched = payload.records.filter(r => isDemandRecord(r, dict) && demandMatchesVersionRecord(r, ver, dict))
+              computeVersionDates(ver, matched)
+            }
+          }
+          return sendJson(res, 200, store.saveAll(payload, { requireBaseRevision: true, validate: validatePayload }))
         }
         if (req.method === 'GET' && subPath === '/api/ai/config') {
           return sendJson(res, 200, aiService.loadConfig())
@@ -1196,7 +1254,19 @@ export function createKorinDeskHandler(options = {}) {
         return sendJson(res, 404, { error: 'API not found' })
       } catch (error) {
         const status = error && error.status ? error.status : 500
-        return sendJson(res, status, { error: error && error.message ? error.message : String(error) })
+        const SAFE_SAVE_ALL_CODES = new Set(['REVISION_REQUIRED', 'SNAPSHOT_CONFLICT', 'EMPTY_OVERWRITE_BLOCKED'])
+        const errBody = { error: error && error.message ? error.message : String(error) }
+        if (
+          req.method === 'POST' &&
+          subPath === '/api/save-all' &&
+          status === 409 &&
+          error &&
+          error.code &&
+          SAFE_SAVE_ALL_CODES.has(error.code)
+        ) {
+          errBody.code = error.code
+        }
+        return sendJson(res, status, errBody)
       }
     }
 

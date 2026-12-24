@@ -286,12 +286,11 @@ function buildAcceptanceXlsx(templatePath, data) {
 
 function resolveTemplateDir(appRoot) {
   const candidates = [
+    process.env.KORIN_DESK_TEMPLATE_DIR ? path.resolve(process.env.KORIN_DESK_TEMPLATE_DIR) : "",
     path.join(appRoot, "templates", "release"),
     path.join(__dirname, "..", "templates", "release"),
-    path.join(__dirname, "../../templates/release"),
-    "/Users/yanfuzi/Documents/产品经理agent/Requirements_Control/需求工具项目/Korin Desk Mac/app/templates/release",
-    "/Users/yanfuzi/Documents/产品经理agent/Requirements_Control/需求工具项目/Korin Desk.app/Contents/Resources/templates/release"
-  ];
+    path.join(__dirname, "../../templates/release")
+  ].filter(Boolean);
   for (const cand of candidates) {
     if (fs.existsSync(path.join(cand, "release_announcement.docx"))) {
       return cand;

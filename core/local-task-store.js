@@ -49,14 +49,18 @@ function createLocalTaskStore(dataDir) {
   const filePath = path.join(dataDir, 'local-tasks.json')
 
   function readAll() {
-    ensureDir(dataDir)
     if (!fs.existsSync(filePath)) return []
     try {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-      if (!Array.isArray(parsed)) throw new Error('invalid task list')
+      if (!Array.isArray(parsed) || !parsed.every(t => t && typeof t === 'object' && !Array.isArray(t))) {
+        throw new Error('invalid task list')
+      }
       return parsed
     } catch (cause) {
-      throw new Error('任务文件读取失败，已暂停写入以保护原数据', { cause })
+      throw Object.assign(new Error('任务文件读取失败，已暂停写入以保护原数据', { cause }), {
+        exitCode: 1,
+        code: 'DATA_READ_FAILED',
+      })
     }
   }
 
@@ -459,16 +463,32 @@ function createLocalTaskStore(dataDir) {
     return { ok: true, data: finalChild, tasks: all }
   }
 
-  function convertFromPz(pzTask = {}) {
+  function convertFromPz(pzTask = {}, options = {}) {
     const title = String(pzTask.title || '').trim()
     if (!title) throw Object.assign(new Error('缺少任务标题'), { status: 400 })
     const all = readAll()
+    const pzId = String(pzTask.id || '').trim()
+    if (pzId) {
+      const existing = all.find(
+        t => t && (String(t.convertedFromPzId || '') === pzId || String(t.pzTaskId || '') === pzId)
+      )
+      if (existing) {
+        return {
+          ok: true,
+          data: existing,
+          alreadyExisted: !existing.migrationPending,
+          migrationPending: Boolean(existing.migrationPending),
+          tasks: all,
+        }
+      }
+    }
     const now = new Date().toISOString()
     const quadrant = QUADRANT_SHORT_TO_KEY[String(pzTask.quadrant || '').toLowerCase()] || 'important_not_urgent'
     const item = {
       id: 'lt_' + Date.now().toString(36) + '_' + crypto.randomBytes(3).toString('hex'),
       source: 'local',
-      convertedFromPzId: String(pzTask.id || ''),
+      convertedFromPzId: pzId,
+      ...(options && options.migrationPending ? { migrationPending: true } : {}),
       title,
       description: String(pzTask.description || '').trim(),
       status: pzTask.status === 'done' ? 'done' : 'todo',
@@ -517,13 +537,38 @@ function createLocalTaskStore(dataDir) {
 function createTaskProgressStore(dataDir) {
   const filePath = path.join(dataDir, 'task-progress.json')
 
-  function readMap() {
-    ensureDir(dataDir)
+  function readMap({ strict = false } = {}) {
     if (!fs.existsSync(filePath)) return {}
     try {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-    } catch {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        if (strict) {
+          throw Object.assign(new Error(`任务进展文件格式损坏：${filePath}`), {
+            exitCode: 1,
+            code: 'DATA_READ_FAILED',
+          })
+        }
+        return {}
+      }
+      if (strict) {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (!Array.isArray(v) || !v.every(item => item && typeof item === 'object' && !Array.isArray(item))) {
+            throw Object.assign(new Error(`任务进展文件条目格式损坏（key=${k}）：${filePath}`), {
+              exitCode: 1,
+              code: 'DATA_READ_FAILED',
+            })
+          }
+        }
+      }
+      return parsed
+    } catch (err) {
+      if (strict) {
+        if (err && err.code === 'DATA_READ_FAILED') throw err
+        throw Object.assign(new Error(`读取任务进展失败：${err.message}`), {
+          exitCode: 1,
+          code: 'DATA_READ_FAILED',
+        })
+      }
       return {}
     }
   }
@@ -534,8 +579,23 @@ function createTaskProgressStore(dataDir) {
     return map
   }
 
-  function listAll() {
-    return readMap()
+  function listAll(options = {}) {
+    return readMap(options)
+  }
+
+  function loadSyncedProgressIds(taskId) {
+    try {
+      const localTasksFile = path.join(dataDir, 'local-tasks.json')
+      if (!fs.existsSync(localTasksFile)) return null
+      const tasks = JSON.parse(fs.readFileSync(localTasksFile, 'utf8'))
+      if (!Array.isArray(tasks)) return null
+      const task = tasks.find(t => t && String(t.id) === String(taskId))
+      if (!task) return null
+      // Protect unsynced progress entries for BOTH bound and unbound local tasks so first push never loses steps.
+      return new Set((Array.isArray(task.pzSyncedProgressIds) ? task.pzSyncedProgressIds : []).map(String))
+    } catch {
+      return null
+    }
   }
 
   function add(payload = {}) {
@@ -543,14 +603,25 @@ function createTaskProgressStore(dataDir) {
     const text = String(payload.text || '').trim()
     if (!taskId) throw Object.assign(new Error('缺少任务 ID'), { status: 400 })
     if (!text) throw Object.assign(new Error('请输入进度内容'), { status: 400 })
-    const map = readMap()
+    const map = readMap({ strict: true })
     const list = Array.isArray(map[taskId]) ? map[taskId] : []
     const entry = {
       id: 'pg_' + Date.now().toString(36) + '_' + crypto.randomBytes(2).toString('hex'),
       text,
       createdAt: new Date().toISOString(),
     }
-    map[taskId] = [entry, ...list].slice(0, 50)
+    const combined = [entry, ...list]
+    const syncedSet = loadSyncedProgressIds(taskId)
+    if (syncedSet) {
+      // Never drop unsynced entries when trimming history to 50.
+      const unsynced = combined.filter(e => e && !syncedSet.has(String(e.id || '')))
+      const synced = combined.filter(e => e && syncedSet.has(String(e.id || '')))
+      const keepSyncedCount = Math.max(0, 50 - unsynced.length)
+      const keptSyncedIds = new Set(synced.slice(0, keepSyncedCount).map(e => String(e.id || '')))
+      map[taskId] = combined.filter(e => e && (!syncedSet.has(String(e.id || '')) || keptSyncedIds.has(String(e.id || ''))))
+    } else {
+      map[taskId] = combined.slice(0, 50)
+    }
     writeMap(map)
     return { ok: true, entry, progressMap: map }
   }
@@ -559,7 +630,7 @@ function createTaskProgressStore(dataDir) {
     const taskId = String(payload.taskId || '').trim()
     const entryId = String(payload.entryId || '').trim()
     if (!taskId || !entryId) throw Object.assign(new Error('缺少任务 ID 或进度 ID'), { status: 400 })
-    const map = readMap()
+    const map = readMap({ strict: true })
     const list = Array.isArray(map[taskId]) ? map[taskId] : []
     map[taskId] = list.filter(e => String(e.id) !== entryId)
     if (!map[taskId].length) delete map[taskId]
@@ -570,11 +641,11 @@ function createTaskProgressStore(dataDir) {
   function migrateTaskId(fromId, toId) {
     const src = String(fromId || '').trim()
     const dst = String(toId || '').trim()
-    if (!src || !dst || src === dst) return readMap()
-    const map = readMap()
+    const map = readMap({ strict: true })
+    if (!src || !dst || src === dst) return map
     if (!Array.isArray(map[src]) || !map[src].length) return map
     const existing = Array.isArray(map[dst]) ? map[dst] : []
-    map[dst] = [...map[src], ...existing].slice(0, 50)
+    map[dst] = [...map[src], ...existing]
     delete map[src]
     writeMap(map)
     return map
@@ -594,13 +665,38 @@ function createTaskAttachmentStore(dataDir) {
   const filesDir = path.join(rootDir, 'files')
   const indexFile = path.join(rootDir, 'index.json')
 
-  function readMap() {
-    ensureDir(filesDir)
+  function readMap({ strict = false } = {}) {
     if (!fs.existsSync(indexFile)) return {}
     try {
       const parsed = JSON.parse(fs.readFileSync(indexFile, 'utf8'))
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-    } catch {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        if (strict) {
+          throw Object.assign(new Error(`任务附件索引格式损坏：${indexFile}`), {
+            exitCode: 1,
+            code: 'DATA_READ_FAILED',
+          })
+        }
+        return {}
+      }
+      if (strict) {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (!Array.isArray(v) || !v.every(item => item && typeof item === 'object' && !Array.isArray(item))) {
+            throw Object.assign(new Error(`任务附件索引条目格式损坏（key=${k}）：${indexFile}`), {
+              exitCode: 1,
+              code: 'DATA_READ_FAILED',
+            })
+          }
+        }
+      }
+      return parsed
+    } catch (err) {
+      if (strict) {
+        if (err && err.code === 'DATA_READ_FAILED') throw err
+        throw Object.assign(new Error(`读取任务附件索引失败：${err.message}`), {
+          exitCode: 1,
+          code: 'DATA_READ_FAILED',
+        })
+      }
       return {}
     }
   }
@@ -611,8 +707,8 @@ function createTaskAttachmentStore(dataDir) {
     return map
   }
 
-  function listAll() {
-    return readMap()
+  function listAll(options = {}) {
+    return readMap(options)
   }
 
   function inferMimeFromExt(ext, fallbackMime) {
@@ -717,8 +813,8 @@ function createTaskAttachmentStore(dataDir) {
   function migrateTaskId(fromId, toId) {
     const src = String(fromId || '').trim()
     const dst = String(toId || '').trim()
-    if (!src || !dst || src === dst) return readMap()
-    const map = readMap()
+    const map = readMap({ strict: true })
+    if (!src || !dst || src === dst) return map
     if (!Array.isArray(map[src]) || !map[src].length) return map
     const existing = Array.isArray(map[dst]) ? map[dst] : []
     map[dst] = [...map[src], ...existing]
@@ -740,13 +836,58 @@ function createTaskAttachmentStore(dataDir) {
 function createTaskLinksStore(dataDir) {
   const filePath = path.join(dataDir, 'task-links.json')
 
-  function readMap() {
-    ensureDir(dataDir)
+  function readMap({ strict = false } = {}) {
     if (!fs.existsSync(filePath)) return {}
     try {
       const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-    } catch {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        if (strict) {
+          throw Object.assign(new Error(`任务关联文件格式损坏：${filePath}`), {
+            exitCode: 1,
+            code: 'DATA_READ_FAILED',
+          })
+        }
+        return {}
+      }
+      if (strict) {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (!v || typeof v !== 'object' || Array.isArray(v)) {
+            throw Object.assign(new Error(`任务关联条目格式损坏（key=${k}）：${filePath}`), {
+              exitCode: 1,
+              code: 'DATA_READ_FAILED',
+            })
+          }
+          const arrayKeys = ['linkedVersions', 'linkedDemandIds', 'linkedMilestones', 'blockerReasons']
+          for (const ak of arrayKeys) {
+            if (v[ak] !== undefined) {
+              if (!Array.isArray(v[ak])) {
+                throw Object.assign(new Error(`任务关联字段 ${ak} 格式损坏（key=${k}）：${filePath}`), {
+                  exitCode: 1,
+                  code: 'DATA_READ_FAILED',
+                })
+              }
+              const badElem = ak === 'linkedVersions'
+                ? v[ak].some(el => !el || (typeof el !== 'string' && (typeof el !== 'object' || Array.isArray(el))))
+                : v[ak].some(el => typeof el !== 'string')
+              if (badElem) {
+                throw Object.assign(new Error(`任务关联字段 ${ak} 含无效元素（key=${k}）：${filePath}`), {
+                  exitCode: 1,
+                  code: 'DATA_READ_FAILED',
+                })
+              }
+            }
+          }
+        }
+      }
+      return parsed
+    } catch (err) {
+      if (strict) {
+        if (err && err.code === 'DATA_READ_FAILED') throw err
+        throw Object.assign(new Error(`读取任务关联失败：${err.message}`), {
+          exitCode: 1,
+          code: 'DATA_READ_FAILED',
+        })
+      }
       return {}
     }
   }
@@ -757,8 +898,8 @@ function createTaskLinksStore(dataDir) {
     return map
   }
 
-  function listAll() {
-    return readMap()
+  function listAll(options = {}) {
+    return readMap(options)
   }
 
   function normalizeVersions(list, fallbackId, fallbackNo) {
@@ -853,8 +994,8 @@ function createTaskLinksStore(dataDir) {
   function migrateTaskId(fromId, toId) {
     const src = String(fromId || '').trim()
     const dst = String(toId || '').trim()
-    if (!src || !dst || src === dst) return readMap()
-    const map = readMap()
+    const map = readMap({ strict: true })
+    if (!src || !dst || src === dst) return map
     if (!map[src]) return map
     map[dst] = map[src]
     delete map[src]
@@ -866,6 +1007,7 @@ function createTaskLinksStore(dataDir) {
 }
 
 module.exports = {
+  QUADRANT_SHORT_TO_KEY,
   createLocalTaskStore,
   createTaskProgressStore,
   createTaskAttachmentStore,

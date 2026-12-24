@@ -140,26 +140,52 @@ function runPz(args, timeoutMs = 30_000) {
     execFile(execCommand, execArgs, execOpts, (err, stdout, stderr) => {
       const out = String(stdout || '').trim()
       const errText = String(stderr || '').trim()
-      // pz prints JSON even on error exit codes
-      const jsonLine = out.split(/\r?\n/).reverse().find(l => l.trim().startsWith('{')) || out
-      if (jsonLine) {
+      let parsed = null
+      // 1) Try full stdout first so valid multiline pretty-printed JSON works.
+      if (out) {
         try {
-          const parsed = JSON.parse(jsonLine)
-          if (parsed && parsed.ok === true) {
-            return resolve(parsed)
-          }
-          if (parsed && parsed.ok === false) {
-            const msg = (parsed.error && parsed.error.message) || errText || 'planZeal 操作失败'
-            return reject(Object.assign(new Error(msg), { status: 400, code: parsed.error && parsed.error.code, details: parsed.error }))
+          const full = JSON.parse(out)
+          if (full && typeof full === 'object' && !Array.isArray(full)) {
+            parsed = full
           }
         } catch {
-          // fall through
+          // 2) Fall back to scanning lines in reverse for single-line JSON after log lines.
+          const lines = out.split(/\r?\n/)
+          for (let i = lines.length - 1; i >= 0; i--) {
+            const line = lines[i].trim()
+            if (!line.startsWith('{')) continue
+            try {
+              const candidate = JSON.parse(line)
+              if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+                parsed = candidate
+                break
+              }
+            } catch {
+              // keep scanning
+            }
+          }
+        }
+      }
+      if (parsed) {
+        if (parsed.ok === false) {
+          const msg = (parsed.error && parsed.error.message) || errText || 'planZeal 操作失败'
+          const errCode = (parsed.error && parsed.error.code) || 'PZ_ERROR'
+          return reject(Object.assign(new Error(msg), { status: 502, exitCode: 1, code: errCode, details: parsed.error }))
+        }
+        if (parsed.ok === true) {
+          if (err) {
+            return reject(Object.assign(
+              new Error(errText || err.message || 'PlanZeal 进程返回非零退出码，与 JSON 成功状态冲突'),
+              { status: 502, exitCode: 1, code: 'PZ_EXEC_FAILED' }
+            ))
+          }
+          return resolve(parsed)
         }
       }
       if (err) {
-        return reject(Object.assign(new Error(errText || err.message || '调用 pz 失败'), { status: 500 }))
+        return reject(Object.assign(new Error(errText || err.message || '调用 pz 失败'), { status: 502, exitCode: 1, code: 'PZ_EXEC_FAILED' }))
       }
-      resolve({ ok: true, data: out })
+      return reject(Object.assign(new Error('PlanZeal 返回了无法解析的非 JSON 响应'), { status: 502, exitCode: 1, code: 'PZ_INVALID_RESPONSE' }))
     })
   })
 }

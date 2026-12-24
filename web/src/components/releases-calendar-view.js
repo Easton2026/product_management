@@ -284,7 +284,10 @@
     var allVersions = useMemo(function () {
       var demandItems = (items || []).filter(function (it) {
         if (!it) return false;
-        var t = String(it.tags || '').trim();
+        if (it.tags === '__demandPlan' || it.special_type === '随手杂记' || it.type === 'quickNote' || it.special_type === '资料记录') return false;
+        var df = it.demand_fields || {};
+        var t = String(it.tags || df.system || '').trim();
+        if (t === '智驱平台' || t.indexOf('智驱') >= 0) t = '智链平台';
         return window.KorinSystems ? window.KorinSystems.isDemandSystem(t) : (['业务中台', '智链平台', '技术中台'].indexOf(t) >= 0);
       });
 
@@ -293,14 +296,16 @@
         var detail = String(f.detail_spec || f.detail || f.description || it.current_log || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
         var remark = String(f.wecom_remark || f.blocker || '').trim();
         var businessSides = splitBusinessSides(f.business_side || '');
+        var rawSys = String(it.tags || f.system || '业务中台').trim();
+        if (rawSys === '智驱平台' || rawSys.indexOf('智驱') >= 0) rawSys = '智链平台';
         return {
           id: String(it.id),
           item: it,
           title: String(it.title || '未命名需求').trim(),
           detail: detail,
-          status: String(it.status || f.status || '规划中').trim(),
+          status: String(f.status || it.status || '规划中').trim(),
           priority: String(f.priority || 'P1').trim(),
-          system: String(it.tags || '业务中台').trim(),
+          system: rawSys,
           moduleText: String(f.system_module || f.module || '').trim(),
           businessSides: businessSides,
           dispatchDate: extractIsoDate(f.dispatch_date),
@@ -329,9 +334,23 @@
         var linked = demandItems.filter(function (it) {
           if (explicitIds.indexOf(String(it.id)) >= 0) return true;
           var df = it.demand_fields || {};
-          var vText = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean).join(' ').toUpperCase();
-          if (vText.indexOf(verNo.toUpperCase()) >= 0) return true;
-          return Boolean(pureCode && verNo === pureCode && vText.indexOf(pureCode.toUpperCase()) >= 0);
+          var itSys = String(it.tags || df.system || '').trim();
+          if (itSys === '智驱平台' || itSys.indexOf('智驱') >= 0) itSys = '智链平台';
+          if (sys && itSys && itSys !== sys) return false;
+          var targetUpper = verNo.toUpperCase();
+          var rawFields = [df.iteration_version, df.version_no, df.version, df.planned_version].filter(Boolean);
+          for (var fi = 0; fi < rawFields.length; fi++) {
+            var rawVal = String(rawFields[fi] || '').trim();
+            if (!rawVal) continue;
+            var directNorm = normalizeVersionBody(rawVal, itSys).toUpperCase();
+            if (directNorm && directNorm === targetUpper) return true;
+            var parts = rawVal.split(/[/,，、;；]+/);
+            for (var pi = 0; pi < parts.length; pi++) {
+              var partNorm = normalizeVersionBody(parts[pi], itSys).toUpperCase();
+              if (partNorm && partNorm === targetUpper) return true;
+            }
+          }
+          return false;
         }).map(toDemandSummaryObj);
         linked.forEach(function (d) { claimedDemandIds[String(d.id)] = true; });
 
@@ -351,8 +370,8 @@
         var fallbackDispatch = extractIsoDate(f.dispatch_date || f.review_time);
         var fallbackDev = extractIsoDate(f.dev_date || f.dev_start_time);
         var fallbackSit = extractIsoDate(f.sit_date || f.sit_test_time);
-        var fallbackLaunch = extractIsoDate(f.actual_launch_time || v.actual_launch_time || f.planned_launch_time || v.planned_launch_time || f.target_date || v.target_date);
-        var fallbackAcceptance = extractIsoDate(f.dev_test_time || f.acceptance_time || f.acceptance_date);
+        var fallbackLaunch = extractIsoDate(f.planned_launch_time || v.planned_launch_time || f.actual_launch_time || v.actual_launch_time || f.target_date || v.target_date);
+        var fallbackAcceptance = extractIsoDate(f.acceptance_date || f.dev_test_time || f.acceptance_time);
         var dispatchManual = Boolean(f.dispatch_manual);
         var devManual = Boolean(f.dev_manual);
         var sitManual = Boolean(f.sit_manual);
@@ -400,7 +419,8 @@
       demandItems.forEach(function (it) {
         if (claimedDemandIds[String(it.id)]) return;
         var df = it.demand_fields || {};
-        var sys = String(it.tags || '业务中台').trim();
+        var sys = String(it.tags || df.system || '业务中台').trim();
+        if (sys === '智驱平台' || sys.indexOf('智驱') >= 0) sys = '智链平台';
         var rawDVer = df.iteration_version || df.version_no || df.version || '';
         var verNo = normalizeVersionBody(rawDVer, sys) || extractPureVersion(rawDVer);
         if (!verNo) return;
@@ -408,8 +428,9 @@
         var exactKey = sys + '::' + verNo;
         if (map[exactKey]) return;
         var anySameVerKey = Object.keys(map).find(function (k) {
+          if (map[k].system !== sys) return false;
           if (map[k].versionNo === verNo) return true;
-          return map[k].system === sys && pureDVer && extractPureVersion(map[k].versionNo) === pureDVer;
+          return pureDVer && extractPureVersion(map[k].versionNo) === pureDVer;
         });
         if (anySameVerKey) return;
         if (!virtualBuckets[exactKey]) {
@@ -551,6 +572,7 @@
       allVersions.forEach(function (v) {
         if (!v.linkedDemands.length) return;
         var cached = summariesMap[v.versionKey];
+        if (cached && cached.summary && cached.engine === 'manual') return;
         if (!cached || cached.signature !== v.signature || !cached.summary) {
           triggerSummaryForVersion(v, false);
         }

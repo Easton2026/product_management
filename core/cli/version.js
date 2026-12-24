@@ -3,12 +3,19 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { createVersionService } = require("../version-service.js");
+const { validateIsoDateOrEmpty } = require("../demand-service.js");
 const { createReleaseService } = require("../release-service.js");
-const { createReleaseSummaryStore, buildLocalFallbackSummary } = require("../release-summary.js");
+const {
+  createReleaseSummaryStore,
+  buildLocalFallbackSummary,
+  buildVersionSummaryKey,
+  computeDemandSignature,
+} = require("../release-summary.js");
 const PLUGIN_ROOT = path.resolve(__dirname, "../..");
 const {
   argError,
   parseArgs,
+  assertMaxPositionals,
   getStringFlag,
   getListFlag,
   requireYes,
@@ -29,11 +36,11 @@ const HELP = `用法: kd version <subcommand> [options]
           [--demands <id1,id2>] [--uat-manual] [--launch-manual]
   edit    编辑版本
           kd version edit <id|version_no> [同 add 的可选字段] [--no-uat-manual] [--no-launch-manual]
-  rm      删除版本（需 --yes）
+  rm      删除版本（同步清理关联需求的该版本引用，需 --yes）
           kd version rm <id|version_no> --yes
   docs    生成版本发版资料包（发版公告/需求清单/验收报告 + zip）
           kd version docs <id|version_no> [--out <输出目录>] [--release-date <YYYY-MM-DD>] [--unpack]
-  summary 查看、生成或设置版本交付总结
+  summary 查看、生成或设置版本交付总结（手工 --set 默认受保护，仅显式 --refresh 可覆盖）
           kd version summary <id|version_no> [--set <总结文本>] [--refresh]`;
 
 function renderVersionTable(list) {
@@ -60,9 +67,9 @@ function renderVersionDetail(version, linkedDemands) {
       ["系统", version.system],
       ["状态", version.status],
       ["关联需求数", version.linkedDemandCount],
-      ["派单/评审", f.dispatch_date || f.review_time],
-      ["开发开始", f.dev_date || f.dev_start_time],
-      ["SIT 测试", f.sit_date || f.sit_test_time],
+      ["派单/评审", version.effectiveDispatchDate || f.dispatch_date || f.review_time],
+      ["开发开始", version.effectiveDevDate || f.dev_date || f.dev_start_time],
+      ["SIT 测试", version.effectiveSitDate || f.sit_date || f.sit_test_time],
       ["UAT 验收", `${version.effectiveUatDate || "-"}${version.uatManual ? " (手动)" : ""}`],
       ["计划发版", `${version.effectiveLaunchDate || "-"}${version.launchManual ? " (手动)" : ""}`],
       ["版本说明", f.summary],
@@ -123,7 +130,8 @@ module.exports = async function handleVersion(argv, ctx) {
   }
 
   const service = createVersionService(ctx.dataDir);
-  const { positionals, flags } = parseArgs(argv.slice(1), ["uat-manual", "launch-manual", "unpack", "refresh"]);
+  const parseOpts = sub === "rm" ? { allowedFlags: [] } : {};
+  const { positionals, flags } = parseArgs(argv.slice(1), ["uat-manual", "launch-manual", "unpack", "refresh"], parseOpts);
   if (flags.help) {
     formatOutput(ctx, { help: HELP }, HELP);
     return;
@@ -170,6 +178,7 @@ module.exports = async function handleVersion(argv, ctx) {
   }
 
   if (sub === "rm") {
+    assertMaxPositionals(positionals, 1, "kd version rm <id|version_no> --yes");
     const id = positionals[0];
     if (!id) throw argError("请提供版本 ID 或版本号：kd version rm <id|version_no> --yes", "MISSING_ID");
     if (!ctx.dryRun) requireYes(ctx, "删除版本");
@@ -182,11 +191,13 @@ module.exports = async function handleVersion(argv, ctx) {
   if (sub === "docs") {
     const id = positionals[0];
     if (!id) throw argError("用法: kd version docs <id|version_no> [--out <目录>] [--unpack]", "MISSING_ID");
+    const explicitDate = getStringFlag(flags, "release-date");
+    if (explicitDate !== undefined) validateIsoDateOrEmpty(explicitDate, "发版日期");
     const verRes = service.getVersion(id);
     const ver = verRes.data;
     const linked = verRes.linkedDemands || [];
     const outDir = path.resolve(getStringFlag(flags, "out", "output") || process.cwd());
-    const releaseDateText = getStringFlag(flags, "release-date") || ver.effectiveLaunchDate || "";
+    const releaseDateText = explicitDate || ver.effectiveLaunchDate || "";
     let releaseWeekdayText = "";
     if (/^\d{4}-\d{2}-\d{2}$/.test(releaseDateText)) {
       const days = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -249,21 +260,25 @@ module.exports = async function handleVersion(argv, ctx) {
     const ver = verRes.data;
     const linked = verRes.linkedDemands || [];
     const summaryStore = createReleaseSummaryStore(ctx.dataDir);
-    const versionKey = `${ver.system || ""}::${ver.version_no || ver.id}`;
+    const versionKey = buildVersionSummaryKey(ver.system, ver.version_no, ver.id);
+    const signature = computeDemandSignature(linked);
     const manualSet = getStringFlag(flags, "set");
 
     if (manualSet !== undefined) {
+      if (!manualSet.trim()) {
+        throw argError("手工版本总结不能为空（--set）", "EMPTY_SUMMARY");
+      }
       if (ctx.dryRun) {
         formatOutput(
           ctx,
-          { dryRun: true, versionKey, summary: manualSet },
-          `[dry-run 预览] 将保存版本总结 (${ver.version_no}): ${manualSet}`
+          { dryRun: true, versionKey, signature, summary: manualSet.trim(), engine: "manual" },
+          `[dry-run 预览] 将保存手工版本总结 (${ver.version_no}): ${manualSet.trim()}`
         );
         return;
       }
       const saved = summaryStore.saveEntry(versionKey, {
-        summary: manualSet,
-        signature: `manual:${linked.length}`,
+        summary: manualSet.trim(),
+        signature,
         engine: "manual",
       });
       formatOutput(ctx, { versionKey, data: saved }, `已保存版本总结 (${ver.version_no}): ${saved.summary}`);
@@ -271,26 +286,57 @@ module.exports = async function handleVersion(argv, ctx) {
     }
 
     const all = summaryStore.loadAll();
-    const cached = all[versionKey] || all[ver.version_no] || all[ver.id];
-    if (cached && !flags.refresh) {
-      formatOutput(ctx, { versionKey, cached: true, data: cached }, `${ver.version_no}: ${cached.summary}`);
-      return;
+    // Strictly key by system::normalizedVersionBody to prevent cross-system cache bleed.
+    const cached = all[versionKey] || null;
+    if (cached && cached.summary && !flags.refresh) {
+      if (cached.engine === "manual" || cached.signature === signature) {
+        formatOutput(
+          ctx,
+          {
+            ...(ctx.dryRun ? { dryRun: true } : {}),
+            versionKey,
+            cached: true,
+            manualProtected: cached.engine === "manual",
+            data: cached,
+          },
+          `${ctx.dryRun ? "[dry-run 预览] " : ""}${ver.version_no}: ${cached.summary}`
+        );
+        return;
+      }
     }
 
     const generated = buildLocalFallbackSummary(linked);
     if (ctx.dryRun) {
       formatOutput(
         ctx,
-        { dryRun: true, versionKey, summary: generated },
+        { dryRun: true, versionKey, signature, summary: generated, engine: "local-fallback" },
         `[dry-run 预览] 将生成版本总结 (${ver.version_no}): ${generated}`
       );
       return;
     }
-    const saved = summaryStore.saveEntry(versionKey, {
-      summary: generated,
-      signature: `local:${linked.length}`,
-      engine: "local-fallback",
-    });
+    const saved = summaryStore.saveEntry(
+      versionKey,
+      {
+        summary: generated,
+        signature,
+        engine: "local-fallback",
+      },
+      { preserveManual: true, force: Boolean(flags.refresh) }
+    );
+    if (saved && saved.preservedManual) {
+      const cleanManual = {
+        summary: saved.summary,
+        signature: saved.signature,
+        engine: saved.engine,
+        updatedAt: saved.updatedAt,
+      };
+      formatOutput(
+        ctx,
+        { versionKey, cached: true, manualProtected: true, data: cleanManual },
+        `${ver.version_no}: ${cleanManual.summary}`
+      );
+      return;
+    }
     formatOutput(ctx, { versionKey, cached: false, data: saved }, `${ver.version_no}: ${saved.summary}`);
     return;
   }

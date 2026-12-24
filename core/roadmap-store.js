@@ -2,8 +2,6 @@ const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
 
-const DEFAULT_SEED_PATH = '/Users/yanfuzi/Documents/产品经理agent/product_agent/智链平台/租户AI助手/JusBuddy 2027 年度规划.html'
-
 const ALLOWED_SYSTEMS = ['智链平台', '业务中台', '技术中台', '通用']
 
 function ensureDir(dirPath) {
@@ -73,19 +71,43 @@ function readHtmlSourceFile(sourcePath) {
   }
 }
 
+function safeExists(filePath) {
+  if (!filePath) return false
+  try {
+    return fs.existsSync(filePath)
+  } catch {
+    return false
+  }
+}
+
 function createRoadmapStore(dataDir) {
   const rootDir = path.join(dataDir, 'roadmaps')
   const indexFile = path.join(rootDir, 'index.json')
 
-  function readIndexRaw() {
-    ensureDir(rootDir)
+  function readIndex({ strict = false } = {}) {
     if (!fs.existsSync(indexFile)) {
-      return null
+      return []
     }
     try {
       const parsed = JSON.parse(fs.readFileSync(indexFile, 'utf8'))
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
+      if (!Array.isArray(parsed)) {
+        if (strict) {
+          throw Object.assign(new Error(`规划文档索引格式损坏：${indexFile}`), {
+            exitCode: 1,
+            code: 'DATA_READ_FAILED',
+          })
+        }
+        return []
+      }
+      return parsed
+    } catch (err) {
+      if (strict) {
+        if (err && err.code === 'DATA_READ_FAILED') throw err
+        throw Object.assign(new Error(`读取规划文档索引失败：${err.message}`), {
+          exitCode: 1,
+          code: 'DATA_READ_FAILED',
+        })
+      }
       return []
     }
   }
@@ -95,49 +117,16 @@ function createRoadmapStore(dataDir) {
     fs.writeFileSync(indexFile, JSON.stringify(list, null, 2), 'utf8')
   }
 
-  function ensureInitialized() {
-    const existing = readIndexRaw()
-    if (existing !== null) return existing
-    const initial = []
-    if (fs.existsSync(DEFAULT_SEED_PATH)) {
-      try {
-        const html = fs.readFileSync(DEFAULT_SEED_PATH, 'utf8')
-        const id = 'rm_jusbuddy_2027'
-        const fileName = id + '.html'
-        ensureDir(rootDir)
-        fs.writeFileSync(path.join(rootDir, fileName), html, 'utf8')
-        const now = new Date().toISOString()
-        initial.push({
-          id,
-          title: 'JusBuddy 2027 年度规划',
-          system: '智链平台',
-          year: '2027',
-          summary: '产品架构规划 · POC 规划 · 产品迭代排期',
-          tags: ['年度规划', 'AI 助手'],
-          sourcePath: DEFAULT_SEED_PATH,
-          fileName,
-          sizeBytes: Buffer.byteLength(html, 'utf8'),
-          createdAt: now,
-          updatedAt: now,
-        })
-      } catch {
-        // ignore seed failure
-      }
-    }
-    writeIndex(initial)
-    return initial
-  }
-
-  function list() {
-    const items = ensureInitialized()
+  function list(options = {}) {
+    const items = readIndex(options)
     return items.map(item => ({
       ...item,
-      hasSourceFile: Boolean(item.sourcePath && fs.existsSync(item.sourcePath)),
+      hasSourceFile: safeExists(item.sourcePath),
     }))
   }
 
   function getHtml(id) {
-    const items = ensureInitialized()
+    const items = readIndex()
     const cleanId = sanitizeId(id)
     const found = items.find(it => it.id === cleanId)
     if (!found) {
@@ -145,8 +134,9 @@ function createRoadmapStore(dataDir) {
     }
     const filePath = path.join(rootDir, found.fileName || (cleanId + '.html'))
     if (!fs.existsSync(filePath)) {
-      if (found.sourcePath && fs.existsSync(found.sourcePath)) {
+      if (found.sourcePath && safeExists(found.sourcePath)) {
         const html = fs.readFileSync(found.sourcePath, 'utf8')
+        ensureDir(rootDir)
         fs.writeFileSync(filePath, html, 'utf8')
         return { item: found, html }
       }
@@ -156,7 +146,7 @@ function createRoadmapStore(dataDir) {
   }
 
   function create(payload = {}) {
-    const items = ensureInitialized()
+    const items = readIndex()
     let html = typeof payload.html === 'string' ? payload.html : ''
     let sourcePath = String(payload.sourcePath || '').trim()
 
@@ -201,14 +191,14 @@ function createRoadmapStore(dataDir) {
     return {
       roadmap: {
         ...record,
-        hasSourceFile: Boolean(record.sourcePath && fs.existsSync(record.sourcePath)),
+        hasSourceFile: safeExists(record.sourcePath),
       },
       roadmaps: list(),
     }
   }
 
   function update(payload = {}) {
-    const items = ensureInitialized()
+    const items = readIndex()
     const id = sanitizeId(payload.id)
     const idx = items.findIndex(it => it.id === id)
     if (idx === -1) {
@@ -242,14 +232,14 @@ function createRoadmapStore(dataDir) {
     return {
       roadmap: {
         ...next,
-        hasSourceFile: Boolean(next.sourcePath && fs.existsSync(next.sourcePath)),
+        hasSourceFile: safeExists(next.sourcePath),
       },
       roadmaps: list(),
     }
   }
 
   function syncFromSource(payload = {}) {
-    const items = ensureInitialized()
+    const items = readIndex()
     const id = sanitizeId(payload.id)
     const idx = items.findIndex(it => it.id === id)
     if (idx === -1) {
@@ -280,7 +270,7 @@ function createRoadmapStore(dataDir) {
   }
 
   function remove(payload = {}) {
-    const items = ensureInitialized()
+    const items = readIndex()
     const id = sanitizeId(payload.id)
     const idx = items.findIndex(it => it.id === id)
     if (idx === -1) {
@@ -297,6 +287,7 @@ function createRoadmapStore(dataDir) {
 
   return {
     rootDir,
+    indexFile,
     list,
     getHtml,
     create,

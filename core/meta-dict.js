@@ -251,9 +251,9 @@ function normalizeMilestonesBySystem(rawBySys, legacyFlatMilestones, systemIds) 
 function createMetaDictStore(dataDir) {
   const configDir = path.join(dataDir, "config");
   const filePath = path.join(configDir, "meta-dict.json");
-  ensureDir(configDir);
 
-  function load() {
+  function load(options = {}) {
+    const strict = Boolean(options && options.strict);
     if (!fs.existsSync(filePath)) {
       return {
         systems: [],
@@ -297,7 +297,13 @@ function createMetaDictStore(dataDir) {
         milestones: flattenMilestonesBySystem(milestonesBySystem),
         filePath,
       };
-    } catch {
+    } catch (err) {
+      if (strict) {
+        throw Object.assign(new Error(`读取元数据字典失败：${err.message}`), {
+          exitCode: 1,
+          code: "DATA_READ_FAILED",
+        });
+      }
       return {
         systems: [],
         systemsConfigured: false,
@@ -365,6 +371,7 @@ function createMetaDictStore(dataDir) {
       milestones: flattenMilestonesBySystem(milestonesBySystem),
       updatedAt: new Date().toISOString(),
     };
+    ensureDir(configDir);
     fs.writeFileSync(filePath, JSON.stringify(next, null, 2), "utf8");
     return { ...next, filePath };
   }

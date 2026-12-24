@@ -14,6 +14,53 @@ function cleanDemandTitle(title) {
     .trim();
 }
 
+function normalizeVersionBody(raw, sys) {
+  let s = String(raw || "").trim();
+  if (!s || s === "—" || s === "-") return "";
+  const sysList = ["智链平台", "业务中台", "技术中台"];
+  const curSys = String(sys || "").trim();
+  if (curSys && !sysList.includes(curSys)) sysList.unshift(curSys);
+  for (let i = 0; i < sysList.length; i++) {
+    const prefix = sysList[i];
+    if (prefix && s.indexOf(prefix) === 0) {
+      s = s.slice(prefix.length).replace(/^[\s\-—–·:：]+/, "").trim();
+      break;
+    }
+  }
+  if (!s) return "";
+  if (/^\d+(?:\.\d+){1,3}$/.test(s)) return "V" + s;
+  s = s.replace(/\bv\s*(\d+(?:\.\d+){1,3})\b/gi, (_, num) => "V" + num);
+  return s.replace(/\s+/g, " ").trim();
+}
+
+function buildVersionSummaryKey(system, versionNo, fallbackId = "") {
+  const sys = String(system || "").trim();
+  const body = normalizeVersionBody(versionNo, sys) || String(versionNo || fallbackId || "").trim();
+  return `${sys}::${body}`;
+}
+
+function cleanDemandDetail(raw) {
+  return String(raw || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function computeDemandSignature(demands) {
+  return (Array.isArray(demands) ? demands : [])
+    .map((d) => {
+      const f = (d && d.demand_fields) || {};
+      const detail = cleanDemandDetail(
+        d && d.detail !== undefined
+          ? d.detail
+          : f.detail_spec || f.detail || f.description || (d && d.current_log) || ""
+      );
+      return `${String((d && d.id) || "")}:${String((d && d.title) || "").trim()}:${detail.slice(0, 50)}`;
+    })
+    .sort()
+    .join("|");
+}
+
 function buildLocalFallbackSummary(demands) {
   const list = Array.isArray(demands) ? demands : [];
   if (!list.length) return "暂未关联需求";
@@ -71,30 +118,106 @@ function sanitizeSummaryText(raw) {
 function createReleaseSummaryStore(dataDir) {
   const configDir = path.join(dataDir, "config");
   const filePath = path.join(configDir, "release-summaries.json");
-  ensureDir(configDir);
 
-  function loadAll() {
+  function loadAll(options = {}) {
+    const strict = Boolean(options && options.strict);
     if (!fs.existsSync(filePath)) return {};
     try {
       const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-    } catch {
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        if (strict) {
+          throw Object.assign(new Error(`版本摘要文件格式损坏：${filePath}`), {
+            exitCode: 1,
+            code: "DATA_READ_FAILED",
+          });
+        }
+        return {};
+      }
+      return parsed;
+    } catch (err) {
+      if (strict) {
+        if (err && err.code === "DATA_READ_FAILED") throw err;
+        throw Object.assign(new Error(`读取版本摘要失败：${err.message}`), {
+          exitCode: 1,
+          code: "DATA_READ_FAILED",
+        });
+      }
       return {};
     }
   }
 
-  function saveEntry(versionKey, entry) {
+  const lockPath = `${filePath}.lock`;
+  const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
+
+  function sleepSync(ms) {
+    Atomics.wait(sleepBuf, 0, 0, ms);
+  }
+
+  function withFileLock(fn) {
+    ensureDir(configDir);
+    const deadline = Date.now() + 5000;
+    let fd = null;
+    while (fd === null) {
+      try {
+        fd = fs.openSync(lockPath, "wx");
+      } catch (err) {
+        if (!err || err.code !== "EEXIST") throw err;
+        // Reclaim stale lock if older than 30s
+        try {
+          const st = fs.statSync(lockPath);
+          if (Date.now() - st.mtimeMs > 30000) {
+            try { fs.unlinkSync(lockPath); } catch {}
+            continue;
+          }
+        } catch {
+          continue;
+        }
+        if (Date.now() >= deadline) {
+          throw Object.assign(new Error("版本摘要文件正被其他进程写入，请稍后重试"), {
+            exitCode: 1,
+            status: 409,
+            code: "SUMMARY_LOCK_BUSY",
+          });
+        }
+        sleepSync(15);
+      }
+    }
+    try {
+      return fn();
+    } finally {
+      try { fs.closeSync(fd); } catch {}
+      try { fs.unlinkSync(lockPath); } catch {}
+    }
+  }
+
+  function writeAllAtomic(all) {
+    ensureDir(configDir);
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(all, null, 2), "utf8");
+    fs.renameSync(tmpPath, filePath);
+  }
+
+  function saveEntry(versionKey, entry, options = {}) {
     const key = String(versionKey || "").trim();
     if (!key) return entry;
-    const all = loadAll();
-    all[key] = {
-      summary: String(entry.summary || "").trim(),
-      signature: String(entry.signature || "").trim(),
-      engine: String(entry.engine || "").trim(),
-      updatedAt: new Date().toISOString(),
-    };
-    fs.writeFileSync(filePath, JSON.stringify(all, null, 2), "utf8");
-    return all[key];
+    const preserveManual = Boolean(options && options.preserveManual);
+    const force = Boolean(options && options.force);
+    return withFileLock(() => {
+      const all = loadAll();
+      const existing = all[key];
+      if (preserveManual && !force && existing && existing.summary && existing.engine === "manual") {
+        // Concurrent auto-summary must NEVER overwrite manual summary OR manual signature!
+        return { ...existing, preservedManual: true };
+      }
+      all[key] = {
+        summary: String(entry.summary || "").trim(),
+        signature: String(entry.signature || "").trim(),
+        engine: String(entry.engine || "").trim(),
+        updatedAt: new Date().toISOString(),
+      };
+      writeAllAtomic(all);
+      return all[key];
+    });
   }
 
   return {
@@ -109,4 +232,8 @@ module.exports = {
   buildReleaseSummaryPrompts,
   buildLocalFallbackSummary,
   sanitizeSummaryText,
+  normalizeVersionBody,
+  buildVersionSummaryKey,
+  cleanDemandDetail,
+  computeDemandSignature,
 };

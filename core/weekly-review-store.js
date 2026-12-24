@@ -7,10 +7,32 @@ function ensureDir(dirPath) {
   }
 }
 
+function getIsoWeeksInYear(year) {
+  // Dec 28 is always in the final ISO week of the year.
+  const d = new Date(Date.UTC(year, 11, 28))
+  const dayNum = (d.getUTCDay() + 6) % 7
+  d.setUTCDate(d.getUTCDate() - dayNum + 3)
+  const firstThu = new Date(Date.UTC(d.getUTCFullYear(), 0, 4))
+  const firstDayNum = (firstThu.getUTCDay() + 6) % 7
+  firstThu.setUTCDate(firstThu.getUTCDate() - firstDayNum + 3)
+  return 1 + Math.round((d - firstThu) / (7 * 24 * 60 * 60 * 1000))
+}
+
 function sanitizeWeekKey(raw) {
   const s = String(raw || '').trim()
-  if (/^\d{4}-W\d{2}$/.test(s)) return s
-  throw Object.assign(new Error('无效的周次标识（需如 2026-W49）'), { status: 400 })
+  const m = s.match(/^(\d{4})-W(\d{2})$/)
+  if (!m) throw Object.assign(new Error('无效的周次标识（需如 2026-W49）'), { status: 400, exitCode: 2, code: 'INVALID_WEEK' })
+  const year = Number(m[1])
+  const week = Number(m[2])
+  const maxWeek = getIsoWeeksInYear(year)
+  if (year < 2000 || year > 2200 || week < 1 || week > maxWeek) {
+    throw Object.assign(new Error(`无效的 ISO 周次：${s}（${year} 年有效范围为 W01–W${String(maxWeek).padStart(2, '0')}）`), {
+      status: 400,
+      exitCode: 2,
+      code: 'INVALID_WEEK',
+    })
+  }
+  return s
 }
 
 function cleanParagraph(text) {
@@ -121,13 +143,28 @@ function createWeeklyReviewStore(dataDir) {
   const rootDir = path.join(dataDir, 'weekly-reviews')
   const indexFile = path.join(rootDir, 'index.json')
 
-  function readAllRaw() {
-    ensureDir(rootDir)
+  function readAllRaw({ strict = false } = {}) {
     if (!fs.existsSync(indexFile)) return []
     try {
       const parsed = JSON.parse(fs.readFileSync(indexFile, 'utf8'))
-      return Array.isArray(parsed) ? parsed : []
-    } catch {
+      if (!Array.isArray(parsed)) {
+        if (strict) {
+          throw Object.assign(new Error(`周报复盘索引格式损坏：${indexFile}`), {
+            exitCode: 1,
+            code: 'DATA_READ_FAILED',
+          })
+        }
+        return []
+      }
+      return parsed
+    } catch (err) {
+      if (strict) {
+        if (err && err.code === 'DATA_READ_FAILED') throw err
+        throw Object.assign(new Error(`读取周报复盘失败：${err.message}`), {
+          exitCode: 1,
+          code: 'DATA_READ_FAILED',
+        })
+      }
       return []
     }
   }
@@ -139,8 +176,8 @@ function createWeeklyReviewStore(dataDir) {
     return sorted
   }
 
-  function list() {
-    return readAllRaw().sort((a, b) => String(b.weekKey || '').localeCompare(String(a.weekKey || '')))
+  function list(options = {}) {
+    return readAllRaw(options).sort((a, b) => String(b.weekKey || '').localeCompare(String(a.weekKey || '')))
   }
 
   function save(payload = {}) {
@@ -190,6 +227,7 @@ function createWeeklyReviewStore(dataDir) {
 
   return {
     rootDir,
+    indexFile,
     list,
     save,
     remove,
@@ -201,4 +239,5 @@ module.exports = {
   buildWeeklyReviewPrompts,
   buildLocalWeeklyFallback,
   cleanParagraph,
+  sanitizeWeekKey,
 }

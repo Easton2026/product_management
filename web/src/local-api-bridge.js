@@ -56,7 +56,13 @@
   async function request(path, options) {
     var response = await fetch(API_PREFIX + path, options || {});
     var data = await response.json().catch(function () { return {}; });
-    if (!response.ok) throw new Error(data.error || ('Request failed: ' + response.status));
+    if (!response.ok) {
+      var err = new Error(data.error || ('Request failed: ' + response.status));
+      err.status = response.status;
+      if (data.code) err.code = data.code;
+      if (data.details !== undefined) err.details = data.details;
+      throw err;
+    }
     return data;
   }
 
@@ -70,27 +76,33 @@
 
   function pzDisabled() { return localStorage.getItem('korin_integration_pz_removed') === '1'; }
 
-  var saveState = window.__coreStudioSaveState || { activePromise: null, pendingPayload: null };
+  var saveState = window.__coreStudioSaveState || { activePromise: null, pendingPayload: null, frozen: false };
   window.__coreStudioSaveState = saveState;
 
   function safeSaveAll(payload) {
-    if (saveState.activePromise) {
-      saveState.pendingPayload = payload;
-      return saveState.activePromise;
+    if (saveState.frozen) {
+      var frozenErr = new Error('快照已冲突，保存队列已暂停，请先复制未保存内容后重新加载');
+      frozenErr.status = 409;
+      frozenErr.code = 'SNAPSHOT_CONFLICT';
+      return Promise.reject(frozenErr);
     }
-    saveState.activePromise = post('/save-all', payload).finally(function () {
-      saveState.activePromise = null;
-      if (saveState.pendingPayload) {
-        var next = saveState.pendingPayload;
+    return post('/save-all', payload).catch(function (err) {
+      if (err && err.status === 409) {
+        saveState.frozen = true;
         saveState.pendingPayload = null;
-        return safeSaveAll(next);
       }
+      throw err;
     });
-    return saveState.activePromise;
   }
 
   window.CoreStudioDesktopApi = {
-    loadAll: function () { return request('/load-all'); },
+    loadAll: function () {
+      return request('/load-all').then(function (data) {
+        saveState.frozen = false;
+        saveState.pendingPayload = null;
+        return data;
+      });
+    },
     saveAll: function (payload) { return safeSaveAll(payload); },
     getStorageInfo: function () { return request('/storage-info'); },
     loadAiConfig: function () { return request('/ai/config'); },

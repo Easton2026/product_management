@@ -73,21 +73,34 @@ function createWorkspace(dir, pz, tasks, progressStore) {
     const list = isGoal ? db.goals : db.milestones
     const id = clean(body.id) || (isGoal ? 'kg_' : 'km_') + randomUUID()
     const old = list.find(row => row.id === id)
-    const goalId = isGoal ? id : old?.goalId || clean(body.goalId)
+    let rawGoalId = isGoal ? id : (old?.goalId || clean(body.goalId))
+    if (!isGoal && rawGoalId) {
+      const matchedParent = db.goals.find(g => g.id === rawGoalId || (g.remoteId && g.remoteId === rawGoalId))
+      if (matchedParent) rawGoalId = matchedParent.id
+    }
+    const goalId = rawGoalId
     if (!goalId || running.has('goal:' + goalId)) fail('请先选择目标或等同步结束')
-    const title = clean(isGoal ? body.name : body.title)
+    const rawTitle = isGoal
+      ? (body.name !== undefined ? body.name : old?.name)
+      : (body.title !== undefined ? body.title : old?.title)
+    const title = clean(rawTitle)
     if (!title) fail('标题不能为空')
-    const row = { ...old, id, description: clean(body.description), dirty: true,
+    const description = body.description !== undefined ? clean(body.description) : (old?.description || '')
+    const row = { ...old, id, description, dirty: true,
       remoteId: old?.remoteId || (id.startsWith('kg_') || id.startsWith('km_') ? '' : id) }
     if (isGoal) {
-      const weight = Number(body.weight)
+      const rawWeight = body.weight !== undefined && body.weight !== ''
+        ? body.weight
+        : (old && old.weight !== undefined ? old.weight : 0)
+      const weight = Number(rawWeight)
       if (!Number.isFinite(weight) || weight < 0 || weight > 100) fail('权重应为 0–100')
       const goalYear = body.year !== undefined && body.year !== '' ? Number(body.year) : (old?.year ? Number(old.year) : undefined)
       if (goalYear !== undefined && (!Number.isInteger(goalYear) || goalYear < 2000 || goalYear > 2200)) fail('请选择有效年度')
       const krs = Array.isArray(body.krs)
         ? body.krs.map(k => ({ text: clean(k?.text), deadline: clean(k?.deadline), metric: clean(k?.metric) })).filter(k => k.text || k.deadline || k.metric)
         : (Array.isArray(old?.krs) ? old.krs : undefined)
-      Object.assign(row, { name: title, weight, ...(goalYear !== undefined ? { year: goalYear } : {}), result: clean(body.result), ...(krs !== undefined ? { krs } : {}), sourceId: old?.sourceId || clean(body.sourceId) })
+      const result = body.result !== undefined ? clean(body.result) : (old?.result || '')
+      Object.assign(row, { name: title, weight, ...(goalYear !== undefined ? { year: goalYear } : {}), result, ...(krs !== undefined ? { krs } : {}), sourceId: old?.sourceId || clean(body.sourceId) })
       if (!old && row.sourceId && list.some(g => g.sourceId === row.sourceId)) fail('已承接该主管目标，请在我的目标中编辑')
       for (const m of array(body.selected)) {
         const year = Number(m.year), quarter = Number(m.quarter)
@@ -97,7 +110,8 @@ function createWorkspace(dir, pz, tasks, progressStore) {
         })
       }
     } else {
-      const year = Number(body.year), quarter = Number(body.quarter)
+      const year = Number(body.year !== undefined && body.year !== '' ? body.year : old?.year)
+      const quarter = Number(body.quarter !== undefined && body.quarter !== '' ? body.quarter : old?.quarter)
       if (!Number.isInteger(year) || year < 2000 || year > 2200 || ![1,2,3,4].includes(quarter)) fail('请选择年度和季度')
       const status = body.status || old?.status || 'pending'
       if (!['pending','in_progress','done'].includes(status)) fail('未知里程碑状态')
@@ -105,10 +119,12 @@ function createWorkspace(dir, pz, tasks, progressStore) {
         ? body.events.map(ev => ({ at: clean(ev?.at) || new Date().toISOString(), text: clean(ev?.text) })).filter(ev => ev.text)
         : [...(old?.events || [])]
       if (clean(body.event)) events.unshift({ at: new Date().toISOString(), text: clean(body.event) })
-      const productKeys = Array.from(new Set(
-        (Array.isArray(body.productKeys) ? body.productKeys : (body.productKey ? [body.productKey] : []))
-          .map(clean).filter(Boolean)
-      ))
+      const productKeys = (body.productKeys !== undefined || body.productKey !== undefined)
+        ? Array.from(new Set(
+            (Array.isArray(body.productKeys) ? body.productKeys : (body.productKey ? [body.productKey] : []))
+              .map(clean).filter(Boolean)
+          ))
+        : (Array.isArray(old?.productKeys) ? [...old.productKeys] : (old?.productKey ? [old.productKey] : []))
       const productKey = productKeys[0] || ''
       const krIndex = body.krIndex !== undefined ? (Number(body.krIndex) > 0 ? Number(body.krIndex) : '') : (old?.krIndex || '')
       const linkedDemandIds = Array.isArray(body.linkedDemandIds)
@@ -136,15 +152,21 @@ function createWorkspace(dir, pz, tasks, progressStore) {
     if (!clean(id)) fail('缺少目标 ID')
     return once('goal:' + id, async () => {
       const db = read()
-      const goal = db.goals.find(g => g.id === id)
+      const goal = db.goals.find(g => g.id === id || (g.remoteId && g.remoteId === id))
+      const localGoalId = goal?.id || id
       let remoteId = goal?.remoteId || id
       if (!goal && id.startsWith('kg_')) fail('找不到个人目标')
+      const matchGoalIds = new Set([id, localGoalId, goal?.remoteId].filter(Boolean))
+      const dirtyMilestones = db.milestones.filter(m => matchGoalIds.has(m.goalId) && m.dirty)
+      if (!goal?.dirty && !dirtyMilestones.length) {
+        return { ok: true, unchanged: true, id: localGoalId, remoteId }
+      }
       if (goal?.dirty) {
         const payload = { name: goal.name, weight: goal.weight, description: goal.description }
         const res = goal.remoteId ? await pz.editOkr({ ...payload, id: goal.remoteId }) : await pz.addOkr(payload)
         remoteId = recordRemote('goals', goal, res)
       }
-      for (const m of db.milestones.filter(m => m.goalId === id && m.dirty)) {
+      for (const m of dirtyMilestones) {
         const payload = { title: m.title, year: m.year, quarter: m.quarter, okr: remoteId }
         const res = m.remoteId ? await pz.editMilestone({ ...payload, id: m.remoteId }) : await pz.addMilestone(payload)
         const mid = recordRemote('milestones', m, res, m.statusDirty)
@@ -153,7 +175,7 @@ function createWorkspace(dir, pz, tasks, progressStore) {
           recordRemote('milestones', { ...m, remoteId:mid }, res)
         }
       }
-      return { ok: true }
+      return { ok: true, unchanged: false, id, remoteId }
     })
   }
   function deleteGoal(id) {
@@ -221,6 +243,98 @@ function createWorkspace(dir, pz, tasks, progressStore) {
     if (!remote || running.has('task:' + id)) fail('请先刷新任务并等待同步完成')
     return tasks.patch(current.id, { ...taskValues(remote), pzSyncedAt: new Date().toISOString() })
   }
+  async function appendUnsyncedProgressSteps(task, remoteId) {
+    const id = task.id
+    let syncedProgressIds = Array.isArray(task.pzSyncedProgressIds) ? task.pzSyncedProgressIds.slice() : []
+    const confirmedThisRun = []
+    if (!progressStore || typeof progressStore.listAll !== 'function' || typeof pz.stepAction !== 'function') {
+      return { syncedEntryIds: confirmedThisRun, totalSyncedIds: syncedProgressIds }
+    }
+    const progressMap = progressStore.listAll({ strict: true }) || {}
+    const rawEntries = Array.isArray(progressMap[String(id)]) ? progressMap[String(id)] : []
+    const syncedSet = new Set(syncedProgressIds.map(x => String(x)))
+    const pendingEntries = rawEntries
+      .filter(e => e && String(e.text || '').trim() && !syncedSet.has(String(e.id || '')))
+      .slice()
+      .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
+    for (let i = 0; i < pendingEntries.length; i++) {
+      const entry = pendingEntries[i]
+      const dt = entry.createdAt ? String(entry.createdAt).slice(5, 10) : ''
+      const body = String(entry.text || '').replace(/\s+/g, ' ').trim()
+      const stepTitle = dt ? `[${dt}] ${body}` : body
+      try {
+        await pz.stepAction({ id: remoteId, action: 'add', title: stepTitle })
+      } catch (err) {
+        const uncertainIds = pendingEntries.slice(i).map(e => String(e.id || '')).filter(Boolean)
+        const syncErr = new Error(
+          `同步进展步骤到 PlanZeal 失败（${err && err.message ? err.message : String(err)}），本地进展已保存，请核对远端步骤后再操作，勿自动重试`
+        )
+        syncErr.status = 502
+        syncErr.exitCode = 1
+        syncErr.code = 'PROGRESS_SYNC_FAILED'
+        syncErr.details = {
+          taskId: id,
+          remoteId,
+          syncedEntryIds: confirmedThisRun,
+          uncertainEntryIds: uncertainIds,
+        }
+        throw syncErr
+      }
+      if (entry.id) {
+        const eid = String(entry.id)
+        const nextSynced = [...syncedProgressIds, eid]
+        try {
+          tasks.patch(id, { pzSyncedProgressIds: nextSynced })
+        } catch (persistErr) {
+          const uncertainIds = pendingEntries.slice(i).map(e => String(e.id || '')).filter(Boolean)
+          const syncErr = new Error(
+            `远端进展步骤已提交，但本地同步状态持久化失败（${persistErr && persistErr.message ? persistErr.message : String(persistErr)}），请先核对远端步骤后再操作，勿自动重试`
+          )
+          syncErr.status = 500
+          syncErr.exitCode = 1
+          syncErr.code = 'PROGRESS_SYNC_FAILED'
+          syncErr.details = {
+            taskId: id,
+            remoteId,
+            syncedEntryIds: confirmedThisRun,
+            uncertainEntryIds: uncertainIds,
+            localPersistFailed: true,
+          }
+          throw syncErr
+        }
+        syncedProgressIds = nextSynced
+        syncedSet.add(eid)
+        confirmedThisRun.push(eid)
+      }
+    }
+    return { syncedEntryIds: confirmedThisRun, totalSyncedIds: syncedProgressIds }
+  }
+
+  function syncTaskProgress(id) {
+    const cleanId = clean(id)
+    if (!cleanId) fail('缺少任务 ID')
+    return once('task:' + cleanId, async () => {
+      const task = tasks.list().find(t => String(t.id) === cleanId)
+      if (!task) {
+        throw Object.assign(new Error(`未找到本地任务：${cleanId}`), {
+          status: 404,
+          exitCode: 3,
+          code: 'NOT_FOUND',
+        })
+      }
+      if (!task.pzTaskId) {
+        throw Object.assign(new Error('该本地任务尚未推送到 PlanZeal，无法同步进展步骤'), {
+          status: 400,
+          exitCode: 2,
+          code: 'PZ_NOT_LINKED',
+        })
+      }
+      const res = await appendUnsyncedProgressSteps(task, task.pzTaskId)
+      tasks.patch(cleanId, { pzSyncedAt: new Date().toISOString() })
+      return { ok: true, taskId: cleanId, remoteId: task.pzTaskId, ...res }
+    })
+  }
+
   function push(id) {
     return once('task:' + id, async () => {
       const t = stage(id)
@@ -262,31 +376,11 @@ function createWorkspace(dir, pz, tasks, progressStore) {
       if (q >= 0) await pz.moveQuadrant({ id: remoteId, quadrant: 'q' + (q + 1) })
       await pz.toggleDone({ id: remoteId, done: t.status === 'done' })
       // Sync local progress entries to PlanZeal steps in chronological order (oldest -> newest).
-      let syncedProgressIds = Array.isArray(t.pzSyncedProgressIds) ? t.pzSyncedProgressIds.slice() : []
-      if (progressStore && typeof progressStore.listAll === 'function' && typeof pz.stepAction === 'function') {
-        const progressMap = progressStore.listAll() || {}
-        const rawEntries = Array.isArray(progressMap[String(id)]) ? progressMap[String(id)] : []
-        const syncedSet = new Set(syncedProgressIds.map(x => String(x)))
-        const pendingEntries = rawEntries
-          .filter(e => e && String(e.text || '').trim() && !syncedSet.has(String(e.id || '')))
-          .slice()
-          .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
-        for (const entry of pendingEntries) {
-          const dt = entry.createdAt ? String(entry.createdAt).slice(5, 10) : ''
-          const body = String(entry.text || '').replace(/\s+/g, ' ').trim()
-          const stepTitle = dt ? `[${dt}] ${body}` : body
-          await pz.stepAction({ id: remoteId, action: 'add', title: stepTitle })
-          if (entry.id) {
-            syncedProgressIds.push(String(entry.id))
-            syncedSet.add(String(entry.id))
-            tasks.patch(id, { pzSyncedProgressIds: syncedProgressIds })
-          }
-        }
-      }
+      await appendUnsyncedProgressSteps(t, remoteId)
       tasks.patch(id, { pzSyncedAt: new Date().toISOString() })
       return { ok: true, newTaskId: id, remoteId }
     })
   }
-  return { meta, save, publishGoal, deleteGoal, deleteMilestone, filterTasks, stage, pull, push, reconcile }
+  return { meta, save, publishGoal, deleteGoal, deleteMilestone, filterTasks, stage, pull, push, syncTaskProgress, reconcile }
 }
 module.exports = { createWorkspace }
