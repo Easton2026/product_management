@@ -6547,6 +6547,8 @@ function AppleWorkstation() {
         items: items,
         versionRecords: versionRecords,
         specials: adminSpecialShells,
+        milestones: metaDict && metaDict.milestones,
+        milestonesBySystem: metaDict && metaDict.milestonesBySystem,
         displayType: demandDisplayType,
         onChangeDisplayType: setDemandDisplayType,
         onOpenWecomImport: function onOpenWecomImport() { setWecomImportOpen(true); },

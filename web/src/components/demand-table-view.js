@@ -195,10 +195,40 @@
     return m ? (m[1] + '-Q' + m[2]) : s;
   }
 
+  function buildMilestoneMetaMap(milestones, milestonesBySystem) {
+    var map = {};
+    (Array.isArray(milestones) ? milestones : []).forEach(function (m) {
+      if (m && m.name) map[String(m.name).trim()] = m;
+    });
+    if (milestonesBySystem && typeof milestonesBySystem === 'object') {
+      Object.keys(milestonesBySystem).forEach(function (sys) {
+        var list = Array.isArray(milestonesBySystem[sys]) ? milestonesBySystem[sys] : [];
+        list.forEach(function (m) {
+          if (m && m.name) map[String(m.name).trim()] = m;
+        });
+      });
+    }
+    return map;
+  }
+
+  // The group header must use the milestone dictionary's quarter/target date,
+  // not the quarter copied onto one of its demand rows.
+  function resolveMilestoneGroupMeta(meta, rows) {
+    var fallbackQuarter = (Array.isArray(rows) ? rows : []).reduce(function (found, r) {
+      return found || (r && r.quarter) || '';
+    }, '');
+    return {
+      targetDate: String(meta && (meta.targetDate || meta.end_date) || '').trim(),
+      quarter: normalizeQuarterFormat(meta && meta.quarter) || fallbackQuarter
+    };
+  }
+
   function DemandTableView(props) {
     var items = props.items || [];
     var versionRecords = props.versionRecords || [];
     var specials = props.specials || [];
+    var milestones = props.milestones || [];
+    var milestonesBySystem = props.milestonesBySystem || null;
     var onOpenWecomImport = props.onOpenWecomImport || function () {};
     var onOpenMetaDict = props.onOpenMetaDict || function () {};
     var onBatchAiMatch = props.onBatchAiMatch || null;
@@ -437,6 +467,10 @@
       });
       return m;
     }, [specials]);
+
+    var milestoneMetaMap = useMemo(function () {
+      return buildMilestoneMetaMap(milestones, milestonesBySystem);
+    }, [milestones, milestonesBySystem]);
 
     // Apply filters
     var filteredRows = useMemo(function () {
@@ -943,8 +977,10 @@
           var doneCount = list.filter(function (r) { return r.status === '已上线'; }).length;
           var pct = list.length ? Math.round((doneCount / list.length) * 100) : 0;
           var meta = specialMetaMap[msKey];
-          var targetDate = meta && meta.end_date || '';
-          var quarter = (list.find(function (r) { return r.quarter; }) || {}).quarter || '';
+          var milestoneMeta = milestoneMetaMap[msKey] || meta || null;
+          var groupMeta = resolveMilestoneGroupMeta(milestoneMeta, list);
+          var targetDate = groupMeta.targetDate;
+          var quarter = groupMeta.quarter;
 
           return h('section', { key: msKey, className: 'space-y-2' },
             h('div', { className: 'flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#D4DFEE] bg-[#E9EEF7] px-3.5 py-2' },
@@ -1442,4 +1478,5 @@
   }
 
   window.DemandTableView = DemandTableView;
+  window.KorinDemandTable = { buildMilestoneMetaMap: buildMilestoneMetaMap, resolveMilestoneGroupMeta: resolveMilestoneGroupMeta };
 })();
