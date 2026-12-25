@@ -339,7 +339,7 @@ test('P2 sync: existing bound pz task is updated in place without creating a dup
   assert.deepEqual(stepAdds, ['step one'])
 })
 
-test('P2 sync: first sync of a legacy bound task removes AI/progress steps and rebuilds KD sub-task steps', async t => {
+test('P2 sync: an already-pushed parent keeps existing pz steps and appends only unmapped KD sub-tasks', async t => {
   const {tasks}=setup(t,{})
   let remoteSteps=[{id:'ai1',title:'AI 脑补步骤一',completed:false,sortOrder:0},{id:'ai2',title:'AI 脑补步骤二',completed:false,sortOrder:1},{id:'pg1',title:'[12-23] 进展记录',completed:false,sortOrder:2}]
   const calls=[]
@@ -353,10 +353,30 @@ test('P2 sync: first sync of a legacy bound task removes AI/progress steps and r
   tasks.patch(parent.id,{pzTaskId:'pz_legacy'})
   const child=tasks.addSubTask({parentId:parent.id,title:'KD 子任务'}).data
   await ws.push(parent.id)
-  assert.equal(calls.filter(x=>x.startsWith('rm')).length,3)
-  assert.deepEqual(remoteSteps.map(s=>s.title),['KD 子任务'])
+  // Existing pz steps (AI/progress) are preserved; the new KD child is appended.
+  assert.equal(calls.filter(x=>x.startsWith('rm')).length,0)
+  assert.equal(calls.filter(x=>x.startsWith('add:KD 子任务')).length,1)
+  assert.deepEqual(remoteSteps.map(s=>s.title),['AI 脑补步骤一','AI 脑补步骤二','[12-23] 进展记录','KD 子任务'])
   assert.ok(tasks.list().find(x=>x.id===child.id).pzStepId)
   calls.length=0
   await ws.push(parent.id)
   assert.equal(calls.filter(x=>x.startsWith('rm')).length,0)
+  assert.equal(calls.filter(x=>x.startsWith('add')).length,0)
+})
+
+test('P2 sync: fresh pz task created by pz task add clears AI steps then writes KD steps', async t => {
+  const {tasks}=setup(t,{})
+  let steps=[{id:'ai1',title:'AI 步骤一',completed:false,sortOrder:0},{id:'ai2',title:'AI 步骤二',completed:false,sortOrder:1}]
+  const calls=[]
+  const ws=createWorkspace(tasks.filePath.replace(/local-tasks\.json$/, ''),{
+    addTask:async()=>({ok:true,data:{created:1,tasks:[{id:'pz_new',title:'新任务',steps}]}}),
+    editTask:async()=>({ok:true}),toggleDone:async()=>({ok:true}),
+    stepAction:async p=>{calls.push(p); if(p.action==='rm')steps.splice(p.n-1,1); if(p.action==='add')steps.push({id:'new'+steps.length,title:p.title,completed:false,sortOrder:steps.length}); return {ok:true,data:{steps}}},
+  },tasks)
+  const parent=tasks.add({text:'新任务'}).data
+  const c=tasks.addSubTask({parentId:parent.id,title:'KD 子任务'}).data
+  await ws.push(parent.id)
+  assert.deepEqual(calls.filter(x=>x.action==='rm').length,2)
+  assert.deepEqual(steps.map(s=>s.title),['KD 子任务'])
+  assert.ok(tasks.list().find(x=>x.id===c.id).pzStepId)
 })
