@@ -7,7 +7,7 @@ const window = { React: {}, KorinI18n: { isZh: () => true } }
 for (const name of ['weekly-release-brief', 'weekly-report']) {
   runInNewContext(readFileSync(new URL('../web/src/components/' + name + '.js', import.meta.url), 'utf8'), { window })
 }
-const { overview, agenda } = window.KorinReport
+const { overview, agenda, buildTaskGroups } = window.KorinReport
 const { groupReleases } = window.KorinWeeklyBrief
 const next = { weekStart: '2026-12-28', weekEnd: '2027-01-03' }
 
@@ -27,7 +27,7 @@ test('a mixed release never inherits a single spec status and missing history ha
   assert.equal(overview([], {otherAffairs: [], completedAffairs:[{}]}, '', 'blocked').title, '本周完成 1 项任务，进度受阻')
 })
 
-test('agenda places releases before tasks and sorts tasks by parent group and urgency instead of date', () => {
+test('agenda places releases before tasks, groups tasks by parent (including via subtasks), and sorts parents by urgency desc & subtasks by deadline desc', () => {
   const specs = [
     { itemId: 1, versionNo: 'V1', launchDate: '2027-01-03', acceptanceDate: '2026-12-30' },
     { itemId: 2, versionNo: 'V1', launchDate: '2027-01-03', acceptanceDate: '2026-12-27' },
@@ -36,15 +36,51 @@ test('agenda places releases before tasks and sorts tasks by parent group and ur
   const tasks = [
     { id: 't1', title: '常规独立任务', deadline: '2026-12-28', quadrant: 'not_urgent_not_important' },
     { id: 't2', title: '紧急独立任务', deadline: '2027-01-02', quadrant: 'urgent_important' },
-    { id: 'c1', title: '子任务A', parentId: 'p1', parentTitle: '主任务', deadline: '2027-01-03', quadrant: 'important_not_urgent' },
+    { id: 'p1', title: '主任务', deadline: '2027-01-20', quadrant: 'important_not_urgent' },
+    { id: 'c1', title: '子任务早', parentId: 'p1', parentTitle: '主任务', deadline: '2026-12-29', quadrant: 'important_not_urgent' },
+    { id: 'c2', title: '子任务晚', parentId: 'p1', parentTitle: '主任务', deadline: '2027-01-03', quadrant: 'important_not_urgent' },
+    { id: 'c3', title: '子任务越界', parentId: 'p1', parentTitle: '主任务', deadline: '2027-01-10', quadrant: 'important_not_urgent' },
     {},
     { id: 't3', title: '越界任务', deadline: '2027-01-04', quadrant: 'urgent_important' }
   ]
-  const result = agenda(next, specs, tasks)
+  const result = agenda(next, specs, tasks, tasks)
   assert.equal(result.map(x => x.type).join(','), '计划上线,计划验收,计划验收,任务截止,任务截止,任务截止')
   assert.equal(result[0].count, 2)
   assert.equal(result[2].spec.itemId, 3)
-  assert.equal(result.slice(3).map(x => x.task.id).join(','), 'c1,t2,t1')
+  // 父任务按紧要度降序: t2(紧急重要) > p1(重要,由下周子任务带出) > t1(常规)
+  assert.equal(result.slice(3).map(x => x.task.id).join(','), 't2,p1,t1')
+  assert.equal(result[4].parentDueInWeek, false)
+  // 子任务仅保留下周到期且按 deadline 降序: c2(01-03) > c1(12-29)
+  assert.equal(result[4].subtasks.map(s => s.id).join(','), 'c2,c1')
+})
+
+test('buildTaskGroups counts by parent, sorts ongoing parents by urgency desc, and nests this-week done & open subtasks by deadline desc', () => {
+  const data = {
+    completedAffairs: [
+      { key: 'dp1', title: '本周完成父任务', completedDate: '2026-12-24', quadrant: 'important_not_urgent', pzTask: { id: 'dp1', quadrant: 'important_not_urgent' } },
+      { key: 'ds1', title: '已完成子任务', completedDate: '2026-12-23', deadline: '2026-12-26', parentTitle: '常规父任务', pzTask: { id: 'ds1', parentId: 'op_low', deadline: '2026-12-26' } }
+    ],
+    otherAffairs: [
+      { key: 'op_low', title: '常规父任务', deadline: '2026-12-30', quadrant: 'not_urgent_not_important', pzTask: { id: 'op_low', quadrant: 'not_urgent_not_important' } },
+      { key: 'op_high', title: '紧急重要父任务', deadline: '2027-01-05', quadrant: 'urgent_important', pzTask: { id: 'op_high', quadrant: 'urgent_important' } },
+      { key: 'os_late', title: '未完成晚截止子任务', deadline: '2026-12-31', parentTitle: '常规父任务', pzTask: { id: 'os_late', parentId: 'op_low', deadline: '2026-12-31' } },
+      { key: 'os_nodate', title: '未完成无截止子任务', deadline: '', parentTitle: '常规父任务', pzTask: { id: 'os_nodate', parentId: 'op_low' } }
+    ]
+  }
+  const { done, ongoing } = buildTaskGroups(data)
+  assert.equal(done.length, 1)
+  assert.equal(done[0].parent.key, 'dp1')
+  // 进行中父任务严格按紧要度降序: 紧急重要 > 常规（即使常规带子任务）
+  assert.equal(ongoing.map(g => g.parent.key).join(','), 'op_high,op_low')
+  // 常规父任务下挂本周完成 + 未完成子任务，按 deadline 降序（无 deadline 在末尾）
+  assert.deepEqual(
+    Array.from(ongoing[1].subtasks, s => [s.row.key, s.completedThisWeek]),
+    [
+      ['os_late', false],
+      ['ds1', true],
+      ['os_nodate', false]
+    ]
+  )
 })
 
 test('sortTasksByParentAndUrgency clusters parent-child tasks and orders by urgency without using dates', () => {

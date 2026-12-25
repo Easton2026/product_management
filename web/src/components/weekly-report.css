@@ -82,7 +82,7 @@
 .wr-tasks h3.wr-ongoing small { color:inherit; }
 .wr-tasks h3 small { margin:0; font-size:.8em; font-weight:500; color:#576984; }
 .wr-tasks .wr-row { margin:0 12px 0 var(--indent); padding:13px 0; }
-.wr-task-body { min-width:0; }
+.wr-task-body { flex:1; min-width:0; }
 .wr-parent-title { margin-bottom:3px; color:#7b879b; font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
 .wr-task-line { display:flex; flex-wrap:wrap; align-items:center; gap:5px 6px; }
 .wr-tasks .wr-title { max-width:100%; text-align:left; font-weight:500; color:#263952; margin-right:3px; overflow-wrap:anywhere; }
@@ -187,3 +187,28 @@
   .wr-report .kw-list .kw-label { display:none; }
   .wr-report .kw-list summary::after { margin-right:6px; }
 }
+.wr-subtasks {
+  margin-top:8px; padding-left:12px; border-left:2px solid #e6ebf3;
+  display:flex; flex-direction:column; gap:6px;
+}
+.wr-subtask {
+  display:flex; align-items:baseline; gap:7px; font-size:13px; line-height:1.45; color:#3d4e66;
+}
+.wr-sub-mark { flex:none; font-size:12px; color:#94a3b8; font-weight:700; width:14px; text-align:center; }
+.wr-subtask.is-done .wr-sub-mark { color:#0f7655; }
+.wr-sub-title { text-align:left; color:#334155; font-weight:450; overflow-wrap:anywhere; }
+.wr-sub-title:hover { color:var(--blue); text-decoration:underline; text-underline-offset:3px; }
+.wr-subtask.is-done .wr-sub-title { color:#0f5132; font-weight:500; }
+.wr-sub-done-badge {
+  flex:none; display:inline-flex; align-items:center; padding:1px 7px; border-radius:999px;
+  font-size:11px; font-weight:600; line-height:1.45; color:#0f7655; background:#e6f6ef; border:1px solid #bce8d4;
+}
+.wr-sub-note { margin:0; color:var(--muted); font-size:11.5px; }
+.wr-subtask time { margin-left:auto; flex:none; font-size:12px; color:var(--muted); }
+.wr-subtask time.wr-late { color:#a45118; }
+.wr-event-task { display:block; }
+.wr-event-main { display:flex; gap:14px; align-items:baseline; width:100%; }
+.wr-event-main .wr-time-muted { color:var(--muted); font-weight:500; }
+.wr-event-main > small { margin-left:auto; flex:none; color:var(--muted); font-size:12px; }
+.wr-focus .wr-subtask { font-size:16px; }
+.wr-focus .wr-sub-done-badge { font-size:13px; padding:1px 9px; }

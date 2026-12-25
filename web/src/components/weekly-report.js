@@ -129,6 +129,96 @@
     return Boolean(task.parentId || row.parentTitle);
   }
 
+  function taskIdOf(row) {
+    if (!row) return '';
+    const task = row.pzTask || row;
+    if (task && task.id != null && String(task.id).trim()) return String(task.id);
+    if (row.pzId != null && String(row.pzId).trim()) return String(row.pzId);
+    if (row.itemId != null && String(row.itemId).trim()) return String(row.itemId);
+    return '';
+  }
+
+  function taskParentIdOf(row) {
+    if (!row) return '';
+    const task = row.pzTask || row;
+    if (task && task.parentId != null && String(task.parentId).trim()) return String(task.parentId);
+    if (row.parentId != null && String(row.parentId).trim()) return String(row.parentId);
+    return '';
+  }
+
+  function compareByUrgencyDesc(a, b) {
+    const ra = taskUrgencyRank(a);
+    const rb = taskUrgencyRank(b);
+    if (ra !== rb) return ra - rb;
+    const sa = Number(a?.priorityScore || a?.pzTask?.priorityScore || 0);
+    const sb = Number(b?.priorityScore || b?.pzTask?.priorityScore || 0);
+    if (sa !== sb) return sb - sa;
+    return String(a?.title || '').localeCompare(String(b?.title || ''), 'zh-CN');
+  }
+
+  function compareSubtasksByDeadlineDesc(a, b) {
+    const da = String(a?.deadline || a?.pzTask?.deadline || '').slice(0, 10);
+    const db = String(b?.deadline || b?.pzTask?.deadline || '').slice(0, 10);
+    if (da !== db) {
+      if (!da) return 1;
+      if (!db) return -1;
+      return db.localeCompare(da);
+    }
+    return compareByUrgencyDesc(a, b);
+  }
+
+  function buildTaskGroups(data) {
+    const rawCompleted = Array.isArray(data?.completedAffairs) ? data.completedAffairs : [];
+    const rawOngoing = Array.isArray(data?.otherAffairs) ? data.otherAffairs : [];
+    const allRows = [...rawCompleted, ...rawOngoing];
+
+    const doneParents = rawCompleted.filter(r => r && !isSubTaskRow(r)).sort(compareByUrgencyDesc);
+    const ongoingParents = rawOngoing.filter(r => r && !isSubTaskRow(r)).sort(compareByUrgencyDesc);
+
+    const childrenByParentId = new Map();
+    const childrenByParentTitle = new Map();
+    const pushChild = (row, completedThisWeek) => {
+      if (!row || !isSubTaskRow(row)) return;
+      const entry = { row, completedThisWeek };
+      const pid = taskParentIdOf(row);
+      const pt = taskParentTitle(row, allRows);
+      if (pid) {
+        if (!childrenByParentId.has(pid)) childrenByParentId.set(pid, []);
+        childrenByParentId.get(pid).push(entry);
+      } else if (pt) {
+        if (!childrenByParentTitle.has(pt)) childrenByParentTitle.set(pt, []);
+        childrenByParentTitle.get(pt).push(entry);
+      }
+    };
+
+    rawCompleted.forEach(r => pushChild(r, true));
+    rawOngoing.forEach(r => pushChild(r, false));
+
+    const attachSubtasks = parent => {
+      const pid = taskIdOf(parent);
+      const title = String(parent?.title || '').trim();
+      const matched = [];
+      const seen = new Set();
+      const collect = list => {
+        for (const item of (list || [])) {
+          const cid = taskIdOf(item.row) || item.row.key || item.row.title;
+          if (seen.has(cid)) continue;
+          seen.add(cid);
+          matched.push(item);
+        }
+      };
+      if (pid) collect(childrenByParentId.get(pid));
+      if (title) collect(childrenByParentTitle.get(title));
+      matched.sort((a, b) => compareSubtasksByDeadlineDesc(a.row, b.row));
+      return { parent, subtasks: matched };
+    };
+
+    return {
+      done: doneParents.map(attachSubtasks),
+      ongoing: ongoingParents.map(attachSubtasks)
+    };
+  }
+
   function overview(groups, data, manual, status) {
     const rows = groups.flatMap(g => g.rows);
     const versions = groups.filter(g => g.version).length;
@@ -183,10 +273,65 @@
       Number(!a.version) - Number(!b.version) ||
       String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'));
 
+    const parentById = new Map();
+    const parentByTitle = new Map();
+    for (const row of (pool || [])) {
+      if (!row || isSubTaskRow(row)) continue;
+      const pid = taskIdOf(row);
+      if (pid && !parentById.has(pid)) parentById.set(pid, row);
+      const title = String(row.title || '').trim();
+      if (title && !parentByTitle.has(title)) parentByTitle.set(title, row);
+    }
+
+    const parentEntries = new Map();
+    const ensureParentEntry = (parentRow, fallbackKey) => {
+      const pid = taskIdOf(parentRow);
+      const key = pid ? ('id:' + pid) : ('title:' + String(parentRow?.title || fallbackKey || ''));
+      if (!parentEntries.has(key)) {
+        parentEntries.set(key, { parent: parentRow, selfDueInWeek: false, subtasks: [], seenSub: new Set() });
+      }
+      return parentEntries.get(key);
+    };
+
     const datedTasks = (tasks || []).filter(t => t && t.deadline && t.deadline >= week.weekStart && t.deadline <= week.weekEnd);
-    const orderedTasks = sortTasksByParentAndUrgency(datedTasks, pool);
-    for (const task of orderedTasks) {
-      taskRows.push({ date: task.deadline, type: tr('Due', '任务截止'), task, title: taskDisplayTitle(task, pool) });
+    for (const task of datedTasks) {
+      if (!isSubTaskRow(task)) {
+        const entry = ensureParentEntry(task, task.key || task.title);
+        entry.selfDueInWeek = true;
+      } else {
+        const pid = taskParentIdOf(task);
+        const pt = taskParentTitle(task, pool);
+        const parentRow = (pid && parentById.get(pid)) || (pt && parentByTitle.get(pt)) || {
+          key: 'parent_' + (pid || pt || task.key || task.title),
+          title: pt || task.title,
+          quadrant: task.quadrant,
+          quadrantLabel: task.quadrantLabel,
+          priorityScore: task.priorityScore,
+          pzTask: task.pzTask ? { id: pid || undefined, title: pt || task.title, quadrant: task.pzTask.quadrant, priorityScore: task.pzTask.priorityScore } : undefined
+        };
+        const entry = ensureParentEntry(parentRow, pid || pt || task.title);
+        const subKey = taskIdOf(task) || task.key || (task.title + '::' + task.deadline);
+        if (!entry.seenSub.has(subKey)) {
+          entry.seenSub.add(subKey);
+          entry.subtasks.push(task);
+        }
+      }
+    }
+
+    const orderedParents = [...parentEntries.values()].sort((a, b) => compareByUrgencyDesc(a.parent, b.parent));
+    for (const entry of orderedParents) {
+      entry.subtasks.sort(compareSubtasksByDeadlineDesc);
+      const parentDeadline = String(entry.parent?.deadline || entry.parent?.pzTask?.deadline || '').slice(0, 10);
+      const displayDate = entry.selfDueInWeek ? parentDeadline : (entry.subtasks[0]?.deadline || parentDeadline || '');
+      taskRows.push({
+        date: displayDate,
+        parentDueInWeek: entry.selfDueInWeek,
+        parentDeadline,
+        type: tr('Due', '任务截止'),
+        task: entry.parent,
+        title: entry.parent.title,
+        subtasks: entry.subtasks
+      });
     }
     return [...releaseRows, ...taskRows];
   }
@@ -281,36 +426,43 @@
   }
 
   function Tasks({ data, today, onOpenTask, archived }) {
-    const rawDone = (data.completedAffairs || []).filter(r => !isSubTaskRow(r));
-    const rawOngoing = (data.otherAffairs || []).filter(r => !isSubTaskRow(r));
-    const allRows = [...rawDone, ...rawOngoing];
+    const { done, ongoing } = buildTaskGroups(data);
     const waiting = t => t.status === '等待中' || t.pzTask?.blockedReasons?.length > 0;
-    const done = sortTasksByParentAndUrgency(rawDone, allRows);
-    const ongoing = sortTasksByParentAndUrgency(rawOngoing, allRows);
+    const renderSubtasks = (subtasks, parentFinished) => subtasks.length > 0 && h('div', { className: 'wr-subtasks' },
+      subtasks.map(({ row: sub, completedThisWeek }) => {
+        const subLate = !completedThisWeek && sub.deadline && sub.deadline < today;
+        const subDate = completedThisWeek ? (sub.completedDate || sub.deadline) : sub.deadline;
+        return h('div', { className: 'wr-subtask' + (completedThisWeek ? ' is-done' : ''), key: sub.key || taskIdOf(sub) || sub.title },
+          h('span', { className: 'wr-sub-mark', 'aria-hidden': true }, completedThisWeek ? '✓' : '○'),
+          btn(sub.title, () => onOpenTask(sub), 'wr-sub-title'),
+          completedThisWeek && h('span', { className: 'wr-sub-done-badge' }, tr('Done this week', '本周完成')),
+          !completedThisWeek && !parentFinished && waiting(sub) && h('small', { className: 'wr-sub-note' }, tr('Waiting', '等待中')),
+          subDate && h('time', { className: subLate ? 'wr-late' : '', dateTime: subDate },
+            completedThisWeek ? '' : subLate ? tr('Overdue ', '逾期 ') : tr('Due ', '截止 '), shortDate(subDate)));
+      }));
     const group = (list, finished) => list.length > 0 && h('div', {className: 'wr-tasks'},
       h('h3', { className: finished ? 'wr-completed' : 'wr-ongoing' },
         icon(finished ? 'completed' : 'ongoing'),
-        finished ? tr('Completed', '已完成') : tr('In progress', '跟进中'), h('small', null, list.length)),
-      h(ShortList, { list, render: row => {
+        finished ? tr('Completed', '已完成') : tr('In progress', '进行中'), h('small', null, list.length)),
+      h(ShortList, { list, render: ({ parent: row, subtasks }) => {
         const date = finished ? row.completedDate : row.deadline;
         const late = !finished && date && date < today;
         const progress = row.latestProgress || row.summary;
-        const parentTitle = taskParentTitle(row, allRows);
         const context = [
           !finished && waiting(row) && tr('Waiting', '等待中'),
           row.pzTask?.okrName,
           row.kind === 'affair' && row.stakeholders && !row.stakeholders.length && row.relation
         ].filter(Boolean);
-        return h('div', { className: 'wr-row', key: row.key },
+        return h('div', { className: 'wr-row', key: row.key || taskIdOf(row) || row.title },
           h('div', {className: 'wr-task-body'},
-            parentTitle && h('div', { className: 'wr-parent-title' }, '↳ ' + tr('Parent task: ', '上级任务：') + parentTitle),
             h('div', {className: 'wr-task-line'},
               btn(row.title, () => onOpenTask(row), 'wr-title'),
               taskBadges(row).map(({kind, text, label}) => h('span', {
                 key: kind, className: 'wr-pill wr-pill-' + kind, title: label + ' · ' + text
               }, kind === 'party' && icon('people'), h('span', null, text))),
               context.length > 0 && h('small', null, context.join(' · '))),
-            progress && progress !== row.title && h('p', null, progress)),
+            progress && progress !== row.title && h('p', null, progress),
+            renderSubtasks(subtasks, finished)),
           date && h('time', {className: late ? 'wr-late' : '', dateTime: date},
             finished ? '' : late ? tr('Overdue ', '逾期 ') : tr('Due ', '截止 '), shortDate(date)));
       }}));
@@ -362,14 +514,36 @@
           h(window.KorinWeeklyBrief.WeeklyReleaseBrief, {groups, items: p.items, onOpenItem, onOpenVersion, bySpec: true, embedded: true})),
         visible(2) && h(Chapter, {index: 2, title: labels[2]}, h(Tasks, { data, today: p.today, onOpenTask, archived: p.archived })),
         visible(3) && h(Chapter, { index: 3, title: labels[3], caption: nextWeek.shortRange },
-          plan.length ? h(ShortList, { list: plan, limit: 5, render: (r, i) =>
-            h('div', { className: 'wr-event', key: i }, h('time', { dateTime: r.date }, shortDate(r.date)),
-              h('span', null, r.type), btn(r.title, () => r.task ? onOpenTask(r.task) : r.version ? onOpenVersion(r.version) : onOpenItem(r.spec.itemId), 'wr-title'),
-              r.count && h('small', null, tr(r.count + ' specs', r.count + ' 条需求'))) })
+          plan.length ? h(ShortList, { list: plan, limit: 5, render: (r, i) => {
+            if (r.task) {
+              const hasSubs = Array.isArray(r.subtasks) && r.subtasks.length > 0;
+              return h('div', { className: 'wr-event wr-event-task', key: r.task.key || taskIdOf(r.task) || i },
+                h('div', { className: 'wr-event-main' },
+                  r.parentDueInWeek && r.parentDeadline
+                    ? h('time', { dateTime: r.parentDeadline }, shortDate(r.parentDeadline))
+                    : h('time', { className: 'wr-time-muted', dateTime: r.date || undefined }, r.date ? shortDate(r.date) : '—'),
+                  h('span', null, r.type),
+                  h('div', { className: 'wr-task-body' },
+                    h('div', { className: 'wr-task-line' },
+                      btn(r.title, () => onOpenTask(r.task), 'wr-title'),
+                      taskBadges(r.task).map(({ kind, text, label }) => h('span', {
+                        key: kind, className: 'wr-pill wr-pill-' + kind, title: label + ' · ' + text
+                      }, kind === 'party' && icon('people'), h('span', null, text)))),
+                    hasSubs && h('div', { className: 'wr-subtasks' },
+                      r.subtasks.map(sub => h('div', { className: 'wr-subtask', key: sub.key || taskIdOf(sub) || sub.title },
+                        h('span', { className: 'wr-sub-mark', 'aria-hidden': true }, '○'),
+                        btn(sub.title, () => onOpenTask(sub), 'wr-sub-title'),
+                        sub.deadline && h('time', { dateTime: sub.deadline }, tr('Due ', '截止 '), shortDate(sub.deadline)))))),
+                  hasSubs && h('small', null, tr(r.subtasks.length + ' sub-tasks', r.subtasks.length + ' 项子任务'))));
+            }
+            return h('div', { className: 'wr-event', key: i }, h('time', { dateTime: r.date }, shortDate(r.date)),
+              h('span', null, r.type), btn(r.title, () => r.version ? onOpenVersion(r.version) : onOpenItem(r.spec.itemId), 'wr-title'),
+              r.count && h('small', null, tr(r.count + ' specs', r.count + ' 条需求')));
+          } })
             : h('p', { className: 'wr-empty' }, tr('No dated plans yet.', '暂无已排期事项。')),
           !p.isCurrent && h('p', {className:'wr-empty'}, tr('Only archived task deadlines are shown.', '仅列出该期归档任务的截止日期。')))));
     return focus ? window.ReactDOM.createPortal(report, document.body) : report;
   }
 
-  window.KorinReport = { Report, overview, agenda, taskBadges, taskParentTitle, taskDisplayTitle, sortTasksByParentAndUrgency };
+  window.KorinReport = { Report, overview, agenda, buildTaskGroups, taskBadges, taskParentTitle, taskDisplayTitle, sortTasksByParentAndUrgency };
 })();
