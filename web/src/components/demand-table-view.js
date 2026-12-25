@@ -17,7 +17,7 @@
     return (window.KorinLabels && window.KorinLabels.system) ? window.KorinLabels.system(s) : s;
   }
 
-  var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
+  var STATUS_OPTIONS = ['规划中', '需求输出中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   var PRIORITY_OPTIONS = ['P0', 'P1', 'P2', 'P3'];
   var BUSINESS_SIDE_OPTIONS = ['天眼', '控制塔', 'JusGo', 'Juslink 自营', '4PL', '大数据'];
 
@@ -137,6 +137,7 @@
     if (raw.indexOf('验收') >= 0) return '验收中';
     if (raw.indexOf('UAT') >= 0 || raw.indexOf('SIT') >= 0 || raw.indexOf('测试') >= 0) return '测试中';
     if (raw.indexOf('研发') >= 0 || raw.indexOf('开发') >= 0 || raw.indexOf('处理') >= 0) return '研发中';
+    if (raw.indexOf('需求输出') >= 0 || raw === '需求中' || raw.indexOf('需求设计') >= 0) return '需求输出中';
     return '规划中';
   }
 
@@ -358,6 +359,7 @@
           if (!linkedVer && version) linkedVer = verByNo[version.toUpperCase()] || null;
           var vf = (linkedVer && linkedVer.fields) || {};
           var status = normalizeRowStatus(it);
+          if (version && status === '规划中') status = '需求输出中';
           var priority = extractPriorityCode(f.priority);
           var moduleText = String(f.system_module || f.module || '').trim();
           var modules = splitModules(moduleText);
@@ -476,7 +478,7 @@
     var filteredRows = useMemo(function () {
       var kw = String(query || '').trim().toLowerCase();
       return demandRows.filter(function (r) {
-        if (subView === 'in_progress' && !(r.status === '研发中' || r.status === '测试中' || r.status === '验收中')) return false;
+        if (subView === 'in_progress' && !(r.status === '需求输出中' || r.status === '研发中' || r.status === '测试中' || r.status === '验收中')) return false;
         if (subView === 'pool' && r.version) return false;
         if (filterVersion === '__none__' && r.version) return false;
         if (filterVersion && filterVersion !== '__none__' && r.version !== filterVersion) return false;

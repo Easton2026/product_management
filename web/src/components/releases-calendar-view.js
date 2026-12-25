@@ -19,7 +19,7 @@
     return base.concat(list);
   }
 
-  var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
+  var STATUS_OPTIONS = ['需求输出中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   var WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var trStatus = function (s) { return window.KorinLabels ? window.KorinLabels.status(s) : s; };
@@ -37,13 +37,13 @@
   }
 
   function normalizeVersionStatus(status) {
-    var text = String(status || '规划中').trim();
+    var text = String(status || '需求输出中').trim();
     if (text.indexOf('取消') >= 0 || text.indexOf('作废') >= 0) return '已取消';
     if (text.indexOf('上线') >= 0 || text.indexOf('完成') >= 0 || text.indexOf('完毕') >= 0) return '已上线';
     if (text.indexOf('验收') >= 0 || text.indexOf('UAT') >= 0) return '验收中';
     if (text.indexOf('测试') >= 0 || text.indexOf('SIT') >= 0 || text.indexOf('提测') >= 0) return '测试中';
     if (text.indexOf('研发') >= 0 || text.indexOf('进行') >= 0 || text.indexOf('处理') >= 0) return '研发中';
-    return '规划中';
+    return '需求输出中';
   }
 
   function getStatusStyle(status) {

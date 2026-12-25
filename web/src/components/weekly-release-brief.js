@@ -174,7 +174,7 @@
       return h('details', { key: row.key || row.itemId },
         h('summary', null, h('span', { className: 'kw-subject' }, row.title),
           group.states.size > 1 && row.status && h(Status, { name: row.status }),
-          h('span', { className: issue ? 'kw-warning' : 'kw-label' }, issue ? tr('Discuss', '需协调') : topic.get(row))),
+          issue && h('span', { className: 'kw-warning' }, tr('Discuss', '需协调'))),
         h('div', {className: 'kw-detail'},
           row.summary && row.summary !== row.title && h('p', null, row.summary),
           notes.map(note => h('p', { key: note, className: 'kw-warning' }, note)),

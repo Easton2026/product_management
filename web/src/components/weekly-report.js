@@ -123,6 +123,12 @@
     return result;
   }
 
+  function isSubTaskRow(row) {
+    if (!row) return false;
+    const task = row.pzTask || row;
+    return Boolean(task.parentId || row.parentTitle);
+  }
+
   function overview(groups, data, manual, status) {
     const rows = groups.flatMap(g => g.rows);
     const versions = groups.filter(g => g.version).length;
@@ -135,8 +141,8 @@
     const extra = (manual || '').trim();
     if (extra && extra !== [...issues.keys()].join('；')) issues.set(extra, issues.get(extra) || []);
     const n = rows.length;
-    const done = data.completedAffairs?.length || 0;
-    const open = data.otherAffairs.length;
+    const done = (data.completedAffairs || []).filter(r => !isSubTaskRow(r)).length;
+    const open = (data.otherAffairs || []).filter(r => !isSubTaskRow(r)).length;
     const states = new Set(rows.map(r => r.status));
     const state = states.size === 1 ? rows[0].status : '';
     const label = state && (window.KorinLabels?.status?.(state) || state);
@@ -275,11 +281,12 @@
   }
 
   function Tasks({ data, today, onOpenTask, archived }) {
-    const rawDone = data.completedAffairs || [];
-    const allRows = [...rawDone, ...data.otherAffairs];
+    const rawDone = (data.completedAffairs || []).filter(r => !isSubTaskRow(r));
+    const rawOngoing = (data.otherAffairs || []).filter(r => !isSubTaskRow(r));
+    const allRows = [...rawDone, ...rawOngoing];
     const waiting = t => t.status === '等待中' || t.pzTask?.blockedReasons?.length > 0;
     const done = sortTasksByParentAndUrgency(rawDone, allRows);
-    const ongoing = sortTasksByParentAndUrgency(data.otherAffairs, allRows);
+    const ongoing = sortTasksByParentAndUrgency(rawOngoing, allRows);
     const group = (list, finished) => list.length > 0 && h('div', {className: 'wr-tasks'},
       h('h3', { className: finished ? 'wr-completed' : 'wr-ongoing' },
         icon(finished ? 'completed' : 'ongoing'),
@@ -316,7 +323,6 @@
     const [edit, setEdit] = useState(false);
     const [focus, setFocus] = useState(false);
     const [step, setStep] = useState(0);
-    const [bySpec, setBySpec] = useState(false);
     const root = useRef(null);
     const { data, groups, week, nextWeek, onOpenItem, onOpenVersion, onOpenTask } = p;
     const summary = overview(groups, data, p.note, p.status);
@@ -351,11 +357,9 @@
         edit && p.editor,
         visible(0) && h(Masthead, { ...p, summary, notices: p.renderNotices(edit) }),
         visible(1) && h(Chapter, { index: 1, title: labels[1],
-          control: summary.n > 0 && btn(bySpec ? tr('Group by topic', '按主题汇总') : tr('List specs', '逐项过需求'),
-            () => setBySpec(!bySpec), 'wr-link wr-toggle'),
           caption: [summary.versions && tr(summary.versions + ' releases', summary.versions + ' 个版本'),
             tr(summary.n + ' specs', summary.n + ' 条需求')].filter(Boolean).join(' · ') },
-          h(window.KorinWeeklyBrief.WeeklyReleaseBrief, {groups, items: p.items, onOpenItem, onOpenVersion, bySpec, embedded: true})),
+          h(window.KorinWeeklyBrief.WeeklyReleaseBrief, {groups, items: p.items, onOpenItem, onOpenVersion, bySpec: true, embedded: true})),
         visible(2) && h(Chapter, {index: 2, title: labels[2]}, h(Tasks, { data, today: p.today, onOpenTask, archived: p.archived })),
         visible(3) && h(Chapter, { index: 3, title: labels[3], caption: nextWeek.shortRange },
           plan.length ? h(ShortList, { list: plan, limit: 5, render: (r, i) =>
