@@ -338,3 +338,25 @@ test('P2 sync: existing bound pz task is updated in place without creating a dup
   assert.equal(remote.description, 'new desc')
   assert.deepEqual(stepAdds, ['step one'])
 })
+
+test('P2 sync: first sync of a legacy bound task removes AI/progress steps and rebuilds KD sub-task steps', async t => {
+  const {tasks}=setup(t,{})
+  let remoteSteps=[{id:'ai1',title:'AI 脑补步骤一',completed:false,sortOrder:0},{id:'ai2',title:'AI 脑补步骤二',completed:false,sortOrder:1},{id:'pg1',title:'[12-23] 进展记录',completed:false,sortOrder:2}]
+  const calls=[]
+  const ws=createWorkspace(tasks.filePath.replace(/local-tasks\.json$/, ''),{
+    listTasks:async()=>({ok:true,data:[{id:'pz_legacy',title:'旧任务',steps:remoteSteps}]}),
+    editTask:async()=>({ok:true}),toggleDone:async()=>({ok:true}),
+    addTask:async()=>{calls.push('addTask');throw new Error('must not create a duplicate')},
+    stepAction:async p=>{calls.push(p.action+':'+(p.title||'')+':'+(p.n||'')); if(p.action==='rm')remoteSteps.splice(p.n-1,1); if(p.action==='add')remoteSteps.push({id:'new'+remoteSteps.length,title:p.title,completed:false,sortOrder:remoteSteps.length}); return {ok:true,data:{steps:remoteSteps}}},
+  },tasks)
+  const parent=tasks.add({text:'旧任务'}).data
+  tasks.patch(parent.id,{pzTaskId:'pz_legacy'})
+  const child=tasks.addSubTask({parentId:parent.id,title:'KD 子任务'}).data
+  await ws.push(parent.id)
+  assert.equal(calls.filter(x=>x.startsWith('rm')).length,3)
+  assert.deepEqual(remoteSteps.map(s=>s.title),['KD 子任务'])
+  assert.ok(tasks.list().find(x=>x.id===child.id).pzStepId)
+  calls.length=0
+  await ws.push(parent.id)
+  assert.equal(calls.filter(x=>x.startsWith('rm')).length,0)
+})

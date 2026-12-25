@@ -354,7 +354,7 @@ function createWorkspace(dir, pz, tasks, progressStore) {
   }
   // Apply checklist changes with pz step commands. The final local mapping is
   // persisted after every confirmed remote command so a retry is idempotent.
-  async function syncSubtaskChecklist(t, remoteId, children) {
+  async function syncSubtaskChecklist(t, remoteId, children, source) {
     let current = tasks.list().find(row => String(row.id) === String(t.id)) || t
     const plan = buildChecklist({ ...current, children })
     // Remote steps without a local owner are no longer part of the KD checklist.
@@ -366,14 +366,30 @@ function createWorkspace(dir, pz, tasks, progressStore) {
     let mapping = Array.isArray(current.pzChecklist) ? current.pzChecklist.slice().sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0)) : []
     let next = plan.map(p => ({ ...p }))
     let remoteSteps = mapping.slice()
-    // Delete stale steps first (highest sortOrder first so indexes stay stable).
-    for (const stepId of orphanIds) {
-      const index = remoteSteps.findIndex(s => s.id === stepId)
-      if (index >= 0) {
-        await pz.stepAction({ id: remoteId, action: 'rm', n: index + 1 })
-        remoteSteps.splice(index, 1)
-        mapping = mapping.filter(s => s.id !== stepId)
-        tasks.patch(t.id, { pzChecklist: mapping })
+    // First sync of a legacy pz task (AI-created or old progress steps): delete
+    // every remote step when the task has KD sub-tasks but no checklist mapping
+    // yet, so pz steps become exactly the KD sub-tasks; later syncs use the ID
+    // mapping and only delete steps that dropped out.
+    const hasMapping = Array.isArray(current.pzChecklist)
+    const remoteTaskSteps = source && source.task && Array.isArray(source.task.steps) ? source.task.steps : null
+    const legacyCleanup = !hasMapping && children.length > 0 && remoteTaskSteps !== null
+    if (legacyCleanup) {
+      // Remove every remote step from the end, using the remote's own list;
+      // this includes pz AI steps and old [date] progress steps.
+      for (let i = remoteTaskSteps.length - 1; i >= 0; i--) {
+        await pz.stepAction({ id: remoteId, action: 'rm', n: i + 1 })
+      }
+      tasks.patch(t.id, { pzChecklist: [] })
+    } else {
+      // Delete stale steps first (highest sortOrder first so indexes stay stable).
+      for (const stepId of orphanIds) {
+        const index = remoteSteps.findIndex(s => s.id === stepId)
+        if (index >= 0) {
+          await pz.stepAction({ id: remoteId, action: 'rm', n: index + 1 })
+          remoteSteps.splice(index, 1)
+          mapping = mapping.filter(s => s.id !== stepId)
+          tasks.patch(t.id, { pzChecklist: mapping })
+        }
       }
     }
     // A renamed sub-task keeps its original remote step identity; pz has no
@@ -481,6 +497,7 @@ function createWorkspace(dir, pz, tasks, progressStore) {
       if (milestone && !okr) fail('请先选择里程碑所属目标')
       let remoteId = t.pzTaskId
       const freshParent = !remoteId
+      let createdRemote = null
       if (!remoteId) {
         if (t.pzUncertain) fail('上次创建结果未确认，请核对 PlanZeal 后关联已有任务')
         let added
@@ -497,8 +514,20 @@ function createWorkspace(dir, pz, tasks, progressStore) {
           fail('创建结果不明确，已保留原任务，请核对 PlanZeal')
         }
         remoteId = created[0].id
+        createdRemote = created[0]
         // Save the mapping BEFORE subsequent requests, so retries only update.
         tasks.patch(id, { pzTaskId: remoteId })
+      }
+      let currentRemote = createdRemote
+      if (!currentRemote && children.some(c => !c.pzStepId) && !(Array.isArray(t.pzChecklist) && t.pzChecklist.length > 0) && typeof pz.listTasks === 'function') {
+        // Legacy bound task: read the current remote steps so the first
+        // checklist sync can clear AI-generated / progress steps before
+        // appending KD sub-task steps.
+        try {
+          const listed = unwrap(await pz.listTasks({ status: 'all', unlimited: true }))
+          const rows = Array.isArray(listed) ? listed : (Array.isArray(listed?.tasks) ? listed.tasks : [])
+          currentRemote = rows.find(row => String(row?.id || '') === String(remoteId)) || null
+        } catch (err) { /* best-effort; no cleanup of unowned steps if read fails */ }
       }
       // Edit only what KD owns. PlanZeal's derived scores and quadrant are left alone.
       // A local parent with sub-tasks mirrors its sub-tasks as pz checklist steps.
@@ -514,7 +543,7 @@ function createWorkspace(dir, pz, tasks, progressStore) {
           ...t,
           steps: localSteps.map((s, idx) => ({ ...s, title: String(s.title || s.text).trim(), done: Boolean(s.done || s.completed), id: s.id ? 'st_' + s.id : 'local_st_' + idx })),
         }
-        const result = await syncSubtaskChecklist({ ...normalizedT, children }, remoteId, children)
+        const result = await syncSubtaskChecklist({ ...normalizedT, children }, remoteId, children, { task: currentRemote })
         // 2) parent completion in pz must reflect either an explicit KD done or
         //    every checklist item being done (the helper may have flipped pz only).
         const latest = tasks.list().find(row => String(row.id) === String(t.id)) || t
