@@ -1522,7 +1522,7 @@
         return;
       }
       setAdding(true);
-      api.localTaskAdd(text, quickGoal).then(function (res) {
+      api.localTaskAdd(text, quickGoal, { pzSync: true }).then(function (res) {
         setQuickGoal({});
         setQuickText('');
         setAdding(false);

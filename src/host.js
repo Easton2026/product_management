@@ -175,24 +175,40 @@ export function createKorinDeskHandler(options = {}) {
   const taskProgressStore = createTaskProgressStore(dataDir)
   const workspace = createWorkspace(dataDir, pzService, localTaskStore, taskProgressStore)
   const silentSyncTimers = new Map()
+  function findSyncRoot(all, id) {
+    let current = all.find(t => String(t.id) === String(id))
+    const seen = new Set()
+    while (current && current.parentId && !seen.has(current.id)) {
+      seen.add(current.id)
+      const parent = all.find(t => String(t.id) === String(current.parentId))
+      if (!parent) break
+      current = parent
+    }
+    return current || null
+  }
   function scheduleSilentPzSync(taskId, includeChildren = false) {
     const cleanId = String(taskId || '').trim()
     if (!cleanId) return
     const all = localTaskStore.list()
+    const target = all.find(t => String(t.id) === cleanId)
+    if (!target) return
+    // A sub-task is a checklist step of its parent. Any edit to it syncs the
+    // root task that holds the remote pzTaskId instead of the child itself.
+    const root = findSyncRoot(all, cleanId)
     const targetIds = []
-    const root = all.find(t => String(t.id) === cleanId)
-    if (root && root.pzTaskId) targetIds.push(cleanId)
-    if (includeChildren) {
-      all.forEach(t => {
-        if (String(t.parentId || '') === cleanId && t.pzTaskId) targetIds.push(String(t.id))
-      })
+    if (root && root.pzTaskId && !root.parentId) targetIds.push(String(root.id))
+    // Newly created root tasks are auto-published on demand by their
+    // creation caller (pzSync); later edits queue the same root once bound.
+    if (!targetIds.length && cleanId === String(root?.id) && includeChildren === 'autoCreate' && root && !root.parentId) {
+      targetIds.push(String(root.id))
     }
     targetIds.forEach(id => {
       if (silentSyncTimers.has(id)) clearTimeout(silentSyncTimers.get(id))
       const timer = setTimeout(() => {
         silentSyncTimers.delete(id)
         const latest = localTaskStore.list().find(t => String(t.id) === id)
-        if (!latest || !latest.pzTaskId) return
+        if (!latest || latest.parentId) return
+        if (!latest.pzTaskId && latest.pzSync === false) return
         workspace.push(id).catch(err => {
           console.warn('[korin-desk] silent PlanZeal sync failed for', id, err && err.message)
         })
@@ -1068,10 +1084,18 @@ export function createKorinDeskHandler(options = {}) {
           return sendJson(res, 200, { ok: true, data: localTaskStore.list() })
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/add') {
-          return sendJson(res, 200, await addLocalTaskWithDshAi(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = await addLocalTaskWithDshAi(body)
+          if (body.pzSync && resData && resData.data && resData.data.id) {
+            scheduleSilentPzSync(resData.data.id, 'autoCreate')
+          }
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/add-sub') {
-          return sendJson(res, 200, localTaskStore.addSubTask(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = localTaskStore.addSubTask(body)
+          scheduleSilentPzSync(body.parentId)
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/adopt-assigned') {
           return sendJson(res, 200, localTaskStore.adoptAssigned(await readJsonBody(req)))
@@ -1113,7 +1137,10 @@ export function createKorinDeskHandler(options = {}) {
           return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/step') {
-          return sendJson(res, 200, localTaskStore.stepAction(await readJsonBody(req)))
+          const body = await readJsonBody(req)
+          const resData = localTaskStore.stepAction(body)
+          scheduleSilentPzSync(body.id)
+          return sendJson(res, 200, resData)
         }
         if (req.method === 'POST' && subPath === '/api/local-tasks/rm') {
           return sendJson(res, 200, localTaskStore.remove(await readJsonBody(req)))

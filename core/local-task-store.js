@@ -396,7 +396,7 @@ function createLocalTaskStore(dataDir) {
           done: false,
           completed: false,
           deadline: payload.deadline ? String(payload.deadline).slice(0, 10) : '',
-          sortOrder: steps.length,
+          sortOrder: steps.reduce((max, s) => Math.max(max, (Number(s.sortOrder) || 0) + 1), 0),
         })
       } else {
         const idx = Number(payload.n) - 1

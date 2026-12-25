@@ -262,3 +262,79 @@ test('P1-11 & P0-6: real FS EISDIR wraps as PROGRESS_SYNC_FAILED, corrupt task-p
   assert.equal(remoteSteps, 0)
   assert.equal(readFileSync(ps2.filePath, 'utf8'), corruptBytes)
 })
+
+test('P2 sync: KD subtasks become pz checklist steps; later edits update only affected pz steps', async t => {
+  const {tasks,workspace}=setup(t,{})
+  let remote = { id: 'pz_parent', title: 'KD parent', status: 'todo', steps: [] }
+  let stepSeq = 0
+  var calls = []
+  var doneState = []
+  var pzApi = {
+    listTasks: async () => ({ data: [remote] }),
+    addTask: async payload => { calls.push(['addTask', payload.text]); return { ok: true, data: { created: 1, tasks: [{ id: remote.id, title: payload.text, steps: [{ id: 'ai-step', title: 'AI hallucinated' }] }] } } },
+    editTask: async patch => { calls.push(['editTask', patch]); remote = { ...remote, title: patch.title, description: patch.description, deadline: patch.deadline }; return { ok: true } },
+    toggleDone: async payload => { calls.push(['toggleDone', payload.done]); doneState.push(payload.done); remote = { ...remote, status: payload.done ? 'done' : 'todo', completedAt: payload.done ? new Date().toISOString() : null }; return { ok: true } },
+    stepAction: async payload => {
+      calls.push(['step:' + payload.action, payload.n || '', payload.title || '']);
+      if (payload.action === 'add') { stepSeq++; const s = { id: 's' + stepSeq, title: payload.title, completed: false, sortOrder: remote.steps.length }; remote.steps = [...remote.steps, s]; return { ok: true, data: { task: remote, steps: remote.steps.map((x, i) => ({ ...x, index: i + 1 })) } }; }
+      if (payload.action === 'done') { remote.steps[payload.n - 1].completed = true; return { ok: true, data: { task: remote, steps: remote.steps } }; }
+      if (payload.action === 'undo') { remote.steps[payload.n - 1].completed = false; return { ok: true, data: { task: remote, steps: remote.steps } }; }
+      if (payload.action === 'rm') { remote.steps.splice(payload.n - 1, 1); return { ok: true, data: { task: remote, steps: remote.steps } }; }
+    },
+  }
+  var ws2 = createWorkspace(tasks.filePath.replace(/local-tasks\.json$/, ''), pzApi, tasks)
+  var parent = tasks.add({ text: 'KD parent', description: 'KD desc', deadline: '2026-12-30', tags: ['a'], stakeholders: ['小王'], quadrant: 'urgent_important' }).data
+  var c1 = tasks.addSubTask({ parentId: parent.id, title: '子任务一' }).data
+  var c2 = tasks.addSubTask({ parentId: parent.id, title: '子任务二' }).data
+  await ws2.push(parent.id)
+  // AI-created steps are ignored; KD sub-tasks become pz steps and parent pz task stays todo
+  assert.equal(calls.filter(c => c[0] === 'step:add').length, 2)
+  assert.equal(calls.filter(c => c[0] === 'step:add')[0][2], '子任务一')
+  assert.equal(doneState[0], false)
+  var saved = tasks.list()
+  assert.equal(saved.find(x=>x.id===parent.id).pzTaskId, 'pz_parent')
+  assert.equal(saved.find(x=>x.id===c1.id).pzStepId, 's1')
+  assert.equal(saved.find(x=>x.id===c2.id).pzStepId, 's2')
+  calls.length = 0; doneState.length = 0
+  tasks.toggle({ id: c1.id, done: true })
+  await ws2.push(parent.id)
+  assert.deepEqual(calls.filter(c => c[0] && c[0].startsWith('step:')), [['step:done', 1, '']])
+  assert.equal(doneState[0], false) // only one of two steps done -> parent stays todo
+  // child title edit -> undo old step + add new step + undo? only step operations expected
+  calls.length = 0
+  tasks.edit({ id: c1.id, title: '子任务一改' })
+  await ws2.push(parent.id)
+  assert.equal(calls.filter(c => c[0] === 'step:rm').length, 1)
+  assert.equal(calls.filter(c => c[0] === 'step:add')[0][2], '子任务一改')
+  // add a new child -> one step added; after the title edit the old step was
+  // replaced, so only the new child produces an add call.
+  calls.length = 0
+  const c8 = tasks.addSubTask({ parentId: parent.id, title: '子任务三' })
+  await ws2.push(parent.id)
+  assert.equal(calls.filter(c => c[0] === 'step:add').length, 1)
+  assert.equal(remote.steps.length, 3)
+  assert.ok(tasks.list().find(x=>x.id===c8.data.id).pzStepId)
+})
+
+test('P2 sync: existing bound pz task is updated in place without creating a duplicate', async t => {
+  const {tasks}=setup(t,{})
+  let remote = { id: 'pz_existing', title: 'old', description: 'old', deadline: '2026-12-01', status: 'todo', steps: [] }
+  let addCount = 0, editCount = 0, stepAdds = []
+  const ws = createWorkspace(tasks.filePath.replace(/local-tasks\.json$/, ''), {
+    listTasks: async () => ({ data: [remote] }),
+    addTask: async () => { addCount++; throw new Error('should not add') },
+    editTask: async patch => { editCount++; remote = { ...remote, title: patch.title, description: patch.description, deadline: patch.deadline }; return { ok: true } },
+    toggleDone: async () => ({ ok: true }),
+    stepAction: async p => { stepAdds.push(p.title); remote.steps.push({ id: 'st' + (stepAdds.length), title: p.title, completed: false }); return { ok: true, data: { steps: remote.steps } }; },
+  }, tasks)
+  const parent = tasks.add({ text: 'old' }).data
+  tasks.patch(parent.id, { pzTaskId: 'pz_existing' })
+  tasks.edit({ id: parent.id, title: 'new title', description: 'new desc' })
+  tasks.addSubTask({ parentId: parent.id, title: 'step one' })
+  await ws.push(parent.id)
+  assert.equal(addCount, 0)
+  assert.equal(editCount, 1)
+  assert.equal(remote.title, 'new title')
+  assert.equal(remote.description, 'new desc')
+  assert.deepEqual(stepAdds, ['step one'])
+})
