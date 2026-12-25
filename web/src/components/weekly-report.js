@@ -256,14 +256,17 @@
     const taskRows = [];
     const pool = allRows || tasks;
     for (const group of window.KorinWeeklyBrief.groupReleases({ launchedOrReady: specs })) {
-      for (const field of ['launchDate', 'acceptanceDate']) {
+      for (const field of ['launchDate', 'acceptanceDate', 'dispatchDate']) {
         const days = new Set(group.rows.map(r => r[field]).filter(Boolean));
         for (const date of days) {
           if (date < week.weekStart || date > week.weekEnd) continue;
           const matches = group.rows.filter(r => r[field] === date);
-          const type = field === 'launchDate' ? tr('Release', '计划上线') : tr('UAT', '计划验收');
-          const stageOrder = field === 'launchDate' ? 1 : 2;
-          if (group.version) releaseRows.push({ date, type, stageOrder, version: group.version, title: group.version, count: matches.length });
+          const type = field === 'launchDate' ? tr('Release', '计划上线')
+            : field === 'acceptanceDate' ? tr('UAT', '计划验收')
+            : tr('Dispatch', '需求下发');
+          const stageOrder = field === 'launchDate' ? 1 : field === 'acceptanceDate' ? 2 : 3;
+          const realCount = matches.filter(r => !r.versionOnly).length;
+          if (group.version) releaseRows.push({ date, type, stageOrder, version: group.version, title: group.version, count: realCount });
           else matches.forEach(spec => releaseRows.push({ date, type, stageOrder, spec, title: spec.title }));
         }
       }
@@ -538,7 +541,7 @@
             }
             return h('div', { className: 'wr-event', key: i }, h('time', { dateTime: r.date }, shortDate(r.date)),
               h('span', null, r.type), btn(r.title, () => r.version ? onOpenVersion(r.version) : onOpenItem(r.spec.itemId), 'wr-title'),
-              r.count && h('small', null, tr(r.count + ' specs', r.count + ' 条需求')));
+              r.count > 0 && h('small', null, tr(r.count + ' specs', r.count + ' 条需求')));
           } })
             : h('p', { className: 'wr-empty' }, tr('No dated plans yet.', '暂无已排期事项。')),
           !p.isCurrent && h('p', {className:'wr-empty'}, tr('Only archived task deadlines are shown.', '仅列出该期归档任务的截止日期。')))));

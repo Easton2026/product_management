@@ -31,7 +31,9 @@ test('agenda places releases before tasks, groups tasks by parent (including via
   const specs = [
     { itemId: 1, versionNo: 'V1', launchDate: '2027-01-03', acceptanceDate: '2026-12-30' },
     { itemId: 2, versionNo: 'V1', launchDate: '2027-01-03', acceptanceDate: '2026-12-27' },
-    { itemId: 3, title: '独立需求', acceptanceDate: '2026-12-31' }
+    { itemId: 3, title: '独立需求', acceptanceDate: '2026-12-31' },
+    { itemId: 4, versionNo: 'V2', dispatchDate: '2026-12-29' },
+    { itemId: 'ver_empty', versionOnly: true, versionNo: 'V3', dispatchDate: '2026-12-30' }
   ]
   const tasks = [
     { id: 't1', title: '常规独立任务', deadline: '2026-12-28', quadrant: 'not_urgent_not_important' },
@@ -44,14 +46,18 @@ test('agenda places releases before tasks, groups tasks by parent (including via
     { id: 't3', title: '越界任务', deadline: '2027-01-04', quadrant: 'urgent_important' }
   ]
   const result = agenda(next, specs, tasks, tasks)
-  assert.equal(result.map(x => x.type).join(','), '计划上线,计划验收,计划验收,任务截止,任务截止,任务截止')
+  assert.equal(result.map(x => x.type).join(','), '计划上线,计划验收,计划验收,需求下发,需求下发,任务截止,任务截止,任务截止')
   assert.equal(result[0].count, 2)
   assert.equal(result[2].spec.itemId, 3)
+  assert.equal(result[3].version, 'V2')
+  assert.equal(result[3].count, 1)
+  assert.equal(result[4].version, 'V3')
+  assert.equal(result[4].count, 0)
   // 父任务按紧要度降序: t2(紧急重要) > p1(重要,由下周子任务带出) > t1(常规)
-  assert.equal(result.slice(3).map(x => x.task.id).join(','), 't2,p1,t1')
-  assert.equal(result[4].parentDueInWeek, false)
+  assert.equal(result.slice(5).map(x => x.task.id).join(','), 't2,p1,t1')
+  assert.equal(result[6].parentDueInWeek, false)
   // 子任务仅保留下周到期且按 deadline 降序: c2(01-03) > c1(12-29)
-  assert.equal(result[4].subtasks.map(s => s.id).join(','), 'c2,c1')
+  assert.equal(result[6].subtasks.map(s => s.id).join(','), 'c2,c1')
 })
 
 test('buildTaskGroups counts by parent, sorts ongoing parents by urgency desc, and nests this-week done & open subtasks by deadline desc', () => {

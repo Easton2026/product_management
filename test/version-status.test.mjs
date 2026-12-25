@@ -112,7 +112,7 @@ test('weekly-review-view excludes 规划中 versions & demands from inProgress a
     { id: 'v29', version_no: 'V2.9', system: '智链平台', status: '设计中', linked_demand_ids: ['3', '4'], fields: { version_no: 'V2.9', status: '设计中' } },
     { id: 'v28', version_no: 'V2.8', system: '智链平台', status: '研发中', linked_demand_ids: ['5'], fields: { version_no: 'V2.8', status: '研发中' } }
   ]
-  const weekMeta = { startDate: '2026-12-21', endDate: '2026-12-27' }
+  const weekMeta = { weekStart: '2026-12-21', weekEnd: '2026-12-27' }
   const res = weekly.extractLiveWeeklyData(items, versions, [], [], weekMeta, [], false)
 
   assert.deepEqual(
@@ -121,6 +121,21 @@ test('weekly-review-view excludes 规划中 versions & demands from inProgress a
       ['5', '研发中'],
       ['3', '设计中'],
       ['4', '设计中']
+    ]
+  )
+
+  // scheduleOnly (下周安排) includes versions whose dispatch_date / acceptance_date / planned_launch_time falls in next week
+  const nextWeekMeta = { weekStart: '2026-12-28', weekEnd: '2027-01-03' }
+  const nextVersions = [
+    { id: 'v_disp', version_no: 'V3.1', system: '智链平台', status: '设计中', linked_demand_ids: ['3'], fields: { version_no: 'V3.1', status: '设计中', dispatch_date: '2026-12-30' } },
+    { id: 'v_empty', version_no: 'V3.2', system: '智链平台', status: '规划中', linked_demand_ids: [], fields: { version_no: 'V3.2', status: '规划中', dispatch_date: '2027-01-02' } }
+  ]
+  const nextRes = weekly.extractLiveWeeklyData(items, nextVersions, [], [], nextWeekMeta, [], true)
+  assert.deepEqual(
+    Array.from(nextRes.launchedOrReady, (r) => [r.versionNo, r.dispatchDate, Boolean(r.versionOnly)]),
+    [
+      ['V3.1', '2026-12-30', false],
+      ['V3.2', '2027-01-02', true]
     ]
   )
 })

@@ -170,6 +170,7 @@
 
     var demandItems = (items || []).filter(isDemandItem);
     var demandVersionMap = {};
+    var allVersionInfos = [];
 
     (versionRecords || []).forEach(function (v) {
       if (!v) return;
@@ -180,6 +181,7 @@
       var vStatus = String(v.status || vf.status || '').trim();
       var fallbackLaunch = String(v.launch_date || vf.launch_date || vf.actual_launch_time || v.actual_launch_time || vf.planned_launch_time || v.planned_launch_time || vf.actual_launch_date || vf.planned_launch_date || vf.target_date || v.target_date || '').slice(0, 10);
       var fallbackAccept = String(v.acceptance_date || vf.acceptance_date || vf.dev_test_time || vf.acceptance_time || '').slice(0, 10);
+      var fallbackDispatch = String(v.dispatch_date || vf.dispatch_date || vf.review_time || '').slice(0, 10);
 
       var rawLinked = v.linked_demand_ids;
       var linkedIds = Array.isArray(rawLinked) ? rawLinked.map(String) : (rawLinked ? [String(rawLinked)] : []);
@@ -218,13 +220,14 @@
       activeRels.sort();
 
       var vInfo = {
-        fallbackLaunch, fallbackAccept,
+        fallbackLaunch, fallbackAccept, fallbackDispatch,
         releaseSystem: vSys,
         versionNo: vNo,
         versionStatus: vStatus,
         launchDate: (activeRels.length ? activeRels[activeRels.length - 1] : '') || fallbackLaunch,
         acceptanceDate: (activeAccs.length ? activeAccs[activeAccs.length - 1] : '') || fallbackAccept
       };
+      allVersionInfos.push(vInfo);
 
       matchedItems.forEach(function (item) {
         var key = String(item.id);
@@ -245,6 +248,7 @@
 
       var launchDate = (vInfo && vInfo.launchDate) || String(df.planned_launch_date || df.expected_launch_date || df.actual_launch_date || df.launch_date || '').slice(0, 10);
       var acceptanceDate = (vInfo && vInfo.acceptanceDate) || String(df.acceptance_date || '').slice(0, 10);
+      var dispatchDate = '';
 
       // For the agenda use this spec's own dates, then the release's explicit dates.
       // A sibling spec's last date is not a commitment for every spec in a version.
@@ -252,11 +256,13 @@
         if (/已上线|已发布|作废/.test(rawStatus)) return;
         launchDate = String(df.planned_launch_date || df.expected_launch_date || df.launch_date || vInfo?.fallbackLaunch || '').slice(0, 10);
         acceptanceDate = String(df.acceptance_date || vInfo?.fallbackAccept || '').slice(0, 10);
+        dispatchDate = String(df.dispatch_date || df.review_time || vInfo?.fallbackDispatch || '').slice(0, 10);
       }
       var launchHit = inWeek(launchDate);
       var acceptHit = inWeek(acceptanceDate);
+      var dispatchHit = scheduleOnly && inWeek(dispatchDate);
 
-      if (launchHit || acceptHit) {
+      if (launchHit || acceptHit || dispatchHit) {
         var sys = normalizeSystem(df.system || item.tags || '');
         var groups = splitBusinessGroups(df.business_side || item.associated_party || '');
         launchedIds[String(item.id)] = true;
@@ -270,6 +276,7 @@
           status: rawStatus || (vInfo && vInfo.versionStatus) || '',
           launchDate: launchHit ? launchDate : '',
           acceptanceDate: acceptHit ? acceptanceDate : '',
+          dispatchDate: dispatchHit ? dispatchDate : '',
           businessGroups: groups,
           releaseSystem: vInfo && vInfo.releaseSystem,
           moduleName: df.system_module || df.module || '',
@@ -279,7 +286,42 @@
       }
     });
 
-    if (scheduleOnly) return { launchedOrReady };
+    if (scheduleOnly) {
+      var coveredVersions = {};
+      launchedOrReady.forEach(function (row) {
+        if (row.versionNo) coveredVersions[(row.releaseSystem || row.system || '') + '::' + row.versionNo] = true;
+      });
+      allVersionInfos.forEach(function (vInfo, idx) {
+        if (!vInfo || !vInfo.versionNo) return;
+        if (/取消|作废|已上线|已发布/.test(vInfo.versionStatus || '')) return;
+        var vKey = (vInfo.releaseSystem || '') + '::' + vInfo.versionNo;
+        if (coveredVersions[vKey]) return;
+        var lHit = inWeek(vInfo.fallbackLaunch);
+        var aHit = inWeek(vInfo.fallbackAccept);
+        var dHit = inWeek(vInfo.fallbackDispatch);
+        if (!lHit && !aHit && !dHit) return;
+        coveredVersions[vKey] = true;
+        launchedOrReady.push({
+          key: 'ver_sched_' + idx + '_' + vInfo.versionNo,
+          itemId: 'ver_sched_' + idx + '_' + vInfo.versionNo,
+          versionOnly: true,
+          title: vInfo.versionNo,
+          system: vInfo.releaseSystem || '',
+          releaseSystem: vInfo.releaseSystem || '',
+          versionNo: vInfo.versionNo,
+          versionStatus: vInfo.versionStatus || '',
+          status: vInfo.versionStatus || '',
+          launchDate: lHit ? vInfo.fallbackLaunch : '',
+          acceptanceDate: aHit ? vInfo.fallbackAccept : '',
+          dispatchDate: dHit ? vInfo.fallbackDispatch : '',
+          businessGroups: [],
+          moduleName: '',
+          summary: '',
+          blockers: []
+        });
+      });
+      return { launchedOrReady };
+    }
     launchedOrReady.sort(function (a, b) {
       var da = a.launchDate || a.acceptanceDate || '';
       var db = b.launchDate || b.acceptanceDate || '';
