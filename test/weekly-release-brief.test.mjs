@@ -53,3 +53,15 @@ test('discard date suffixes and empty markers but keep actual coordination notes
   assert.equal(parsed.notes[0], '缺少权限')
   assert.equal(notes(['暂无', '无卡点', '—', '已解决', '缺少权限', '缺少权限']).join(''), '缺少权限')
 })
+
+test('releases sort by status descending: 已上线 > 验收中 > 测试中 > 研发中 > 需求中 > 规划中 > 未关联版本', () => {
+  const groups = groupReleases({ inProgress: [
+    { itemId: '1', system: 'A', versionNo: 'V1', title: '规划项', status: '规划中' },
+    { itemId: '2', system: 'A', versionNo: 'V2', title: '研发项', status: '研发中' },
+    { itemId: '3', system: 'A', versionNo: 'V3', title: '测试项', status: '测试中' },
+    { itemId: '4', system: 'A', versionNo: 'V4', title: '验收项', status: '验收中' },
+    { itemId: '5', system: 'A', versionNo: 'V5', title: '上线项', status: '已上线' },
+    { itemId: '6', system: 'A', title: '未排版本', status: '已上线' }
+  ] })
+  assert.equal(groups.map(g => g.version).join(','), 'V5,V4,V3,V2,V1,')
+})

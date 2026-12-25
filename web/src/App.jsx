@@ -843,6 +843,79 @@ function AppleWorkstation() {
 
     return anyChanged ? nextVersions : sourceVersions;
   };
+  var syncDemandDatesFromVersion = function syncDemandDatesFromVersion(sourceItems, targetVersion, datePatch, todayStr) {
+    if (!Array.isArray(sourceItems) || !targetVersion || !datePatch) return sourceItems;
+    var hasPatch = datePatch.dispatchDate !== undefined ||
+      datePatch.devDate !== undefined ||
+      datePatch.sitDate !== undefined ||
+      datePatch.acceptanceDate !== undefined ||
+      datePatch.launchDate !== undefined;
+    if (!hasPatch) return sourceItems;
+
+    var linkedSet = new Set();
+    if (Array.isArray(targetVersion.linked_demand_ids)) {
+      targetVersion.linked_demand_ids.forEach(function (id) { linkedSet.add(String(id)); });
+    }
+    if (Array.isArray(targetVersion.linkedDemandIds)) {
+      targetVersion.linkedDemandIds.forEach(function (id) { linkedSet.add(String(id)); });
+    }
+    if (Array.isArray(targetVersion.linkedDemands)) {
+      targetVersion.linkedDemands.forEach(function (d) { if (d && d.id) linkedSet.add(String(d.id)); });
+    }
+    var targetSys = normalizeDemandCategory(targetVersion.system || '');
+    var rawVer = String(targetVersion.version_no || targetVersion.versionNo || (targetVersion.fields && targetVersion.fields.version_no) || '').trim();
+    var verUpper = normalizeVerBodyForMatch(rawVer, targetSys).toUpperCase();
+    var nextQuarter = datePatch.acceptanceDate !== undefined ? deriveQuarterFromDate(datePatch.acceptanceDate) : '';
+    var anyChanged = false;
+
+    var nextItems = sourceItems.map(function (it) {
+      if (!isDemandRecordItem(it)) return it;
+      var df = it.demand_fields || {};
+      var itSys = getItemSystemForVersion(it);
+      var sameSys = !targetSys || !itSys || itSys === targetSys;
+      var isLinked = linkedSet.has(String(it.id)) || (sameSys && Boolean(verUpper) && demandHasVersionToken(df, itSys, verUpper));
+      if (!isLinked) return it;
+      var nextDf = _objectSpread({}, df);
+      var itemChanged = false;
+      if (datePatch.dispatchDate !== undefined && String(nextDf.dispatch_date || '') !== String(datePatch.dispatchDate || '')) {
+        nextDf.dispatch_date = datePatch.dispatchDate;
+        itemChanged = true;
+      }
+      if (datePatch.devDate !== undefined && String(nextDf.dev_date || '') !== String(datePatch.devDate || '')) {
+        nextDf.dev_date = datePatch.devDate;
+        itemChanged = true;
+      }
+      if (datePatch.sitDate !== undefined && String(nextDf.sit_date || '') !== String(datePatch.sitDate || '')) {
+        nextDf.sit_date = datePatch.sitDate;
+        itemChanged = true;
+      }
+      if (datePatch.acceptanceDate !== undefined) {
+        if (String(nextDf.acceptance_date || '') !== String(datePatch.acceptanceDate || '')) {
+          nextDf.acceptance_date = datePatch.acceptanceDate;
+          itemChanged = true;
+        }
+        if (nextQuarter && String(nextDf.wecom_quarter || '') !== nextQuarter) {
+          nextDf.wecom_quarter = nextQuarter;
+          itemChanged = true;
+        }
+      }
+      if (datePatch.launchDate !== undefined) {
+        if (String(nextDf.planned_launch_date || '') !== String(datePatch.launchDate || '') ||
+            String(nextDf.expected_launch_date || '') !== String(datePatch.launchDate || '')) {
+          nextDf.planned_launch_date = datePatch.launchDate;
+          nextDf.expected_launch_date = datePatch.launchDate;
+          itemChanged = true;
+        }
+      }
+      if (!itemChanged) return it;
+      anyChanged = true;
+      return _objectSpread(_objectSpread({}, it), {}, {
+        updated_at: todayStr || new Date().toISOString().slice(0, 10),
+        demand_fields: nextDf
+      });
+    });
+    return anyChanged ? nextItems : sourceItems;
+  };
   var handleInlineUpdateDemand = function handleInlineUpdateDemand(itemId, patch) {
     if (!itemId || !patch) return;
     var today = new Date().toISOString().split('T')[0];
@@ -5726,6 +5799,29 @@ function AppleWorkstation() {
       return it;
     });
 
+    var existingFields = (existingRec && existingRec.fields) || {};
+    var prevDispatch = String(existingFields.dispatch_date || existingFields.review_time || '').slice(0, 10);
+    var prevDev = String(existingFields.dev_date || existingFields.dev_start_time || '').slice(0, 10);
+    var prevSit = String(existingFields.sit_date || existingFields.sit_test_time || '').slice(0, 10);
+    var prevAcc = String(existingFields.acceptance_date || existingFields.dev_test_time || existingFields.acceptance_time || '').slice(0, 10);
+    var prevLaunch = String(existingFields.planned_launch_time || (existingRec && existingRec.planned_launch_time) || existingFields.actual_launch_time || (existingRec && existingRec.actual_launch_time) || '').slice(0, 10);
+
+    var nextDispatchVal = String(payload.dispatchDate || payload.reviewDate || '').slice(0, 10);
+    var nextDevVal = String(payload.devDate || '').slice(0, 10);
+    var nextSitVal = String(payload.sitDate || '').slice(0, 10);
+    var nextAccVal = String(payload.acceptanceDate || '').slice(0, 10);
+    var nextLaunchVal = String(payload.launchDate || '').slice(0, 10);
+
+    var reverseDatePatch = {};
+    if (existingRec ? nextDispatchVal !== prevDispatch : Boolean(nextDispatchVal)) reverseDatePatch.dispatchDate = nextDispatchVal;
+    if (existingRec ? nextDevVal !== prevDev : Boolean(nextDevVal)) reverseDatePatch.devDate = nextDevVal;
+    if (existingRec ? nextSitVal !== prevSit : Boolean(nextSitVal)) reverseDatePatch.sitDate = nextSitVal;
+    if (existingRec ? nextAccVal !== prevAcc : Boolean(nextAccVal)) reverseDatePatch.acceptanceDate = nextAccVal;
+    if (existingRec ? nextLaunchVal !== prevLaunch : Boolean(nextLaunchVal)) reverseDatePatch.launchDate = nextLaunchVal;
+
+    nextItems = syncDemandDatesFromVersion(nextItems, nextRecord, reverseDatePatch, today);
+    nextVersions = syncVersionDatesFromDemands(nextItems, nextVersions);
+
     setVersionRecords(nextVersions);
     setItems(nextItems);
     saveAllImmediate(nextItems, adminSpecialShells, nextVersions);
@@ -6088,39 +6184,16 @@ function AppleWorkstation() {
         nextVersions = [newVerRecord].concat(versionRecords || []);
       }
 
-      var nextItems = items;
-      if (patch.acceptanceDate !== undefined) {
-        var nextQuarter = deriveQuarterFromDate(patch.acceptanceDate);
-        if (nextQuarter) {
-          var linkedSet = new Set();
-          if (Array.isArray(version.linked_demand_ids)) {
-            version.linked_demand_ids.forEach(function (id) { linkedSet.add(String(id)); });
-          }
-          if (Array.isArray(version.linkedDemandIds)) {
-            version.linkedDemandIds.forEach(function (id) { linkedSet.add(String(id)); });
-          }
-          if (Array.isArray(version.linkedDemands)) {
-            version.linkedDemands.forEach(function (d) { if (d && d.id) linkedSet.add(String(d.id)); });
-          }
-          var targetSys = normalizeDemandCategory(version.system || '');
-          var rawVer = String(version.version_no || version.versionNo || (version.fields && version.fields.version_no) || '').trim();
-          var verUpper = normalizeVerBodyForMatch(rawVer, targetSys).toUpperCase();
-          nextItems = (items || []).map(function (it) {
-            if (!isDemandRecordItem(it)) return it;
-            var df = it.demand_fields || {};
-            var itSys = getItemSystemForVersion(it);
-            var sameSys = !targetSys || !itSys || itSys === targetSys;
-            var isLinked = linkedSet.has(String(it.id)) || (sameSys && Boolean(verUpper) && demandHasVersionToken(df, itSys, verUpper));
-            if (!isLinked) return it;
-            return _objectSpread(_objectSpread({}, it), {}, {
-              updated_at: today,
-              demand_fields: _objectSpread(_objectSpread({}, df), {}, {
-                wecom_quarter: nextQuarter
-              })
-            });
-          });
-          setItems(nextItems);
-        }
+      var reverseDatePatch = {};
+      if (patch.dispatchDate !== undefined) reverseDatePatch.dispatchDate = patch.dispatchDate;
+      if (patch.devDate !== undefined) reverseDatePatch.devDate = patch.devDate;
+      if (patch.sitDate !== undefined) reverseDatePatch.sitDate = patch.sitDate;
+      if (patch.acceptanceDate !== undefined) reverseDatePatch.acceptanceDate = patch.acceptanceDate;
+      if (patch.launchDate !== undefined) reverseDatePatch.launchDate = patch.launchDate;
+
+      var nextItems = syncDemandDatesFromVersion(items, version, reverseDatePatch, today);
+      if (nextItems !== items) {
+        setItems(nextItems);
       }
 
       setVersionRecords(nextVersions);

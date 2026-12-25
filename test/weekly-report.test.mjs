@@ -27,17 +27,37 @@ test('a mixed release never inherits a single spec status and missing history ha
   assert.equal(overview([], {otherAffairs: [], completedAffairs:[{}]}, '', 'blocked').title, '本周完成 1 项任务，进度受阻')
 })
 
-test('agenda includes only dated events within next week and groups each version by date and stage', () => {
+test('agenda places releases before tasks and sorts tasks by parent group and urgency instead of date', () => {
   const specs = [
     { itemId: 1, versionNo: 'V1', launchDate: '2027-01-03', acceptanceDate: '2026-12-30' },
     { itemId: 2, versionNo: 'V1', launchDate: '2027-01-03', acceptanceDate: '2026-12-27' },
     { itemId: 3, title: '独立需求', acceptanceDate: '2026-12-31' }
   ]
-  const tasks = [{ deadline: '2026-12-28' }, {}, { deadline: '2027-01-04' }]
+  const tasks = [
+    { id: 't1', title: '常规独立任务', deadline: '2026-12-28', quadrant: 'not_urgent_not_important' },
+    { id: 't2', title: '紧急独立任务', deadline: '2027-01-02', quadrant: 'urgent_important' },
+    { id: 'c1', title: '子任务A', parentId: 'p1', parentTitle: '主任务', deadline: '2027-01-03', quadrant: 'important_not_urgent' },
+    {},
+    { id: 't3', title: '越界任务', deadline: '2027-01-04', quadrant: 'urgent_important' }
+  ]
   const result = agenda(next, specs, tasks)
-  assert.equal(result.map(x => x.type).join(','), '任务截止,计划验收,计划验收,计划上线')
+  assert.equal(result.map(x => x.type).join(','), '计划上线,计划验收,计划验收,任务截止,任务截止,任务截止')
+  assert.equal(result[0].count, 2)
   assert.equal(result[2].spec.itemId, 3)
-  assert.equal(result[3].count, 2)
+  assert.equal(result.slice(3).map(x => x.task.id).join(','), 'c1,t2,t1')
+})
+
+test('sortTasksByParentAndUrgency clusters parent-child tasks and orders by urgency without using dates', () => {
+  const { sortTasksByParentAndUrgency } = window.KorinReport
+  const rows = [
+    { key: 'a', title: '独立常规早日期', completedDate: '2026-12-21', quadrant: 'not_urgent_not_important', pzTask: { id: 'a', quadrant: 'not_urgent_not_important' } },
+    { key: 'b', title: '独立紧急晚日期', completedDate: '2026-12-25', quadrant: 'urgent_important', pzTask: { id: 'b', quadrant: 'urgent_important' } },
+    { key: 'c2', title: '子任务常规', completedDate: '2026-12-22', quadrant: 'not_urgent_not_important', parentTitle: '父任务P', pzTask: { id: 'c2', parentId: 'p', quadrant: 'not_urgent_not_important' } },
+    { key: 'c1', title: '子任务紧急', completedDate: '2026-12-24', quadrant: 'urgent_important', parentTitle: '父任务P', pzTask: { id: 'c1', parentId: 'p', quadrant: 'urgent_important' } },
+    { key: 'p', title: '父任务P', completedDate: '2026-12-23', quadrant: 'important_not_urgent', pzTask: { id: 'p', quadrant: 'important_not_urgent' } }
+  ]
+  const sorted = sortTasksByParentAndUrgency(rows, rows)
+  assert.equal(sorted.map(r => r.key).join(','), 'p,c1,c2,b,a')
 })
 
 test('assigned tasks keep stakeholders, quadrant and actual assigner independently of the OKR', () => {

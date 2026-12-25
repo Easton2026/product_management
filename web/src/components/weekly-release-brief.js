@@ -59,6 +59,38 @@
     return text + (more ? tr(' +' + more + ' more', ' 等') : '');
   }
 
+  const STATUS_RANK = {
+    '已上线': 1, '已发布': 1,
+    '验收中': 2,
+    '测试中': 3,
+    '研发中': 4, '开发中': 4,
+    '需求中': 5,
+    '规划中': 6
+  };
+
+  function statusRank(name) {
+    const s = clean(name);
+    if (!s) return 99;
+    if (STATUS_RANK[s]) return STATUS_RANK[s];
+    if (/已上线|已发布/.test(s)) return 1;
+    if (/验收/.test(s)) return 2;
+    if (/测试|提测|联调/.test(s)) return 3;
+    if (/待研发/.test(s)) return 5;
+    if (/研发|开发/.test(s)) return 4;
+    if (/需求|评审|设计|方案/.test(s)) return 5;
+    if (/规划/.test(s)) return 6;
+    return 50;
+  }
+
+  function groupStatusRank(group) {
+    let best = 99;
+    for (const s of group.states.keys()) {
+      const r = statusRank(s);
+      if (r < best) best = r;
+    }
+    return best;
+  }
+
   function groupReleases(data) {
     const byVersion = new Map();
     const seen = new Set();
@@ -94,14 +126,17 @@
     const groups = [...byVersion.values()];
     for (const group of groups) {
       group.business = distinct(group.business);
+      group.rows.sort((a, b) => statusRank(a.status) - statusRank(b.status));
       group.themes = [...group.topics.values()].sort((a, b) => a.order - b.order);
       group.states = new Map();
       for (const {status} of group.rows) {
         if (status) group.states.set(status, (group.states.get(status) || 0) + 1);
       }
     }
-    return groups.sort((a, b) => Number(b.issues.size > 0) - Number(a.issues.size > 0) ||
-      Number(!a.version) - Number(!b.version));
+    return groups.sort((a, b) =>
+      Number(!a.version) - Number(!b.version) ||
+      groupStatusRank(a) - groupStatusRank(b) ||
+      Number(b.issues.size > 0) - Number(a.issues.size > 0));
   }
 
   function briefDescription(row) {

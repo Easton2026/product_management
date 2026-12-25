@@ -38,6 +38,91 @@
     return parent ? (parent + ' / ' + row.title) : row.title;
   }
 
+  const URGENCY_RANK = {
+    urgent_important: 1, q1: 1, '紧急重要': 1,
+    important_not_urgent: 2, q2: 2, '重要': 2,
+    urgent_not_important: 3, q3: 3, '紧急': 3,
+    not_urgent_not_important: 4, q4: 4, '常规': 4
+  };
+
+  function taskUrgencyRank(row) {
+    if (!row) return 5;
+    const task = row.pzTask || row;
+    const q = String(task.quadrant || task.originalAssigned?.quadrant || row.quadrant || '').trim().toLowerCase();
+    if (URGENCY_RANK[q]) return URGENCY_RANK[q];
+    const lbl = String(row.quadrantLabel || '').trim();
+    if (URGENCY_RANK[lbl]) return URGENCY_RANK[lbl];
+    return 5;
+  }
+
+  function sortTasksByParentAndUrgency(list, allRows) {
+    const items = Array.isArray(list) ? list.slice() : [];
+    if (items.length <= 1) return items;
+    const pool = Array.isArray(allRows) && allRows.length ? allRows : items;
+    const parentIdsInList = new Set();
+    const parentTitlesInList = new Set();
+    items.forEach(row => {
+      const task = row && (row.pzTask || row);
+      if (task && task.parentId) parentIdsInList.add(String(task.parentId));
+      const pt = taskParentTitle(row, pool);
+      if (pt) parentTitlesInList.add(pt);
+    });
+
+    const groups = new Map();
+    items.forEach((row, idx) => {
+      const task = row && (row.pzTask || row);
+      const id = task && task.id != null ? String(task.id) : '';
+      const pid = task && task.parentId ? String(task.parentId) : '';
+      const pt = taskParentTitle(row, pool);
+      const isChild = Boolean(pid || pt);
+      const isParent = Boolean((id && parentIdsInList.has(id)) || (row && row.title && parentTitlesInList.has(String(row.title))));
+      let groupKey;
+      if (pid) groupKey = 'id:' + pid;
+      else if (pt) groupKey = 'title:' + pt;
+      else if (isParent && id) groupKey = 'id:' + id;
+      else if (isParent && row && row.title) groupKey = 'title:' + String(row.title);
+      else groupKey = 'solo:' + (id || row?.key || idx);
+
+      const rank = taskUrgencyRank(row);
+      const score = Number(row?.priorityScore || task?.priorityScore || 0);
+      if (!groups.has(groupKey)) {
+        groups.set(groupKey, {
+          key: groupKey,
+          hasHierarchy: isChild || isParent,
+          groupLabel: pt || String(row?.title || ''),
+          bestRank: rank,
+          bestScore: score,
+          entries: []
+        });
+      }
+      const g = groups.get(groupKey);
+      if (isChild || isParent) g.hasHierarchy = true;
+      if (!isChild && row && row.title) g.groupLabel = String(row.title);
+      if (rank < g.bestRank) g.bestRank = rank;
+      if (score > g.bestScore) g.bestScore = score;
+      g.entries.push({ row, isChild, rank, score, idx });
+    });
+
+    const orderedGroups = [...groups.values()].sort((a, b) =>
+      Number(b.hasHierarchy) - Number(a.hasHierarchy) ||
+      a.bestRank - b.bestRank ||
+      b.bestScore - a.bestScore ||
+      a.groupLabel.localeCompare(b.groupLabel, 'zh-CN')
+    );
+
+    const result = [];
+    for (const g of orderedGroups) {
+      g.entries.sort((a, b) =>
+        Number(a.isChild) - Number(b.isChild) ||
+        a.rank - b.rank ||
+        b.score - a.score ||
+        a.idx - b.idx
+      );
+      for (const e of g.entries) result.push(e.row);
+    }
+    return result;
+  }
+
   function overview(groups, data, manual, status) {
     const rows = groups.flatMap(g => g.rows);
     const versions = groups.filter(g => g.version).length;
@@ -71,23 +156,33 @@
   }
 
   function agenda(week, specs, tasks, allRows) {
-    const rows = [];
+    const releaseRows = [];
+    const taskRows = [];
+    const pool = allRows || tasks;
     for (const group of window.KorinWeeklyBrief.groupReleases({ launchedOrReady: specs })) {
-      for (const field of ['acceptanceDate', 'launchDate']) {
+      for (const field of ['launchDate', 'acceptanceDate']) {
         const days = new Set(group.rows.map(r => r[field]).filter(Boolean));
         for (const date of days) {
+          if (date < week.weekStart || date > week.weekEnd) continue;
           const matches = group.rows.filter(r => r[field] === date);
           const type = field === 'launchDate' ? tr('Release', '计划上线') : tr('UAT', '计划验收');
-          if (group.version) rows.push({ date, type, version: group.version, title: group.version, count: matches.length });
-          else matches.forEach(spec => rows.push({ date, type, spec, title: spec.title }));
+          const stageOrder = field === 'launchDate' ? 1 : 2;
+          if (group.version) releaseRows.push({ date, type, stageOrder, version: group.version, title: group.version, count: matches.length });
+          else matches.forEach(spec => releaseRows.push({ date, type, stageOrder, spec, title: spec.title }));
         }
       }
     }
-    for (const task of tasks) {
-      if (task.deadline) rows.push({ date: task.deadline, type: tr('Due', '任务截止'), task, title: taskDisplayTitle(task, allRows || tasks) });
+    releaseRows.sort((a, b) =>
+      a.stageOrder - b.stageOrder ||
+      Number(!a.version) - Number(!b.version) ||
+      String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN'));
+
+    const datedTasks = (tasks || []).filter(t => t && t.deadline && t.deadline >= week.weekStart && t.deadline <= week.weekEnd);
+    const orderedTasks = sortTasksByParentAndUrgency(datedTasks, pool);
+    for (const task of orderedTasks) {
+      taskRows.push({ date: task.deadline, type: tr('Due', '任务截止'), task, title: taskDisplayTitle(task, pool) });
     }
-    return rows.filter(r => r.date >= week.weekStart && r.date <= week.weekEnd)
-      .sort((a, b) => a.date.localeCompare(b.date));
+    return [...releaseRows, ...taskRows];
   }
 
   function Toolbar(p) {
@@ -180,12 +275,11 @@
   }
 
   function Tasks({ data, today, onOpenTask, archived }) {
-    const done = data.completedAffairs || [];
-    const allRows = [...done, ...data.otherAffairs];
+    const rawDone = data.completedAffairs || [];
+    const allRows = [...rawDone, ...data.otherAffairs];
     const waiting = t => t.status === '等待中' || t.pzTask?.blockedReasons?.length > 0;
-    const ongoing = data.otherAffairs.slice().sort((a, b) =>
-      Number(waiting(b)) - Number(waiting(a)) || Number(!!b.isAssigned) - Number(!!a.isAssigned) ||
-      (a.deadline || '9999').localeCompare(b.deadline || '9999') || (b.priorityScore || 0) - (a.priorityScore || 0));
+    const done = sortTasksByParentAndUrgency(rawDone, allRows);
+    const ongoing = sortTasksByParentAndUrgency(data.otherAffairs, allRows);
     const group = (list, finished) => list.length > 0 && h('div', {className: 'wr-tasks'},
       h('h3', { className: finished ? 'wr-completed' : 'wr-ongoing' },
         icon(finished ? 'completed' : 'ongoing'),
@@ -273,5 +367,5 @@
     return focus ? window.ReactDOM.createPortal(report, document.body) : report;
   }
 
-  window.KorinReport = { Report, overview, agenda, taskBadges, taskParentTitle, taskDisplayTitle };
+  window.KorinReport = { Report, overview, agenda, taskBadges, taskParentTitle, taskDisplayTitle, sortTasksByParentAndUrgency };
 })();
