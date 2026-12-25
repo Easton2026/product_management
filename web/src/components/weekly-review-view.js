@@ -119,9 +119,9 @@
     if (s === '验收中' || s.indexOf('验收') >= 0) return '验收中';
     if (s === '测试中' || s.indexOf('测试') >= 0 || s.indexOf('提测') >= 0 || s.indexOf('联调') >= 0) return '测试中';
     // 「待研发就绪」仍是需求侧状态，不应因包含「研发」被归入研发中
-    if (s.indexOf('待研发') >= 0) return '需求输出中';
+    if (s.indexOf('待研发') >= 0) return '设计中';
     if (s === '研发中' || s.indexOf('研发') >= 0 || s.indexOf('开发') >= 0 || s === '进行中') return '研发中';
-    if (s === '需求输出中' || s === '需求中' || s.indexOf('需求') >= 0 || s.indexOf('评审') >= 0 || s.indexOf('设计') >= 0 || s.indexOf('方案') >= 0) return '需求输出中';
+    if (s === '设计中' || s === '需求输出中' || s === '需求中' || s.indexOf('需求') >= 0 || s.indexOf('评审') >= 0 || s.indexOf('设计') >= 0 || s.indexOf('方案') >= 0) return '设计中';
     return '';
   }
 
@@ -287,20 +287,15 @@
       return String(a.system).localeCompare(String(b.system));
     });
 
-    var statusOrder = { '验收中': 1, '测试中': 2, '研发中': 3, '需求输出中': 4, '需求中': 4 };
+    var statusOrder = { '验收中': 1, '测试中': 2, '研发中': 3, '设计中': 4, '需求输出中': 4, '需求中': 4 };
     var inProgress = [];
 
     demandItems.forEach(function (item) {
       if (launchedIds[String(item.id)]) return;
       var df = item.demand_fields || {};
       var vInfo = demandVersionMap[String(item.id)] || null;
-      var hasVersion = Boolean((vInfo && vInfo.versionNo) || String(df.iteration_version || df.version_no || df.version || '').trim());
       var rawStatus = String(df.status || item.status || (vInfo && vInfo.versionStatus) || '').trim();
       var normStatus = normalizeInProgressStatus(rawStatus);
-      // 已挂入版本的历史「规划中」需求，等价于版本初始状态「需求输出中」
-      if (!normStatus && hasVersion && rawStatus.indexOf('规划') >= 0) {
-        normStatus = '需求输出中';
-      }
       if (!normStatus) return;
 
       var sys = normalizeSystem(df.system || item.tags || '');

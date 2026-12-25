@@ -19,7 +19,7 @@
     return base.concat(list);
   }
 
-  var STATUS_OPTIONS = ['需求输出中', '研发中', '测试中', '验收中', '已上线', '已取消'];
+  var STATUS_OPTIONS = ['规划中', '设计中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   var WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var trStatus = function (s) { return window.KorinLabels ? window.KorinLabels.status(s) : s; };
@@ -37,13 +37,15 @@
   }
 
   function normalizeVersionStatus(status) {
-    var text = String(status || '需求输出中').trim();
+    var text = String(status || '规划中').trim();
     if (text.indexOf('取消') >= 0 || text.indexOf('作废') >= 0) return '已取消';
     if (text.indexOf('上线') >= 0 || text.indexOf('完成') >= 0 || text.indexOf('完毕') >= 0) return '已上线';
     if (text.indexOf('验收') >= 0 || text.indexOf('UAT') >= 0) return '验收中';
     if (text.indexOf('测试') >= 0 || text.indexOf('SIT') >= 0 || text.indexOf('提测') >= 0) return '测试中';
-    if (text.indexOf('研发') >= 0 || text.indexOf('进行') >= 0 || text.indexOf('处理') >= 0) return '研发中';
-    return '需求输出中';
+    if (text.indexOf('待研发') >= 0) return '设计中';
+    if (text.indexOf('研发') >= 0 || text.indexOf('开发') >= 0 || text.indexOf('进行') >= 0 || text.indexOf('处理') >= 0) return '研发中';
+    if (text.indexOf('设计') >= 0 || text.indexOf('需求输出') >= 0 || text === '需求中' || text.indexOf('方案') >= 0 || text.indexOf('评审') >= 0) return '设计中';
+    return '规划中';
   }
 
   function getStatusStyle(status) {
@@ -52,8 +54,9 @@
     if (s === '验收中') return { bg: '#F0FDFA', color: '#0F766E', border: '#99F6E4', dot: '#0D9488', cardBg: '#FFFFFF', cardBorder: '#CDEAE5', shortLabel: 'UAT' };
     if (s === '测试中') return { bg: '#FFFBEB', color: '#B45309', border: '#FDE68A', dot: '#D97706', cardBg: '#FFFFFF', cardBorder: '#F3E4BE', shortLabel: 'QA' };
     if (s === '研发中') return { bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA', dot: '#EA580C', cardBg: '#FFFFFF', cardBorder: '#F5DBC4', shortLabel: 'Dev' };
+    if (s === '设计中') return { bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3', dot: '#E11D48', cardBg: '#FFFFFF', cardBorder: '#F5D0D8', shortLabel: 'Design' };
     if (s === '已取消') return { bg: '#F1F5F9', color: '#64748B', border: '#E2E8F0', dot: '#94A3B8', cardBg: '#F8FAFC', cardBorder: '#E2E8F0', shortLabel: 'Cancel' };
-    return { bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3', dot: '#E11D48', cardBg: '#FFFFFF', cardBorder: '#F5D0D8', shortLabel: 'Plan' };
+    return { bg: '#F1F5F9', color: '#475569', border: '#CBD5E1', dot: '#64748B', cardBg: '#FFFFFF', cardBorder: '#E2E8F0', shortLabel: 'Plan' };
   }
 
   function extractIsoDate(raw) {
@@ -453,7 +456,8 @@
         var anyUat = b.demands.some(function (d) { return d.status === '验收中'; });
         var anyTesting = b.demands.some(function (d) { return d.status === '测试中'; });
         var anyDev = b.demands.some(function (d) { return d.status === '研发中'; });
-        var derivedStatus = allDone ? '已上线' : anyUat ? '验收中' : anyTesting ? '测试中' : anyDev ? '研发中' : '规划中';
+        var anyDesign = b.demands.some(function (d) { return d.status === '设计中' || d.status === '需求输出中'; });
+        var derivedStatus = allDone ? '已上线' : anyUat ? '验收中' : anyTesting ? '测试中' : anyDev ? '研发中' : anyDesign ? '设计中' : '规划中';
 
         map[key] = {
           versionKey: key,

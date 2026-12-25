@@ -7,7 +7,9 @@
       var isZh = Boolean(window.KorinI18n && window.KorinI18n.isZh());
       var enMap = {
         '规划中': 'Planned',
-        '需求中': 'Planned',
+        '设计中': 'Design',
+        '需求输出中': 'Design',
+        '需求中': 'Design',
         '研发中': 'In Dev',
         '测试中': 'Testing',
         '验收中': 'UAT',
@@ -21,6 +23,7 @@
       };
       var zhMap = {
         'Planned': '规划中',
+        'Design': '设计中',
         'In Dev': '研发中',
         'Testing': '测试中',
         'UAT': '验收中',
@@ -29,7 +32,8 @@
         'Canceled': '已取消',
         'In Progress': '推进中',
         'Done': '已完成',
-        '需求中': '规划中',
+        '需求输出中': '设计中',
+        '需求中': '设计中',
         '已发生产': '已上线',
         '处理中': '进行中'
       };

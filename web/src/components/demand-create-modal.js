@@ -27,7 +27,7 @@
     { id: 'P3', activeBg: '#F1F5F9', activeColor: '#475569', activeBorder: '#CBD5E1' }
   ];
 
-  var STATUS_OPTIONS = ['规划中', '研发中', '测试中', '验收中', '已上线', '已取消'];
+  var STATUS_OPTIONS = ['规划中', '设计中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   function getBusinessSideOptions() {
     if (window.KorinSystems && typeof window.KorinSystems.getStakeholders === 'function') {
       return window.KorinSystems.getStakeholders();

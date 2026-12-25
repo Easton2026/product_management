@@ -6,7 +6,7 @@
   var useEffect = React.useEffect;
   var useMemo = React.useMemo;
 
-  var STATUS_OPTIONS = ['规划中', '需求输出中', '研发中', '测试中', '验收中', '已上线', '已取消'];
+  var STATUS_OPTIONS = ['规划中', '设计中', '研发中', '测试中', '验收中', '已上线', '已取消'];
   var PRIORITY_OPTIONS = ['P0', 'P1', 'P2', 'P3'];
   function tr(en, zh) {
     return (window.KorinI18n && window.KorinI18n.isZh()) ? zh : en;
@@ -91,10 +91,10 @@
     if (raw.indexOf('上线') >= 0 || raw.indexOf('生产') >= 0 || raw.indexOf('完成') >= 0) return '已上线';
     if (raw.indexOf('验收') >= 0) return '验收中';
     if (raw.indexOf('UAT') >= 0 || raw.indexOf('SIT') >= 0 || raw.indexOf('测试') >= 0) return '测试中';
+    if (raw.indexOf('待研发') >= 0) return '设计中';
     if (raw.indexOf('研发') >= 0 || raw.indexOf('开发') >= 0 || raw.indexOf('处理') >= 0) return '研发中';
-    if (raw.indexOf('需求输出') >= 0 || raw === '需求中' || raw.indexOf('需求设计') >= 0) return '需求输出中';
-    var hasVer = Boolean(String(f.iteration_version || f.version_no || f.version || '').trim());
-    return hasVer ? '需求输出中' : '规划中';
+    if (raw.indexOf('设计') >= 0 || raw.indexOf('需求输出') >= 0 || raw === '需求中' || raw.indexOf('方案') >= 0 || raw.indexOf('评审') >= 0) return '设计中';
+    return '规划中';
   }
 
   function splitModules(text) {
@@ -147,6 +147,7 @@
     if (status === '验收中') return { bg: '#E9EFFD', color: '#0022AB', border: '#C7D7FE' };
     if (status === '测试中') return { bg: '#FEF3C7', color: '#B45309', border: '#FDE68A' };
     if (status === '研发中') return { bg: '#E0F2FE', color: '#0369A1', border: '#BAE6FD' };
+    if (status === '设计中') return { bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' };
     if (status === '已取消') return { bg: '#F1F5F9', color: '#94A3B8', border: '#E2E8F0' };
     return { bg: '#F1F5F9', color: '#475569', border: '#E2E8F0' };
   }

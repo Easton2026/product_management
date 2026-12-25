@@ -18,7 +18,7 @@
     ];
   }
 
-  var VERSION_STATUS_OPTIONS = ['需求输出中', '研发中', '测试中', '验收中', '已上线', '已取消'];
+  var VERSION_STATUS_OPTIONS = ['规划中', '设计中', '研发中', '测试中', '验收中', '已上线', '已取消'];
 
   function getSystemMeta(sys) {
     if (window.KorinSystems) return window.KorinSystems.getSystemMeta(sys);
@@ -27,13 +27,15 @@
   }
 
   function normalizeStatus(status) {
-    var text = String(status || '需求输出中').trim();
+    var text = String(status || '规划中').trim();
     if (text.indexOf('取消') >= 0 || text.indexOf('作废') >= 0) return '已取消';
     if (text.indexOf('上线') >= 0 || text.indexOf('完成') >= 0 || text.indexOf('完毕') >= 0) return '已上线';
     if (text.indexOf('验收') >= 0 || text.indexOf('UAT') >= 0) return '验收中';
     if (text.indexOf('测试') >= 0 || text.indexOf('SIT') >= 0 || text.indexOf('提测') >= 0) return '测试中';
-    if (text.indexOf('研发') >= 0 || text.indexOf('进行') >= 0 || text.indexOf('处理') >= 0) return '研发中';
-    return '需求输出中';
+    if (text.indexOf('待研发') >= 0) return '设计中';
+    if (text.indexOf('研发') >= 0 || text.indexOf('开发') >= 0 || text.indexOf('进行') >= 0 || text.indexOf('处理') >= 0) return '研发中';
+    if (text.indexOf('设计') >= 0 || text.indexOf('需求输出') >= 0 || text === '需求中' || text.indexOf('方案') >= 0 || text.indexOf('评审') >= 0) return '设计中';
+    return '规划中';
   }
 
   function getStatusStyle(status) {
@@ -42,8 +44,9 @@
     if (s === '验收中') return { bg: '#F0FDFA', color: '#0F766E', border: '#99F6E4' };
     if (s === '测试中') return { bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' };
     if (s === '研发中') return { bg: '#FFF7ED', color: '#C2410C', border: '#FED7AA' };
+    if (s === '设计中') return { bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' };
     if (s === '已取消') return { bg: '#F1F5F9', color: '#64748B', border: '#E2E8F0' };
-    return { bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' };
+    return { bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' };
   }
 
   function extractPureVersion(raw) {
@@ -120,7 +123,7 @@
     var _versionNo = useState('');
     var versionNo = _versionNo[0], setVersionNo = _versionNo[1];
 
-    var _status = useState('需求输出中');
+    var _status = useState('规划中');
     var status = _status[0], setStatus = _status[1];
 
     var _dispatchDate = useState('');
@@ -197,7 +200,7 @@
         var vNo = normalizeVersionBody(editingVersion.versionNo || r.version_no || f.version_no || '', editSys);
         setSystem(editSys);
         setVersionNo(vNo);
-        setStatus(normalizeStatus(editingVersion.status || r.status || f.status || '需求输出中'));
+        setStatus(normalizeStatus(editingVersion.status || r.status || f.status || '规划中'));
         setDispatchDate(editingVersion.dispatchDate || extractIsoDate(f.dispatch_date || f.review_time));
         setDevDate(editingVersion.devDate || extractIsoDate(f.dev_date || f.dev_start_time));
         setSitDate(editingVersion.sitDate || extractIsoDate(f.sit_date || f.sit_test_time));
@@ -223,7 +226,7 @@
       } else {
         setSystem(defaultSystem || '智链平台');
         setVersionNo('');
-        setStatus('需求输出中');
+        setStatus('规划中');
         setDispatchDate('');
         setDevDate('');
         setSitDate('');
