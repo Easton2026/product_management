@@ -483,7 +483,7 @@
                 role: 'menu',
                 className: 'absolute right-0 top-[calc(100%+6px)] z-50 min-w-[152px] rounded-[12px] border border-[#DCE4F2] bg-white p-1 shadow-[0_12px_28px_rgba(15,23,42,0.14)]'
               },
-                h('button', {
+                !(task.parentId && task.pzStepId) && h('button', {
                   type: 'button',
                   role: 'menuitem',
                   onClick: function () {
@@ -1795,7 +1795,9 @@
           (isAssigned || t.sourceAssignedId) && h('span', {
             className: 'rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[10.5px] font-semibold text-[#B45309]'
           }, tr('Assigned','指派') + ((t.leaderName || (t.originalAssigned && t.originalAssigned.leaderName)) ? (' · ' + (t.leaderName || t.originalAssigned.leaderName)) : '')),
-          h(window.KorinWork.Push,{task:t,compact:true,refresh:afterSync}),
+          // A sub-task already mirrored as a pz checklist step is synced via its
+          // parent; do not show the standalone "push to PlanZeal" arrow for it.
+          !(t.parentId && t.pzStepId) && h(window.KorinWork.Push,{task:t,compact:true,refresh:afterSync}),
           badges.map(function (b) {
             return h('span', {
               key: b,
