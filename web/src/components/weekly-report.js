@@ -440,7 +440,7 @@
           btn(sub.title, () => onOpenTask(sub), 'wr-sub-title'),
           completedThisWeek && h('span', { className: 'wr-sub-done-badge' }, tr('Done this week', '本周完成')),
           !completedThisWeek && !parentFinished && waiting(sub) && h('small', { className: 'wr-sub-note' }, tr('Waiting', '等待中')),
-          subDate && h('time', { className: subLate ? 'wr-late' : '', dateTime: subDate },
+          !parentFinished && subDate && h('time', { className: subLate ? 'wr-late' : '', dateTime: subDate },
             completedThisWeek ? '' : subLate ? tr('Overdue ', '逾期 ') : tr('Due ', '截止 '), shortDate(subDate)));
       }));
     const group = (list, finished) => list.length > 0 && h('div', {className: 'wr-tasks'},
