@@ -12,10 +12,10 @@
   }
 
   var QUADRANTS = [
-    { key: 'urgent_important', short: 'q1', label: tr('Urgent & Important','紧急重要'), dot: '#E11D48', bg: '#FFF1F2', color: '#BE123C', border: '#FECDD3' },
-    { key: 'important_not_urgent', short: 'q2', label: tr('Important','重要'), dot: '#0022AB', bg: '#EEF3FE', color: '#0022AB', border: '#C7D7FE' },
-    { key: 'urgent_not_important', short: 'q3', label: tr('Urgent','紧急'), dot: '#D97706', bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' },
-    { key: 'not_urgent_not_important', short: 'q4', label: tr('General','一般'), dot: '#64748B', bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' }
+    { key: 'urgent_important', short: 'q1', label: tr('Urgent & important','紧急且重要'), dot: '#E11D48', bg: '#FFF0F2', color: '#B52243', border: '#F6C9D2' },
+    { key: 'important_not_urgent', short: 'q2', label: tr('Important, not urgent','重要不紧急'), dot: '#0022AB', bg: '#EDF3FF', color: '#254EAA', border: '#C7D7FE' },
+    { key: 'urgent_not_important', short: 'q3', label: tr('Urgent, not important','紧急不重要'), dot: '#EAB308', bg: '#FFF8DB', color: '#7A5C00', border: '#FDE68A' },
+    { key: 'not_urgent_not_important', short: 'q4', label: tr('Not urgent or important','不紧急不重要'), dot: '#64748B', bg: '#F0F3F8', color: '#53617A', border: '#CBD5E1' }
   ];
 
   var QUADRANT_MAP = {};
@@ -2369,8 +2369,7 @@
                   h('span', {
                     className: 'rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold',
                     style: { backgroundColor: qInfo.bg, color: qInfo.color, borderColor: qInfo.border }
-                  }, '· ' + tr(qInfo.short === 'q1' ? 'Urgent' : qInfo.short === 'q2' ? 'Important' : qInfo.short === 'q3' ? 'Quick' : 'Later',
-                    qInfo.short === 'q1' ? '紧急重要' : qInfo.short === 'q2' ? '重要' : qInfo.short === 'q3' ? '紧急' : '一般'))
+                  }, '· ' + qInfo.label)
                 ),
                 h('div', { className: 'flex items-center justify-between gap-2' },
                   h('span', { className: 'text-[#94A3B8] shrink-0' }, tr('Due Date', '截止日期')),

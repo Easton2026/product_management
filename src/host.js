@@ -659,7 +659,7 @@ export function createKorinDeskHandler(options = {}) {
         '- title: 精炼的任务标题（去掉“创建一个日程/帮我记一下”等口语，规范英文大小写如 Daniel、JusBuddy，控制在 26 字以内）',
         '- description: 补充上下文（如具体时间段 09:00-10:00、背景或目的；无额外信息可为空字符串）',
         '- deadline: 截止日期 YYYY-MM-DD（根据今天日期准确换算明天/后天/本周五等；未提及则为 null）',
-        '- quadrant: "q1"（紧急且重要，如明天给领导汇报/近期截止）| "q2"（重要不紧急）| "q3"（紧急不重要）| "q4"（常规）',
+        '- quadrant: "q1"（紧急且重要，如明天给领导汇报/近期截止）| "q2"（重要不紧急）| "q3"（紧急不重要）| "q4"（不紧急不重要）',
         '- stakeholders: 相关人姓名数组（如 ["Daniel"]，无则 []）',
       ].join('\n')
       const user = `今天是 ${today}（${weekday}）。\n用户输入：${rawText}`

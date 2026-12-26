@@ -18,6 +18,7 @@
 .kw button:hover,.kw .kw-link,.kw .kw-blue{color:var(--blue)}
 .kw .kw-link-danger,.kw .kw-link-danger:hover{color:#c9372c}
 .kw .kw-orange{color:#b54b0a}
+.kw .kw-red{color:#b52243}
 .kw .kw-primary,.kw .kw-quiet,.kw select,.kw .kw-select-trigger,.kw-picker{font-size:12px;border-radius:10px;padding:8px 13px;border:1px solid var(--edge);background:white;max-width:100%}
 .kw .kw-select-trigger{width:100%;justify-content:space-between;color:var(--ink)}
 .kw .kw-primary,.kw .kw-primary:hover{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}

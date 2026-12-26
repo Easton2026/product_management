@@ -873,7 +873,7 @@
         h('input',{type:'checkbox',checked:done,'aria-label':(done?'重新打开':'完成')+t.title,onChange:()=>handleToggleTask(t,!done)}),
         h('button',{type:'button',onClick:()=>openTaskModal(t)}, t.parentTitle ? (t.parentTitle + ' / ' + t.title) : t.title),
         !done && t.deadline && t.deadline<todayStr && h('small',{className:'kw-orange'},'逾期 '+t.deadline.slice(5)),
-        !done && t.quadrant==='urgent_important' && h('small',{className:'kw-orange'},tr('Urgent & Important','紧急重要')),
+        !done && t.quadrant==='urgent_important' && h('small',{className:'kw-red'},tr('Urgent & important','紧急且重要')),
         t.leaderName && h('small',null,t.leaderName+'指派'), linked && h('small',null,'◎ '+linked))
     }
     return h('div',{className:'kw kw-daily'},

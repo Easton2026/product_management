@@ -109,15 +109,35 @@ test('assigned tasks keep stakeholders, quadrant and actual assigner independent
       originalAssigned:{ assignedBy:'小林' }
     }
   })
-  assert.equal(badges.map(b => b.text).join('|'), '中台、产品组|紧急重要|小林指派')
+  assert.equal(badges.map(b => b.text).join('|'), '中台、产品组|紧急且重要|小林指派')
 })
 
 test('no fabricated priority or name for incomplete data, and historical fields still display', () => {
   const {taskBadges} = window.KorinReport
   assert.equal(taskBadges({pzTask:{okrName:'评审'}, relation:'评审', quadrant:'not_urgent_not_important'}).length, 0)
   assert.equal(taskBadges({isAssigned:true, relation:'主管指派'}).map(b => b.text).join(), '已指派')
-  assert.equal(taskBadges({relation:'运营', quadrantLabel:'重要'}).map(b => b.text).join('|'), '运营|重要')
-  assert.equal(taskBadges({pzTask:{assignerName:'小王',quadrant:'q3',stakeholders:'A，B'}}).map(b => b.text).join('|'), 'A、B|紧急|小王指派')
+  assert.equal(taskBadges({relation:'运营', quadrantLabel:'重要'}).map(b => b.text).join('|'), '运营|重要不紧急')
+  assert.equal(taskBadges({pzTask:{assignerName:'小王',quadrant:'q3',stakeholders:'A，B'}}).map(b => b.text).join('|'), 'A、B|紧急不重要|小王指派')
+})
+
+test('priority wording and colour family are canonical for current and legacy labels', () => {
+  const {taskBadges} = window.KorinReport
+  const expected = {
+    urgent_important: ['critical', '紧急且重要'],
+    important_not_urgent: ['important', '重要不紧急'],
+    urgent_not_important: ['urgent', '紧急不重要'],
+    not_urgent_not_important: ['normal', '不紧急不重要']
+  }
+  for (const [quadrant, [kind, text]] of Object.entries(expected)) {
+    const badge = taskBadges({pzTask:{quadrant}}).find(b => b.kind === kind)
+    assert.ok(badge, quadrant)
+    assert.equal(badge.text, text)
+  }
+  for (const [label, kind, text] of [['紧急重要','critical','紧急且重要'],['重要','important','重要不紧急'],['紧急','urgent','紧急不重要'],['常规','normal','不紧急不重要'],['一般','normal','不紧急不重要']]) {
+    const badge = taskBadges({quadrantLabel:label}).find(b => b.kind === kind)
+    assert.ok(badge, label)
+    assert.equal(badge.text, text)
+  }
 })
 
 test('adopted assignments use source parties only if the local list is empty', () => {

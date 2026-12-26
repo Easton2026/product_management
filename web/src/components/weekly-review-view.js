@@ -381,10 +381,10 @@
     var otherAffairs = [];
     if (Array.isArray(pzTasks)) {
       var qLabelMap = {
-        urgent_important: '紧急重要',
-        important_not_urgent: '重要',
-        urgent_not_important: '紧急',
-        not_urgent_not_important: '常规'
+        urgent_important: '紧急且重要',
+        important_not_urgent: '重要不紧急',
+        urgent_not_important: '紧急不重要',
+        not_urgent_not_important: '不紧急不重要'
       };
       var weeklyTaskById = {};
       pzTasks.forEach(function (t) { if (t && t.id) weeklyTaskById[String(t.id)] = t; });
@@ -414,7 +414,7 @@
             parentTitle: parentTitle,
             deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
             quadrant: t.quadrant || 'not_urgent_not_important',
-            quadrantLabel: qLabelMap[t.quadrant] || '常规',
+            quadrantLabel: qLabelMap[t.quadrant] || '不紧急不重要',
             priorityScore: Number(t.priorityScore) || 0,
             stepsCount: steps.length,
             doneStepsCount: doneSteps,
@@ -441,7 +441,7 @@
           parentTitle: parentTitle,
           deadline: t.deadline ? String(t.deadline).slice(0, 10) : '',
           quadrant: t.quadrant || 'not_urgent_not_important',
-          quadrantLabel: qLabelMap[t.quadrant] || '常规',
+          quadrantLabel: qLabelMap[t.quadrant] || '不紧急不重要',
           priorityScore: Number(t.priorityScore) || 0,
           stepsCount: steps.length,
           doneStepsCount: doneSteps,

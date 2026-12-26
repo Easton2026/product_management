@@ -39,10 +39,10 @@
   }
 
   const URGENCY_RANK = {
-    urgent_important: 1, q1: 1, '紧急重要': 1,
-    important_not_urgent: 2, q2: 2, '重要': 2,
-    urgent_not_important: 3, q3: 3, '紧急': 3,
-    not_urgent_not_important: 4, q4: 4, '常规': 4
+    urgent_important: 1, q1: 1, '紧急且重要': 1, '紧急重要': 1,
+    important_not_urgent: 2, q2: 2, '重要不紧急': 2, '重要': 2,
+    urgent_not_important: 3, q3: 3, '紧急不重要': 3, '紧急': 3,
+    not_urgent_not_important: 4, q4: 4, '不紧急不重要': 4, '一般': 4, '常规': 4
   };
 
   function taskUrgencyRank(row) {
@@ -412,14 +412,25 @@
     const parties = [...new Set((Array.isArray(raw) ? raw : String(raw || '').split(/[,，、;；]+/))
       .filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean))];
     const priorities = {
-      urgent_important: ['critical', tr('Urgent & important', '紧急重要')],
-      important_not_urgent: ['important', tr('Important', '重要')],
-      urgent_not_important: ['urgent', tr('Urgent', '紧急')],
-      not_urgent_not_important: ['normal', tr('General', '常规')]
+      urgent_important: ['critical', tr('Urgent & important', '紧急且重要')],
+      important_not_urgent: ['important', tr('Important, not urgent', '重要不紧急')],
+      urgent_not_important: ['urgent', tr('Urgent, not important', '紧急不重要')],
+      not_urgent_not_important: ['normal', tr('Not urgent or important', '不紧急不重要')]
     };
     const quadrant = task.quadrant || original.quadrant;
     const key = ({q1:'urgent_important',q2:'important_not_urgent',q3:'urgent_not_important',q4:'not_urgent_not_important'})[quadrant] || quadrant;
-    const priority = priorities[key] || (!row.pzTask && row.quadrantLabel && ['normal', row.quadrantLabel]);
+    // Older weekly snapshots stored short labels ("重要"/"紧急"/"常规");
+    // normalize them to the current wording and colour family.
+    const legacyLabelKeys = {
+      '紧急且重要': 'urgent_important', '紧急重要': 'urgent_important', 'urgent & important': 'urgent_important',
+      '重要不紧急': 'important_not_urgent', '重要': 'important_not_urgent', 'important': 'important_not_urgent',
+      '紧急不重要': 'urgent_not_important', '紧急': 'urgent_not_important', 'urgent': 'urgent_not_important',
+      '不紧急不重要': 'not_urgent_not_important', '一般': 'not_urgent_not_important', '常规': 'not_urgent_not_important',
+      'general': 'not_urgent_not_important', 'normal': 'not_urgent_not_important'
+    };
+    const legacyKey = legacyLabelKeys[String(row.quadrantLabel || '').trim().toLowerCase()];
+    const priority = priorities[key] || (!row.pzTask && legacyKey && priorities[legacyKey]) ||
+      (!row.pzTask && row.quadrantLabel && ['normal', row.quadrantLabel]);
     const badges = [];
     if (parties.length) badges.push({ kind:'party', text:parties.join(tr(', ', '、')), label:tr('Stakeholders', '关联方') });
     if (priority) badges.push({ kind:priority[0], text:priority[1], label:tr('Priority', '重要紧急程度') });

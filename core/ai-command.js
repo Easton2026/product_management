@@ -222,7 +222,7 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     '  { "type": "milestone_add", "okr": "所属OKR名称或ID", "quarter": "Q1", "title": "里程碑标题", "year": 2027, "reason": "新增里程碑" },',
     '  { "type": "milestone_edit", "milestoneId": "里程碑ID", "title": "新标题", "reason": "修改里程碑" },',
     '  { "type": "milestone_status", "milestoneId": "里程碑ID", "status": "done", "reason": "修改里程碑状态（pending|in-progress|done）" },',
-    '  { "type": "digest_snapshot", "reason": "推送紧急重要任务为摘要快照" },',
+    '  { "type": "digest_snapshot", "reason": "推送紧急且重要任务为摘要快照" },',
     '  { "type": "digest_send", "reason": "立即发送个人企业微信每日摘要（仅用户明确要求发送时）" }',
     "]",
     "```",
@@ -236,7 +236,7 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
     "- 主管指派任务（planZeal 主管指派清单）为只读数据，**只能查询与分析，绝对不要对主管指派任务生成任何写动作**。",
     "- 需求父子关系（单层结构）：需求库支持 `demand_fields.parent_id`。把已有需求挂为某需求的子需求时，用 update_demand 设置 `changes.parent_id`（解除传 `\"\"`）；新建子需求且父需求已存在时填 `demand.parent_id`；若本轮同时新建「主需求 + 子需求」，子需求填 `demand.parent_title` 指向主需求标题，系统会自动关联。",
     "- demandId 必须严格来自下方【当前需求清单】方括号里的 id；taskId 必须严格来自【planZeal 个人任务清单】方括号里的 id。",
-    "- move_task 的 quadrant 只能是 \"q1\"（紧急且重要）| \"q2\"（重要不紧急）| \"q3\"（紧急不重要）| \"q4\"（常规事项）。",
+    "- move_task 的 quadrant 只能是 \"q1\"（紧急且重要）| \"q2\"（重要不紧急）| \"q3\"（紧急不重要）| \"q4\"（不紧急不重要）。",
     `- system 只能是 ${sysEnumRule}；status 只能是 "规划中" | "研发中" | "测试中" | "验收中" | "已上线" | "已取消"；priority 只能是 "P0" | "P1" | "P2" | "P3"。`,
     "- modules 必须是下方【可选产品模块】里的完整名称数组（1~2 个）；milestone 必须是【可选里程碑】里的完整名称。",
     "- business_side 只能是 [\"天眼\", \"控制塔\", \"JusGo\", \"Juslink 自营\", \"4PL\", \"大数据\"] 的子数组（清空传 []）。",
@@ -316,10 +316,10 @@ function buildCommandPrompts({ instruction, currentPlan, history, demands, versi
   }
 
   const qMap = {
-    urgent_important: "Q1紧急重要",
+    urgent_important: "Q1紧急且重要",
     important_not_urgent: "Q2重要不紧急",
     urgent_not_important: "Q3紧急不重要",
-    not_urgent_not_important: "Q4常规",
+    not_urgent_not_important: "Q4不紧急不重要",
   };
   const taskTitleById = {};
   taskList.forEach((t) => { if (t && t.id) taskTitleById[String(t.id)] = t.title || ""; });
@@ -998,7 +998,7 @@ function sanitizeCommandPlan(parsed, { demands, tasks, metaDict, activeSystem, i
       cleanActions.push({
         actionKey: `${type}:${idx}`,
         type,
-        title: type === "digest_send" ? "发送个人企业微信每日摘要" : "推送紧急重要任务为摘要快照",
+        title: type === "digest_send" ? "发送个人企业微信每日摘要" : "推送紧急且重要任务为摘要快照",
         reason: String(act.reason || "").trim() || (type === "digest_send" ? "发送个人企微摘要" : "推送摘要快照"),
       });
     }
