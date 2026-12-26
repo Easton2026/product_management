@@ -60,7 +60,7 @@ test('agenda places releases before tasks, groups tasks by parent (including via
   assert.equal(result[6].subtasks.map(s => s.id).join(','), 'c2,c1')
 })
 
-test('buildTaskGroups counts by parent, sorts ongoing parents by urgency desc, and nests this-week done & open subtasks by deadline desc', () => {
+test('buildTaskGroups counts by parent, sorts ongoing parents by urgency desc, and sorts ongoing subtasks: undated by createdAt desc first, then deadline desc', () => {
   const data = {
     completedAffairs: [
       { key: 'dp1', title: '本周完成父任务', completedDate: '2026-12-24', quadrant: 'important_not_urgent', pzTask: { id: 'dp1', quadrant: 'important_not_urgent' } },
@@ -70,7 +70,8 @@ test('buildTaskGroups counts by parent, sorts ongoing parents by urgency desc, a
       { key: 'op_low', title: '常规父任务', deadline: '2026-12-30', quadrant: 'not_urgent_not_important', pzTask: { id: 'op_low', quadrant: 'not_urgent_not_important' } },
       { key: 'op_high', title: '紧急重要父任务', deadline: '2027-01-05', quadrant: 'urgent_important', pzTask: { id: 'op_high', quadrant: 'urgent_important' } },
       { key: 'os_late', title: '未完成晚截止子任务', deadline: '2026-12-31', parentTitle: '常规父任务', pzTask: { id: 'os_late', parentId: 'op_low', deadline: '2026-12-31' } },
-      { key: 'os_nodate', title: '未完成无截止子任务', deadline: '', parentTitle: '常规父任务', pzTask: { id: 'os_nodate', parentId: 'op_low' } }
+      { key: 'os_nodate', title: '未完成无截止子任务', createdAt: '2026-12-20T08:00:00Z', deadline: '', parentTitle: '常规父任务', pzTask: { id: 'os_nodate', parentId: 'op_low' } },
+      { key: 'os_nodate_new', title: '未完成无截止新子任务', deadline: '', parentTitle: '常规父任务', pzTask: { id: 'os_nodate_new', parentId: 'op_low', createdAt: '2026-12-25T08:00:00Z' } }
     ]
   }
   const { done, ongoing } = buildTaskGroups(data)
@@ -78,13 +79,14 @@ test('buildTaskGroups counts by parent, sorts ongoing parents by urgency desc, a
   assert.equal(done[0].parent.key, 'dp1')
   // 进行中父任务严格按紧要度降序: 紧急重要 > 常规（即使常规带子任务）
   assert.equal(ongoing.map(g => g.parent.key).join(','), 'op_high,op_low')
-  // 常规父任务下挂本周完成 + 未完成子任务，按 deadline 降序（无 deadline 在末尾）
+  // 进行中父任务的子任务：无 deadline 的按 createdAt 降序排在前面，有 deadline 的按 deadline 降序
   assert.deepEqual(
     Array.from(ongoing[1].subtasks, s => [s.row.key, s.completedThisWeek]),
     [
+      ['os_nodate_new', false],
+      ['os_nodate', false],
       ['os_late', false],
-      ['ds1', true],
-      ['os_nodate', false]
+      ['ds1', true]
     ]
   )
 })

@@ -167,6 +167,21 @@
     return compareByUrgencyDesc(a, b);
   }
 
+  // Ongoing parents show sub-tasks without a deadline first (newest created
+  // first), followed by dated sub-tasks in descending deadline order.
+  function compareOngoingSubtasks(a, b) {
+    const da = String(a?.deadline || a?.pzTask?.deadline || '').slice(0, 10);
+    const db = String(b?.deadline || b?.pzTask?.deadline || '').slice(0, 10);
+    if (!da !== !db) return da ? 1 : -1;
+    if (da && db && da !== db) return db.localeCompare(da);
+    if (!da && !db) {
+      const ta = Date.parse(String(a?.createdAt || a?.pzTask?.createdAt || '')) || 0;
+      const tb = Date.parse(String(b?.createdAt || b?.pzTask?.createdAt || '')) || 0;
+      if (ta !== tb) return tb - ta;
+    }
+    return compareByUrgencyDesc(a, b);
+  }
+
   function buildTaskGroups(data) {
     const rawCompleted = Array.isArray(data?.completedAffairs) ? data.completedAffairs : [];
     const rawOngoing = Array.isArray(data?.otherAffairs) ? data.otherAffairs : [];
@@ -194,7 +209,7 @@
     rawCompleted.forEach(r => pushChild(r, true));
     rawOngoing.forEach(r => pushChild(r, false));
 
-    const attachSubtasks = parent => {
+    const attachSubtasks = (parent, compareSubtasks = compareSubtasksByDeadlineDesc) => {
       const pid = taskIdOf(parent);
       const title = String(parent?.title || '').trim();
       const matched = [];
@@ -209,13 +224,13 @@
       };
       if (pid) collect(childrenByParentId.get(pid));
       if (title) collect(childrenByParentTitle.get(title));
-      matched.sort((a, b) => compareSubtasksByDeadlineDesc(a.row, b.row));
+      matched.sort((a, b) => compareSubtasks(a.row, b.row));
       return { parent, subtasks: matched };
     };
 
     return {
-      done: doneParents.map(attachSubtasks),
-      ongoing: ongoingParents.map(attachSubtasks)
+      done: doneParents.map(parent => attachSubtasks(parent)),
+      ongoing: ongoingParents.map(parent => attachSubtasks(parent, compareOngoingSubtasks))
     };
   }
 
