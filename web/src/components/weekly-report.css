@@ -85,7 +85,7 @@
 .wr-task-body { flex:1; min-width:0; }
 .wr-parent-title { margin-bottom:3px; color:#7b879b; font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
 .wr-task-line { display:flex; flex-wrap:wrap; align-items:center; gap:5px 6px; }
-.wr-tasks .wr-title { max-width:100%; text-align:left; font-weight:500; color:#263952; margin-right:3px; overflow-wrap:anywhere; }
+.wr-tasks .wr-title { max-width:100%; text-align:left; font-weight:550; color:var(--ink); margin-right:3px; overflow-wrap:anywhere; }
 .wr-task-line .wr-pill {
   display:inline-flex; align-items:center; gap:4px; max-width:100%; padding:2px 8px;
   border-radius:999px; font-size:11.5px; line-height:1.5; font-weight:500;
