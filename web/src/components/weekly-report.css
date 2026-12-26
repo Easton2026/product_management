@@ -113,7 +113,7 @@
 .wr-event { padding:14px 0; }
 .wr-event:first-child { padding-top:0; }
 .wr-event time { color:var(--blue); font-weight:600; }
-.wr-event span { color:var(--muted); font-size:12px; flex:none; }
+.wr-event > span,.wr-event-main > span { color:var(--muted); font-size:12px; flex:none; }
 .wr-link { color:var(--blue); }
 .wr-report .wr-link:hover,.wr-report .wr-title:hover,.wr-alert button:hover { color:var(--blue); text-decoration:underline; text-underline-offset:3px; }
 .wr-more,.wr-empty { font-size:13px; padding-top:5px; }
