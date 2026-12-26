@@ -93,7 +93,7 @@
     var expandedCap = _expandedCap[0], setExpandedCap = _expandedCap[1];
     var _storageInfo = useState(null);
     var storageInfo = _storageInfo[0], setStorageInfo = _storageInfo[1];
-    var _verInfo = useState({ checking: false, updating: false, currentVersion: '1.0.1', remoteVersion: '', currentCommit: '', remoteCommit: '', hasUpdate: false, isGitRepo: false, checked: false, message: '', error: '', needsRestart: false });
+    var _verInfo = useState({ checking: false, updating: false, currentVersion: '1.0.1', remoteVersion: '', currentCommit: '', remoteCommit: '', hasUpdate: false, isGitRepo: false, checked: false, message: '', error: '', needsRestart: false, changes: [] });
     var verInfo = _verInfo[0], setVerInfo = _verInfo[1];
 
     function flashToast(msg) {
@@ -175,6 +175,7 @@
             remoteCommit: (res && res.remoteCommit) || '',
             isGitRepo: Boolean(res && res.isGitRepo),
             hasUpdate: hasUpd,
+            changes: Array.isArray(res && res.changes) ? res.changes : [],
             error: checkErr
           });
         });
@@ -202,6 +203,7 @@
           return Object.assign({}, p, {
             updating: false,
             hasUpdate: false,
+            changes: [],
             currentVersion: (res && res.newVersion) || p.currentVersion,
             needsRestart: Boolean(res && res.needsRestart),
             message: (res && res.output) || 'Updated successfully.'
@@ -1046,6 +1048,20 @@
                       ),
                       h('span', null, verInfo.checking ? tr('Checking for updates...', '正在检查更新...') : tr('Check for Updates', '检查更新'))
                     )
+              ),
+              verInfo.hasUpdate && verInfo.changes && verInfo.changes.length > 0 && h('div', { className: 'rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFF] px-3.5 py-3' },
+                h('div', { className: 'mb-1.5 text-[11.5px] font-semibold text-[#334155]' },
+                  tr('What\'s new (' + verInfo.changes.length + ')', '新版本包含 ' + verInfo.changes.length + ' 项更新：')),
+                h('ul', { className: 'space-y-1.5 text-[12px] leading-relaxed text-[#475569]' },
+                  verInfo.changes.map(function (c) {
+                    return h('li', { key: c.sha || c.message, className: 'flex gap-2' },
+                      h('span', { className: 'mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#0022AB]' }),
+                      h('span', null,
+                        c.message,
+                        c.sha && h('span', { className: 'ml-1.5 font-mono text-[10.5px] text-[#94A3B8]' }, c.sha)
+                      ));
+                  })
+                )
               )
             )
           )

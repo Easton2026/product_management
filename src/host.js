@@ -1197,6 +1197,7 @@ export function createKorinDeskHandler(options = {}) {
           const isGitRepo = fs.existsSync(path.join(PLUGIN_ROOT, '.git'))
           let currentCommit = ''
           let remoteCommit = ''
+          let remoteCommitFull = ''
           let remoteVersion = ''
           let checkError = ''
           if (isGitRepo) {
@@ -1204,7 +1205,8 @@ export function createKorinDeskHandler(options = {}) {
             if (cur.ok) currentCommit = cur.stdout
             const rem = await runGitCmd(['ls-remote', 'origin', 'HEAD'])
             if (rem.ok && rem.stdout) {
-              remoteCommit = rem.stdout.split(/\s+/)[0].slice(0, 7)
+              remoteCommitFull = rem.stdout.split(/\s+/)[0]
+              remoteCommit = remoteCommitFull.slice(0, 7)
             } else if (!rem.ok) {
               checkError = rem.stderr || 'Cannot reach GitHub remote'
             }
@@ -1223,6 +1225,31 @@ export function createKorinDeskHandler(options = {}) {
             (remoteCommit && currentCommit && remoteCommit !== currentCommit) ||
             (remoteVersion && remoteVersion !== currentVersion)
           )
+          // List the commits one would get when updating: compare local HEAD
+          // with origin/main (or fetch when the local repo has no remote ref).
+          let changes = []
+          if (isGitRepo && hasUpdate) {
+            try {
+              const curFull = await runGitCmd(['rev-parse', 'HEAD'])
+              if (curFull.ok && remoteCommitFull) {
+                const ctrl = new AbortController()
+                const timer = setTimeout(() => ctrl.abort(), 8000)
+                const resp = await fetch(
+                  'https://api.github.com/repos/Easton2026/product_management/compare/' + curFull.stdout + '...' + remoteCommitFull,
+                  { signal: ctrl.signal, headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'korin-desk' } }
+                )
+                clearTimeout(timer)
+                if (resp.ok) {
+                  const cmp = await resp.json()
+                  if (cmp && Array.isArray(cmp.commits)) {
+                    changes = cmp.commits
+                      .map(c => ({ sha: String(c.sha || '').slice(0, 7), message: String(c.commit && c.commit.message || '').split(/\r?\n/)[0].trim() }))
+                      .filter(c => c.message)
+                  }
+                }
+              }
+            } catch {}
+          }
           return sendJson(res, 200, {
             ok: true,
             currentVersion,
@@ -1231,6 +1258,7 @@ export function createKorinDeskHandler(options = {}) {
             remoteCommit,
             isGitRepo,
             hasUpdate,
+            changes,
             checkError: (!remoteCommit && !remoteVersion) ? (checkError || 'Repository may be private or offline') : '',
           })
         }
