@@ -351,7 +351,10 @@
         subtasks: entry.subtasks
       });
     }
-    return [...releaseRows, ...taskRows];
+    // The whole next-week agenda runs by date ascending. Array#sort is stable,
+    // so rows sharing a date keep the existing release-stage / task order.
+    return [...releaseRows, ...taskRows].sort((a, b) =>
+      String(a.date || '').localeCompare(String(b.date || '')));
   }
 
   function Toolbar(p) {
@@ -548,9 +551,7 @@
               const hasSubs = Array.isArray(r.subtasks) && r.subtasks.length > 0;
               return h('div', { className: 'wr-event wr-event-task', key: r.task.key || taskIdOf(r.task) || i },
                 h('div', { className: 'wr-event-main' },
-                  r.parentDueInWeek && r.parentDeadline
-                    ? h('time', { dateTime: r.parentDeadline }, shortDate(r.parentDeadline))
-                    : h('time', { className: 'wr-time-muted', dateTime: r.date || undefined }, r.date ? shortDate(r.date) : '—'),
+                  h('time', { dateTime: r.date || undefined }, r.date ? shortDate(r.date) : '—'),
                   h('span', null, r.type),
                   h('div', { className: 'wr-task-body' },
                     h('div', { className: 'wr-task-line' },

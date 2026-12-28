@@ -27,7 +27,7 @@ test('a mixed release never inherits a single spec status and missing history ha
   assert.equal(overview([], {otherAffairs: [], completedAffairs:[{}]}, '', 'blocked').title, '本周完成 1 项任务，进度受阻')
 })
 
-test('agenda places releases before tasks, groups tasks by parent (including via subtasks), and sorts parents by urgency desc & subtasks by deadline desc', () => {
+test('agenda sorts all releases and tasks by date ascending, still groups tasks by parent (including via subtasks), and keeps subtasks by deadline desc', () => {
   const specs = [
     { itemId: 1, versionNo: 'V1', launchDate: '2027-01-03', acceptanceDate: '2026-12-30' },
     { itemId: 2, versionNo: 'V1', launchDate: '2027-01-03', acceptanceDate: '2026-12-27' },
@@ -46,18 +46,20 @@ test('agenda places releases before tasks, groups tasks by parent (including via
     { id: 't3', title: '越界任务', deadline: '2027-01-04', quadrant: 'urgent_important' }
   ]
   const result = agenda(next, specs, tasks, tasks)
-  assert.equal(result.map(x => x.type).join(','), '计划上线,计划验收,计划验收,需求下发,需求下发,任务截止,任务截止,任务截止')
-  assert.equal(result[0].count, 2)
-  assert.equal(result[2].spec.itemId, 3)
-  assert.equal(result[3].version, 'V2')
-  assert.equal(result[3].count, 1)
-  assert.equal(result[4].version, 'V3')
-  assert.equal(result[4].count, 0)
-  // 父任务按紧要度降序: t2(紧急重要) > p1(重要,由下周子任务带出) > t1(常规)
-  assert.equal(result.slice(5).map(x => x.task.id).join(','), 't2,p1,t1')
-  assert.equal(result[6].parentDueInWeek, false)
+  assert.equal(result.map(x => x.date).join(','), '2026-12-28,2026-12-29,2026-12-30,2026-12-30,2026-12-31,2027-01-02,2027-01-03,2027-01-03')
+  assert.equal(result.map(x => x.type).join(','), '任务截止,需求下发,计划验收,需求下发,计划验收,任务截止,计划上线,任务截止')
+  assert.equal(result[1].version, 'V2')
+  assert.equal(result[1].count, 1)
+  assert.equal(result[3].version, 'V3')
+  assert.equal(result[3].count, 0)
+  assert.equal(result[4].spec.itemId, 3)
+  assert.equal(result[6].count, 2)
+  // 任务仍按父任务聚合: t1(12-28) > t2(01-02) > p1(01-03，由下周子任务带出)
+  assert.equal(result.filter(x => x.task).map(x => x.task.id).join(','), 't1,t2,p1')
+  const p1 = result.find(x => x.task && x.task.id === 'p1')
+  assert.equal(p1.parentDueInWeek, false)
   // 子任务仅保留下周到期且按 deadline 降序: c2(01-03) > c1(12-29)
-  assert.equal(result[6].subtasks.map(s => s.id).join(','), 'c2,c1')
+  assert.equal(p1.subtasks.map(s => s.id).join(','), 'c2,c1')
 })
 
 test('buildTaskGroups counts by parent, sorts ongoing parents by urgency desc, and sorts ongoing subtasks: undated by createdAt desc first, then deadline desc', () => {
