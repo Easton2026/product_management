@@ -184,6 +184,153 @@
     return String(mod || '').replace(/^(业务中台|技术中台|智链平台|中台)\s*[-·]\s*/, '').trim() || mod;
   }
 
+  // Inline table cells show only the first module and "+n" for the rest.
+  function summarizeModules(modules) {
+    var list = (Array.isArray(modules) ? modules : splitModules(modules)).filter(Boolean);
+    return { first: list[0] || '', extra: Math.max(0, list.length - 1), title: list.join('、') };
+  }
+
+  // Multi-select module picker used inside the demand table. Changes apply
+  // immediately through onChange so the row is saved like other inline cells.
+  function ModuleMultiSelect(props) {
+    var value = Array.isArray(props.value) ? props.value.slice() : [];
+    var onChange = props.onChange || function () {};
+    var options = (Array.isArray(props.options) ? props.options : []).map(function (opt) {
+      if (opt && typeof opt === 'object') return { value: String(opt.value || ''), label: String(opt.label || opt.value || '') };
+      return { value: String(opt || ''), label: String(opt || '') };
+    }).filter(function (opt) { return Boolean(opt.value); });
+    value.forEach(function (mod) {
+      if (options.some(function (opt) { return opt.value === mod; })) return;
+      options.push({ value: mod, label: mod });
+    });
+
+    var _open = useState(false);
+    var open = _open[0], setOpen = _open[1];
+    var _pos = useState({ top: 0, left: 0, width: 230, flipUp: false, bottom: 0 });
+    var pos = _pos[0], setPos = _pos[1];
+    var triggerRef = useRef(null);
+    var menuRef = useRef(null);
+    var summary = summarizeModules(value);
+
+    function computePosition() {
+      if (!triggerRef.current) return;
+      var rect = triggerRef.current.getBoundingClientRect();
+      var vw = window.innerWidth || 1280;
+      var vh = window.innerHeight || 800;
+      var width = Math.max(230, Math.min(Math.max(rect.width, 230), 360));
+      var left = rect.left;
+      if (left + width > vw - 12) left = Math.max(12, vw - width - 12);
+      if (left < 12) left = 12;
+      var spaceBelow = vh - rect.bottom - 12;
+      var spaceAbove = rect.top - 12;
+      var flipUp = spaceBelow < 240 && spaceAbove > spaceBelow;
+      setPos({
+        top: Math.round(rect.bottom + 6),
+        bottom: Math.round(vh - rect.top + 6),
+        left: Math.round(left),
+        width: Math.round(width),
+        flipUp: flipUp
+      });
+    }
+
+    function toggleOpen(e) {
+      e.stopPropagation();
+      if (!open) computePosition();
+      setOpen(!open);
+    }
+
+    useEffect(function () {
+      if (!open) return;
+      function onDocMouseDown(e) {
+        if (triggerRef.current && triggerRef.current.contains(e.target)) return;
+        if (menuRef.current && menuRef.current.contains(e.target)) return;
+        setOpen(false);
+      }
+      function onKeyDown(e) { if (e.key === 'Escape') setOpen(false); }
+      function onScrollOrResize(e) {
+        if (menuRef.current && e && e.target && menuRef.current.contains(e.target)) return;
+        setOpen(false);
+      }
+      document.addEventListener('mousedown', onDocMouseDown, true);
+      document.addEventListener('keydown', onKeyDown);
+      window.addEventListener('scroll', onScrollOrResize, true);
+      window.addEventListener('resize', onScrollOrResize);
+      return function () {
+        document.removeEventListener('mousedown', onDocMouseDown, true);
+        document.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('scroll', onScrollOrResize, true);
+        window.removeEventListener('resize', onScrollOrResize);
+      };
+    }, [open]);
+
+    var menuStyle = {
+      position: 'fixed',
+      left: pos.left + 'px',
+      minWidth: pos.width + 'px',
+      maxWidth: '360px',
+      zIndex: 9999
+    };
+    if (pos.flipUp) menuStyle.bottom = pos.bottom + 'px';
+    else menuStyle.top = pos.top + 'px';
+
+    var menuEl = open
+      ? h('div', {
+          ref: menuRef,
+          style: menuStyle,
+          onClick: function (e) { e.stopPropagation(); },
+          className: 'max-h-[280px] overflow-y-auto rounded-[12px] border border-[#DCE4F2] bg-white p-1.5 shadow-[0_14px_36px_rgba(15,23,42,0.14),0_2px_8px_rgba(0,34,171,0.06)]'
+        },
+          options.length > 0
+            ? options.map(function (opt) {
+                var checked = value.indexOf(opt.value) >= 0;
+                return h('label', {
+                  key: opt.value,
+                  className: 'flex cursor-pointer items-start gap-2 rounded-[8px] px-2 py-1.5 text-[12px] font-medium text-[#334155] hover:bg-[#F4F7FC]'
+                },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: checked,
+                    onChange: function () {
+                      var next = checked
+                        ? value.filter(function (m) { return m !== opt.value; })
+                        : value.concat([opt.value]);
+                      onChange(next);
+                    },
+                    className: 'mt-0.5 accent-[#0022AB] cursor-pointer'
+                  }),
+                  h('span', { className: 'min-w-0 flex-1 break-words' }, shortModuleLabel(opt.label))
+                );
+              })
+            : h('div', { className: 'px-2.5 py-2 text-[11.5px] text-[#94A3B8]' }, tr('No modules configured', '暂无可选模块'))
+        )
+      : null;
+
+    return h(React.Fragment, null,
+      h('button', {
+        ref: triggerRef,
+        type: 'button',
+        title: summary.title || tr('Select modules', '选择模块'),
+        'aria-haspopup': 'listbox',
+        'aria-expanded': open,
+        onClick: toggleOpen,
+        className: 'inline-flex max-w-full items-center justify-between gap-1 rounded-[7px] border border-[#DCE5F5] bg-[#F4F7FC] px-2 py-0.5 text-left text-[10.5px] font-medium text-[#334155] outline-none cursor-pointer hover:border-[#0022AB]/35'
+      },
+        summary.first
+          ? h('span', { className: 'max-w-[105px] truncate' }, shortModuleLabel(summary.first))
+          : h('span', { className: 'text-[#94A3B8]' }, '—'),
+        summary.extra > 0 && h('span', {
+          title: tr(summary.extra + ' more module(s)', '其余 ' + summary.extra + ' 个模块：' + summary.title),
+          className: 'shrink-0 rounded-[5px] bg-[#E2E8F0] px-1 py-0.5 text-[10px] font-semibold leading-none text-[#475569] tabular-nums'
+        }, '+' + summary.extra),
+        h('svg', {
+          className: 'h-3 w-3 shrink-0 opacity-60 transition-transform ' + (open ? 'rotate-180' : ''),
+          fill: 'none', stroke: 'currentColor', strokeWidth: '2.2', viewBox: '0 0 24 24'
+        }, h('path', { strokeLinecap: 'round', strokeLinejoin: 'round', d: 'M19 9l-7 7-7-7' }))
+      ),
+      menuEl && (window.ReactDOM && window.ReactDOM.createPortal && document.body ? window.ReactDOM.createPortal(menuEl, document.body) : menuEl)
+    );
+  }
+
   function deriveQuarterFromDate(dateStr) {
     var m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})/);
     if (!m) return '';
@@ -232,6 +379,7 @@
     var specials = props.specials || [];
     var milestones = props.milestones || [];
     var milestonesBySystem = props.milestonesBySystem || null;
+    var modulesBySystem = props.modulesBySystem || null;
     var onOpenWecomImport = props.onOpenWecomImport || function () {};
     var onOpenMetaDict = props.onOpenMetaDict || function () {};
     var onBatchAiMatch = props.onBatchAiMatch || null;
@@ -454,6 +602,27 @@
       return Array.from(new Set(demandRows.map(function (r) { return r.version; }).filter(Boolean))).sort();
     }, [demandRows]);
 
+    // Inline version selector: offer version dictionary entries plus any version
+    // strings already used by demands, with an explicit empty option to detach.
+    var versionSelectOptions = useMemo(function () {
+      var byValue = {};
+      (versionRecords || []).forEach(function (v) {
+        if (!v) return;
+        var vf = v.fields || {};
+        var pure = extractPureVersion(v.version_no || vf.version_no || '');
+        if (pure) byValue[pure.toUpperCase()] = pure;
+      });
+      demandRows.forEach(function (r) {
+        if (r.version) byValue[r.version.toUpperCase()] = r.version;
+      });
+      var list = Object.values(byValue).sort(function (a, b) {
+        return b.localeCompare(a, undefined, { numeric: true });
+      });
+      return [{ value: '', label: '—' }].concat(list.map(function (v) {
+        return { value: v, label: v };
+      }));
+    }, [versionRecords, demandRows]);
+
     var milestoneOptions = useMemo(function () {
       var list = Array.from(new Set(demandRows.map(function (r) { return r.milestone; }).filter(Boolean)));
       return list.sort();
@@ -637,6 +806,24 @@
       });
     }
 
+    function getRowModuleOptions(row) {
+      var options = [];
+      var seen = {};
+      function add(value) {
+        var mod = typeof value === 'string' ? value.trim() : String((value && (value.name || value.label || value.value)) || '').trim();
+        if (!mod || seen[mod]) return;
+        seen[mod] = true;
+        options.push(mod);
+      }
+      var bySys = modulesBySystem && modulesBySystem[row.system];
+      if (Array.isArray(bySys)) bySys.forEach(add);
+      demandRows.forEach(function (other) {
+        if (other.system === row.system) other.modules.forEach(add);
+      });
+      row.modules.forEach(add);
+      return options;
+    }
+
     function renderTableBlock(rows, emptyHint) {
       var allChecked = rows.length > 0 && rows.every(function (r) { return selectedIds.indexOf(r.id) >= 0; });
 
@@ -648,7 +835,7 @@
       }
 
       return h('div', { className: 'overflow-x-auto rounded-[14px] border border-[#DFE6F3] bg-white shadow-[0_3px_14px_rgba(0,34,171,0.04)]' },
-        h('table', { className: 'w-full min-w-[1120px] border-collapse text-left' },
+        h('table', { className: 'w-full min-w-[1210px] border-collapse text-left' },
           h('thead', null,
             h('tr', { className: 'border-b border-[#DFE6F3] bg-[#F6F8FC] text-[11px] font-semibold text-[#475569]' },
               h('th', { className: 'w-[34px] py-2.5 pl-3 pr-1 text-center' },
@@ -662,12 +849,12 @@
               h('th', { className: 'min-w-[230px] py-2.5 px-2.5' }, tr('Spec / Details', '需求 / 详情')),
               h('th', { className: 'w-[92px] py-2.5 px-2' }, tr('Status', '状态')),
               h('th', { className: 'w-[60px] py-2.5 px-2 text-center' }, tr('Priority', '优先级')),
-              h('th', { className: 'w-[82px] py-2.5 px-2' }, tr('Version', '版本')),
+              h('th', { className: 'w-[106px] py-2.5 px-2' }, tr('Version', '版本')),
               h('th', { className: 'w-[86px] py-2.5 px-2 whitespace-nowrap' }, tr('System', '系统')),
-              h('th', { className: 'min-w-[140px] py-2.5 px-2' }, tr('Module', '模块')),
+              h('th', { className: 'min-w-[166px] py-2.5 px-2' }, tr('Module', '模块')),
               h('th', { className: 'w-[108px] py-2.5 px-2 whitespace-nowrap' }, tr('Submitted', '提出时间')),
-              h('th', { className: 'w-[108px] py-2.5 px-2 whitespace-nowrap' }, tr('UAT Date', '验收时间')),
-              h('th', { className: 'w-[108px] py-2.5 pl-2 pr-3 whitespace-nowrap' }, tr('Release Date', '上线时间'))
+              h('th', { className: 'w-[120px] py-2.5 px-2 whitespace-nowrap' }, tr('UAT Date', '验收时间')),
+              h('th', { className: 'w-[120px] py-2.5 pl-2 pr-3 whitespace-nowrap' }, tr('Release Date', '上线时间'))
             )
           ),
           h('tbody', { className: 'divide-y divide-[#EEF2F8] text-[12px]' },
@@ -836,9 +1023,18 @@
 
                 // Version
                 h('td', { className: 'py-2.5 px-2 align-top' },
-                  r.version
-                    ? h('span', { className: 'inline-flex items-center rounded-full bg-[#E9EFFD] px-2 py-0.5 text-[11px] font-bold text-[#0022AB] tabular-nums' }, r.version)
-                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                  h(window.KorinSelect, {
+                    value: r.version,
+                    placeholder: '—',
+                    options: versionSelectOptions,
+                    onChange: function (val) { onUpdateItem(r.id, { version: val || '' }); },
+                    menuMinWidth: 132,
+                    title: r.version || tr('No version', '未关联版本'),
+                    className: 'h-[23px] max-w-full rounded-full border-0 px-2 text-[11px] font-bold outline-none cursor-pointer tabular-nums',
+                    style: r.version
+                      ? { backgroundColor: '#E9EFFD', color: '#0022AB' }
+                      : { backgroundColor: '#F1F5F9', color: '#94A3B8' }
+                  })
                 ),
 
                 // Inline System Select（归属系统：IChain / Biz / Tech）
@@ -861,17 +1057,11 @@
 
                 // Product Modules
                 h('td', { className: 'py-2.5 px-2 align-top' },
-                  r.modules.length > 0
-                    ? h('div', { className: 'flex flex-wrap gap-1' },
-                        r.modules.map(function (mod) {
-                          return h('span', {
-                            key: mod,
-                            title: mod,
-                            className: 'inline-block max-w-[155px] truncate rounded-[6px] border border-[#DCE5F5] bg-[#F4F7FC] px-1.5 py-0.5 text-[10.5px] font-medium text-[#334155]'
-                          }, shortModuleLabel(mod));
-                        })
-                      )
-                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                  h(ModuleMultiSelect, {
+                    value: r.modules,
+                    options: getRowModuleOptions(r),
+                    onChange: function (nextModules) { onUpdateItem(r.id, { modules: nextModules }); }
+                  })
                 ),
 
                 // Submitted / Created Date
@@ -886,16 +1076,26 @@
 
                 // UAT Date
                 h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
-                  r.acceptanceDate
-                    ? h('span', { className: 'text-[11px] text-[#334155] tabular-nums' }, r.acceptanceDate)
-                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                  h(window.KorinDateInput, {
+                    value: r.acceptanceDate,
+                    onChange: function (val) { onUpdateItem(r.id, { acceptance_date: val || '' }); },
+                    placeholder: '—',
+                    className: 'h-[24px] w-[100px] rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
+                    valueClassName: 'font-medium text-[#334155] tabular-nums',
+                    placeholderClassName: 'font-normal text-[#94A3B8]'
+                  })
                 ),
 
                   // Release Date
                   h('td', { className: 'py-2.5 pl-2 pr-3 align-top whitespace-nowrap' },
-                    r.releaseDate
-                      ? h('span', { className: 'text-[11px] font-medium text-[#0022AB] tabular-nums' }, r.releaseDate)
-                      : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                    h(window.KorinDateInput, {
+                      value: r.releaseDate,
+                      onChange: function (val) { onUpdateItem(r.id, { planned_launch_date: val || '' }); },
+                      placeholder: '—',
+                      className: 'h-[24px] w-[100px] rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
+                      valueClassName: 'font-medium text-[#0022AB] tabular-nums',
+                      placeholderClassName: 'font-normal text-[#94A3B8]'
+                    })
                   )
                 );
               });
@@ -1481,5 +1681,5 @@
   }
 
   window.DemandTableView = DemandTableView;
-  window.KorinDemandTable = { buildMilestoneMetaMap: buildMilestoneMetaMap, resolveMilestoneGroupMeta: resolveMilestoneGroupMeta };
+  window.KorinDemandTable = { buildMilestoneMetaMap: buildMilestoneMetaMap, resolveMilestoneGroupMeta: resolveMilestoneGroupMeta, summarizeModules: summarizeModules };
 })();
