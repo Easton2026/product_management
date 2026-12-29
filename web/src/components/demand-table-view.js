@@ -316,7 +316,7 @@
         className: 'inline-flex max-w-full items-center justify-between gap-1 rounded-[7px] border border-[#DCE5F5] bg-[#F4F7FC] px-2 py-0.5 text-left text-[10.5px] font-medium text-[#334155] outline-none cursor-pointer hover:border-[#0022AB]/35'
       },
         summary.first
-          ? h('span', { className: 'max-w-[105px] truncate' }, shortModuleLabel(summary.first))
+          ? h('span', { className: 'max-w-[66px] truncate' }, shortModuleLabel(summary.first))
           : h('span', { className: 'text-[#94A3B8]' }, '—'),
         summary.extra > 0 && h('span', {
           title: tr(summary.extra + ' more module(s)', '其余 ' + summary.extra + ' 个模块：' + summary.title),
@@ -851,10 +851,10 @@
               h('th', { className: 'w-[60px] py-2.5 px-2 text-center' }, tr('Priority', '优先级')),
               h('th', { className: 'w-[106px] py-2.5 px-2' }, tr('Version', '版本')),
               h('th', { className: 'w-[86px] py-2.5 px-2 whitespace-nowrap' }, tr('System', '系统')),
-              h('th', { className: 'min-w-[166px] py-2.5 px-2' }, tr('Module', '模块')),
-              h('th', { className: 'w-[108px] py-2.5 px-2 whitespace-nowrap' }, tr('Submitted', '提出时间')),
+              h('th', { className: 'w-[132px] min-w-[132px] py-2.5 px-2' }, tr('Module', '模块')),
               h('th', { className: 'w-[120px] py-2.5 px-2 whitespace-nowrap' }, tr('UAT Date', '验收时间')),
-              h('th', { className: 'w-[120px] py-2.5 pl-2 pr-3 whitespace-nowrap' }, tr('Release Date', '上线时间'))
+              h('th', { className: 'w-[120px] py-2.5 pl-2 pr-3 whitespace-nowrap' }, tr('Release Date', '上线时间')),
+              h('th', { className: 'w-[108px] py-2.5 px-2 whitespace-nowrap' }, tr('Submitted', '提出时间'))
             )
           ),
           h('tbody', { className: 'divide-y divide-[#EEF2F8] text-[12px]' },
@@ -1064,16 +1064,6 @@
                   })
                 ),
 
-                // Submitted / Created Date
-                h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
-                  r.meta && r.meta.created
-                    ? h('span', {
-                        title: r.meta.inferred ? tr('Derived from sub-spec ID', '根据子需求编号推算') : r.meta.created,
-                        className: 'text-[11px] text-[#64748B] tabular-nums'
-                      }, (r.meta.inferred ? '≈ ' : '') + r.meta.created)
-                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
-                ),
-
                 // UAT Date
                 h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
                   h(window.KorinDateInput, {
@@ -1086,17 +1076,27 @@
                   })
                 ),
 
-                  // Release Date
-                  h('td', { className: 'py-2.5 pl-2 pr-3 align-top whitespace-nowrap' },
-                    h(window.KorinDateInput, {
-                      value: r.releaseDate,
-                      onChange: function (val) { onUpdateItem(r.id, { planned_launch_date: val || '' }); },
-                      placeholder: '—',
-                      className: 'h-[24px] w-[100px] rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
-                      valueClassName: 'font-medium text-[#0022AB] tabular-nums',
-                      placeholderClassName: 'font-normal text-[#94A3B8]'
-                    })
-                  )
+                // Release Date
+                h('td', { className: 'py-2.5 pl-2 pr-3 align-top whitespace-nowrap' },
+                  h(window.KorinDateInput, {
+                    value: r.releaseDate,
+                    onChange: function (val) { onUpdateItem(r.id, { planned_launch_date: val || '' }); },
+                    placeholder: '—',
+                    className: 'h-[24px] w-[100px] rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
+                    valueClassName: 'font-medium text-[#0022AB] tabular-nums',
+                    placeholderClassName: 'font-normal text-[#94A3B8]'
+                  })
+                ),
+
+                // Submitted / Created Date (last column)
+                h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
+                  r.meta && r.meta.created
+                    ? h('span', {
+                        title: r.meta.inferred ? tr('Derived from sub-spec ID', '根据子需求编号推算') : r.meta.created,
+                        className: 'text-[11px] text-[#64748B] tabular-nums'
+                      }, (r.meta.inferred ? '≈ ' : '') + r.meta.created)
+                    : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
+                )
                 );
               });
             })()
