@@ -87,6 +87,36 @@
     return m ? (m[2] + '-' + m[3]) : String(isoDate || '');
   }
 
+  // Product list default order: versioned demands first (newest version record
+  // first), then fall back to updated time / id timestamp / title. Unversioned
+  // demands remain after all versioned demands.
+  function compareDemandRows(a, b) {
+    var aHasVer = a && a.version ? 0 : 1;
+    var bHasVer = b && b.version ? 0 : 1;
+    if (aHasVer !== bHasVer) return aHasVer - bHasVer;
+    if (aHasVer === 0) {
+      var aVersionTs = Date.parse(String(a.versionCreatedAt || ''));
+      var bVersionTs = Date.parse(String(b.versionCreatedAt || ''));
+      if (!Number.isFinite(aVersionTs)) aVersionTs = 0;
+      if (!Number.isFinite(bVersionTs)) bVersionTs = 0;
+      if (aVersionTs !== bVersionTs) return bVersionTs - aVersionTs;
+      var aVersionIdTs = Number(a.versionIdTs) || 0;
+      var bVersionIdTs = Number(b.versionIdTs) || 0;
+      if (aVersionIdTs !== bVersionIdTs) return bVersionIdTs - aVersionIdTs;
+    }
+    var aUpdatedAt = a && a.updatedAt ? String(a.updatedAt) : '';
+    var bUpdatedAt = b && b.updatedAt ? String(b.updatedAt) : '';
+    if (aUpdatedAt !== bUpdatedAt) {
+      if (!aUpdatedAt) return 1;
+      if (!bUpdatedAt) return -1;
+      return bUpdatedAt.localeCompare(aUpdatedAt);
+    }
+    var aIdTs = Number(a && a.idTs) || 0;
+    var bIdTs = Number(b && b.idTs) || 0;
+    if (aIdTs !== bIdTs) return bIdTs - aIdTs;
+    return String(a && a.title || '').localeCompare(String(b && b.title || ''));
+  }
+
   function downloadBase64File(file) {
     var binary = atob(file.base64 || '');
     var bytes = new Uint8Array(binary.length);
@@ -545,6 +575,13 @@
             rawStatus: rawStatus,
             priority: priority,
             version: version,
+            versionCreatedAt: String(
+              (linkedVer && (linkedVer.created_at || linkedVer.createdAt || (linkedVer.fields && (linkedVer.fields.created_at || linkedVer.fields.createdAt)))) || ''
+            ).trim(),
+            versionIdTs: (function () {
+              var m = String(linkedVer && linkedVer.id || '').match(/(\d{10,13})/);
+              return m ? Number(m[1]) : 0;
+            })(),
             system: String(it.tags || '业务中台'),
             systemShort: getSystemMeta(String(it.tags || '业务中台')).label,
             modules: modules,
@@ -667,18 +704,7 @@
           if (hay.indexOf(kw) < 0) return false;
         }
         return true;
-      }).sort(function (a, b) {
-        var aHasVer = a.version ? 0 : 1;
-        var bHasVer = b.version ? 0 : 1;
-        if (aHasVer !== bHasVer) return aHasVer - bHasVer;
-        if (a.updatedAt !== b.updatedAt) {
-          if (!a.updatedAt) return 1;
-          if (!b.updatedAt) return -1;
-          return b.updatedAt.localeCompare(a.updatedAt);
-        }
-        if (a.idTs !== b.idTs) return b.idTs - a.idTs;
-        return a.title.localeCompare(b.title);
-      });
+      }).sort(compareDemandRows);
     }, [demandRows, subView, filterVersion, filterMilestone, filterQuarter, filterStatus, filterBusinessSide, onlyBlockers, query]);
 
     // KPI counts
@@ -1716,5 +1742,5 @@
   }
 
   window.DemandTableView = DemandTableView;
-  window.KorinDemandTable = { buildMilestoneMetaMap: buildMilestoneMetaMap, resolveMilestoneGroupMeta: resolveMilestoneGroupMeta, summarizeModules: summarizeModules, formatMonthDay: formatMonthDay };
+  window.KorinDemandTable = { buildMilestoneMetaMap: buildMilestoneMetaMap, resolveMilestoneGroupMeta: resolveMilestoneGroupMeta, summarizeModules: summarizeModules, formatMonthDay: formatMonthDay, compareDemandRows: compareDemandRows };
 })();
