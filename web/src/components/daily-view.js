@@ -1044,6 +1044,15 @@
                 )
           )
       ),
+      window.KorinWorkCalendar && h(window.KorinWorkCalendar.WorkCalendar, {
+        tasks: tasks,
+        items: items,
+        versionRecords: versionRecords,
+        todayStr: todayStr,
+        loadingTasks: loadingTasks,
+        onOpenTask: openTaskModal,
+        onOpenItem: openSpecModal
+      }),
       renderInPlaceModals()
     );
   }
