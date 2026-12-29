@@ -1,6 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
+const { flattenTeamMilestones, findTeamMilestone } = require('./team-milestone-match.js')
 
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }) }
 const clean = value => String(value ?? '').trim()
@@ -528,8 +529,29 @@ function createWorkspace(dir, pz, tasks, progressStore) {
       // Edit only what KD owns. PlanZeal's derived scores and quadrant are left alone.
       // A local parent with sub-tasks mirrors its sub-tasks as pz checklist steps.
       // Children were gathered before creating so remote state is never half-bound.
+      let teamMilestoneId = clean(t.teamMilestoneId)
+      if (!teamMilestoneId && typeof pz.listTeamMilestones === 'function') {
+        // New tasks (and older tasks with no stored team milestone) get the most
+        // suitable supervisor milestone from their content. A failed lookup or
+        // no match must never clear a team milestone already set in PlanZeal.
+        try {
+          const teamMilestones = flattenTeamMilestones(unwrap(await pz.listTeamMilestones()))
+          const matched = findTeamMilestone({
+            ...t,
+            steps: [
+              ...(Array.isArray(t.steps) ? t.steps : []),
+              ...children.map(child => ({ title: child.title, description: child.description })),
+            ],
+          }, teamMilestones)
+          if (matched?.id) {
+            teamMilestoneId = clean(matched.id)
+            tasks.patch(id, { teamMilestoneId })
+          }
+        } catch (err) { /* best-effort; keep task sync working without the lookup */ }
+      }
       const patch = { id: remoteId, title: t.title, description: t.description || '', deadline: t.deadline || '',
-        tags: t.tags || [], stakeholders: t.stakeholders || [], okr, milestone, teamMilestone: t.teamMilestoneId || '' }
+        tags: t.tags || [], stakeholders: t.stakeholders || [], okr, milestone }
+      if (teamMilestoneId) patch.teamMilestone = teamMilestoneId
       const localSteps = Array.isArray(t.steps) ? t.steps.filter(s => s && String(s.title || s.text || '').trim()) : []
       const hasChecklist = localSteps.length > 0 || children.length > 0
       if (hasChecklist && typeof pz.stepAction === 'function') {

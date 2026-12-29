@@ -380,3 +380,43 @@ test('P2 sync: fresh pz task created by pz task add clears AI steps then writes 
   assert.deepEqual(steps.map(s=>s.title),['KD 子任务'])
   assert.ok(tasks.list().find(x=>x.id===c.id).pzStepId)
 })
+
+test('P3 sync: a newly created pz task gets a supervisor milestone matched from task content', async t => {
+  const {tasks}=setup(t,{})
+  let edited=null
+  const ws=createWorkspace(tasks.filePath.replace(/local-tasks\.json$/, ''),{
+    listTeamMilestones:async()=>({ok:true,data:{okrs:[
+      {okrId:'o1',okrName:'核心产品线规划与 AI-Native 重构',milestones:[
+        {id:'tm-other',title:'【一横·JusBuddy】完成 JusLink CLI 能力开放'}
+      ]},
+      {okrId:'o1',okrName:'核心产品线规划与 AI-Native 重构',milestones:[
+        {id:'tm-control',title:'【三纵·物流控制塔】完成美墨控制塔项目上线；发布中墨走廊晴雨表；实现历史业务单据追踪覆盖率≥80%，完成 3 家船司、5 家货代数据自主采集'}
+      ]}
+    ]}}),
+    addTask:async()=>({ok:true,data:{created:1,tasks:[{id:'pz_new',title:'天眼货代追踪 v1.12.0 上线'}]}}),
+    editTask:async patch=>{edited=patch;return {ok:true}},
+    toggleDone:async()=>({ok:true}),
+  },tasks)
+  const parent=tasks.add({text:'天眼货代追踪 v1.12.0 上线'}).data
+  tasks.patch(parent.id,{okrName:'核心物流数据资产与应用建设'})
+  await ws.push(parent.id)
+  assert.equal(edited.teamMilestone,'tm-control')
+  assert.equal(tasks.list().find(x=>x.id===parent.id).teamMilestoneId,'tm-control')
+})
+
+test('P3 sync: an unmatched task does not send teamMilestone, so an existing PZ supervisor milestone is preserved', async t => {
+  const {tasks}=setup(t,{})
+  let edited=null
+  const ws=createWorkspace(tasks.filePath.replace(/local-tasks\.json$/, ''),{
+    listTeamMilestones:async()=>({ok:true,data:{okrs:[{okrId:'o1',okrName:'核心产品线规划与 AI-Native 重构',milestones:[
+      {id:'tm-control',title:'【三纵·物流控制塔】完成美墨控制塔项目上线；发布中墨走廊晴雨表'}
+    ]}]}}),
+    addTask:async()=>({ok:true,data:{created:1,tasks:[{id:'pz_new',title:'资质合规（产品）：ISO 27701 认证'}]}}),
+    editTask:async patch=>{edited=patch;return {ok:true}},
+    toggleDone:async()=>({ok:true}),
+  },tasks)
+  const parent=tasks.add({text:'资质合规（产品）：ISO 27701 认证'}).data
+  await ws.push(parent.id)
+  assert.equal(Object.prototype.hasOwnProperty.call(edited,'teamMilestone'),false)
+  assert.equal(tasks.list().find(x=>x.id===parent.id).teamMilestoneId || '', '')
+})
