@@ -1155,7 +1155,7 @@
                     ? h('span', {
                         title: r.meta.inferred ? tr('Derived from sub-spec ID', '根据子需求编号推算') : r.meta.created,
                         className: 'text-[11px] text-[#64748B] tabular-nums'
-                      }, (r.meta.inferred ? '≈ ' : '') + r.meta.created)
+                      }, (r.meta.inferred ? '≈ ' : '') + formatMonthDay(r.meta.created))
                     : h('span', { className: 'text-[11px] text-[#94A3B8]' }, '—')
                 )
                 );

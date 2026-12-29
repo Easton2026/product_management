@@ -38,6 +38,7 @@ test('module summary shows the first module and counts the remaining modules as 
 test('schedule dates display month and day only', () => {
   assert.equal(formatMonthDay('2027-01-09'), '01-09')
   assert.equal(formatMonthDay('2026-12-31'), '12-31')
+  assert.equal(formatMonthDay('2026-12-26 17:27'), '12-26')
   assert.equal(formatMonthDay(''), '')
 })
 
