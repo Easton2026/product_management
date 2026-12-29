@@ -82,6 +82,11 @@
     return { dateText: y + '年' + mo + '月' + d + '日', weekdayText: days[dt.getUTCDay()] || '' };
   }
 
+  function formatMonthDay(isoDate) {
+    var m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? (m[2] + '-' + m[3]) : String(isoDate || '');
+  }
+
   function downloadBase64File(file) {
     var binary = atob(file.base64 || '');
     var bytes = new Uint8Array(binary.length);
@@ -835,7 +840,7 @@
       }
 
       return h('div', { className: 'overflow-x-auto rounded-[14px] border border-[#DFE6F3] bg-white shadow-[0_3px_14px_rgba(0,34,171,0.04)]' },
-        h('table', { className: 'w-full min-w-[1210px] border-collapse text-left' },
+        h('table', { className: 'w-full min-w-[1280px] border-collapse text-left' },
           h('thead', null,
             h('tr', { className: 'border-b border-[#DFE6F3] bg-[#F6F8FC] text-[11px] font-semibold text-[#475569]' },
               h('th', { className: 'w-[34px] py-2.5 pl-3 pr-1 text-center' },
@@ -852,8 +857,10 @@
               h('th', { className: 'w-[106px] py-2.5 px-2' }, tr('Version', '版本')),
               h('th', { className: 'w-[86px] py-2.5 px-2 whitespace-nowrap' }, tr('System', '系统')),
               h('th', { className: 'w-[132px] min-w-[132px] py-2.5 px-2' }, tr('Module', '模块')),
-              h('th', { className: 'w-[120px] py-2.5 px-2 whitespace-nowrap' }, tr('UAT Date', '验收时间')),
-              h('th', { className: 'w-[120px] py-2.5 pl-2 pr-3 whitespace-nowrap' }, tr('Release Date', '上线时间')),
+              h('th', { className: 'w-[104px] py-2.5 px-2 whitespace-nowrap' }, tr('Dev Date', '开发时间')),
+              h('th', { className: 'w-[104px] py-2.5 px-2 whitespace-nowrap' }, tr('Test Date', '测试时间')),
+              h('th', { className: 'w-[104px] py-2.5 px-2 whitespace-nowrap' }, tr('UAT Date', '验收时间')),
+              h('th', { className: 'w-[104px] py-2.5 pl-2 pr-3 whitespace-nowrap' }, tr('Release Date', '上线时间')),
               h('th', { className: 'w-[108px] py-2.5 px-2 whitespace-nowrap' }, tr('Submitted', '提出时间'))
             )
           ),
@@ -1064,13 +1071,40 @@
                   })
                 ),
 
+                // Dev Date
+                h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
+                  h(window.KorinDateInput, {
+                    value: r.devDate,
+                    onChange: function (val) { onUpdateItem(r.id, { dev_date: val || '' }); },
+                    placeholder: '—',
+                    formatValue: formatMonthDay,
+                    className: 'h-[24px] w-full rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
+                    valueClassName: 'font-medium text-[#334155] tabular-nums',
+                    placeholderClassName: 'font-normal text-[#94A3B8]'
+                  })
+                ),
+
+                // Test Date
+                h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
+                  h(window.KorinDateInput, {
+                    value: r.sitDate,
+                    onChange: function (val) { onUpdateItem(r.id, { sit_date: val || '' }); },
+                    placeholder: '—',
+                    formatValue: formatMonthDay,
+                    className: 'h-[24px] w-full rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
+                    valueClassName: 'font-medium text-[#334155] tabular-nums',
+                    placeholderClassName: 'font-normal text-[#94A3B8]'
+                  })
+                ),
+
                 // UAT Date
                 h('td', { className: 'py-2.5 px-2 align-top whitespace-nowrap' },
                   h(window.KorinDateInput, {
                     value: r.acceptanceDate,
                     onChange: function (val) { onUpdateItem(r.id, { acceptance_date: val || '' }); },
                     placeholder: '—',
-                    className: 'h-[24px] w-[100px] rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
+                    formatValue: formatMonthDay,
+                    className: 'h-[24px] w-full rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
                     valueClassName: 'font-medium text-[#334155] tabular-nums',
                     placeholderClassName: 'font-normal text-[#94A3B8]'
                   })
@@ -1082,7 +1116,8 @@
                     value: r.releaseDate,
                     onChange: function (val) { onUpdateItem(r.id, { planned_launch_date: val || '' }); },
                     placeholder: '—',
-                    className: 'h-[24px] w-[100px] rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
+                    formatValue: formatMonthDay,
+                    className: 'h-[24px] w-full rounded-[7px] border border-[#E2E8F0] bg-white px-2 text-[10.5px]',
                     valueClassName: 'font-medium text-[#0022AB] tabular-nums',
                     placeholderClassName: 'font-normal text-[#94A3B8]'
                   })
@@ -1681,5 +1716,5 @@
   }
 
   window.DemandTableView = DemandTableView;
-  window.KorinDemandTable = { buildMilestoneMetaMap: buildMilestoneMetaMap, resolveMilestoneGroupMeta: resolveMilestoneGroupMeta, summarizeModules: summarizeModules };
+  window.KorinDemandTable = { buildMilestoneMetaMap: buildMilestoneMetaMap, resolveMilestoneGroupMeta: resolveMilestoneGroupMeta, summarizeModules: summarizeModules, formatMonthDay: formatMonthDay };
 })();

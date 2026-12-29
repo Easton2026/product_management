@@ -30,6 +30,7 @@
   function KorinDateInput(props) {
     var rawVal = String(props.value || '').trim().slice(0, 10);
     var hasValue = /^\d{4}-\d{2}-\d{2}$/.test(rawVal);
+    var shownValue = hasValue && typeof props.formatValue === 'function' ? String(props.formatValue(rawVal)) : rawVal;
     var onChange = props.onChange || function () {};
     var placeholder = props.placeholder || 'Select date';
     var className = props.className || 'h-[34px] w-full rounded-[10px] border border-[#D4DFEE] bg-white px-2.5 text-[12px]';
@@ -58,7 +59,7 @@
     },
       h('span', {
         className: 'truncate tabular-nums pointer-events-none ' + (hasValue ? valueClassName : placeholderClassName)
-      }, hasValue ? rawVal : placeholder),
+      }, hasValue ? shownValue : placeholder),
 
       h('div', { className: 'flex shrink-0 items-center' },
         hasValue && clearable && h('button', {
