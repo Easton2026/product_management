@@ -274,6 +274,7 @@
     var useState = React.useState;
     var useMemo = React.useMemo;
     var useEffect = React.useEffect;
+    var useRef = React.useRef;
     var todayStr = validDateKey(props.todayStr) || formatDateKey(new Date());
     var tasks = Array.isArray(props.tasks) ? props.tasks : [];
     var items = Array.isArray(props.items) ? props.items : [];
@@ -284,6 +285,11 @@
     var selectedDay = _selectedDay[0], setSelectedDay = _selectedDay[1];
     var _undatedOpen = useState(false);
     var undatedOpen = _undatedOpen[0], setUndatedOpen = _undatedOpen[1];
+    var _dragOverKey = useState('');
+    var dragOverKey = _dragOverKey[0], setDragOverKey = _dragOverKey[1];
+    var _draggedId = useState('');
+    var draggedId = _draggedId[0], setDraggedId = _draggedId[1];
+    var draggedRef = useRef(null);
     var data = useMemo(function () {
       return buildCalendarData(tasks, items, versionRecords, todayStr);
     }, [tasks, items, versionRecords, todayStr]);
@@ -325,14 +331,55 @@
       return (event.nodes || []).map(nodeLabel).join(' + ');
     }
 
+    function handleDragStart(reactEvent, event) {
+      draggedRef.current = event;
+      setDraggedId(event.id);
+      if (reactEvent.dataTransfer) {
+        reactEvent.dataTransfer.effectAllowed = 'move';
+        try { reactEvent.dataTransfer.setData('text/plain', event.id); } catch (_error) {}
+      }
+    }
+
+    function handleDragEnd() {
+      draggedRef.current = null;
+      setDraggedId('');
+      setDragOverKey('');
+    }
+
+    function handleDrop(dateKey, reactEvent) {
+      reactEvent.preventDefault();
+      reactEvent.stopPropagation();
+      setDragOverKey('');
+      var dragged = draggedRef.current;
+      draggedRef.current = null;
+      setDraggedId('');
+      if (!dragged || dragged.date === dateKey) return;
+      var promise;
+      try {
+        if (dragged.type === 'task') {
+          promise = props.onMoveTask ? props.onMoveTask(dragged.task, dateKey) : null;
+        } else {
+          promise = props.onMoveDemandNode ? props.onMoveDemandNode(dragged.item, dragged.nodes, dateKey) : null;
+        }
+      } catch (error) {
+        promise = Promise.reject(error);
+      }
+      if (promise && typeof promise.catch === 'function') promise.catch(function () {});
+    }
+
     function renderEventChip(event) {
       if (event.type === 'task') {
         var task = event.task || {};
         return h('button', {
           key: event.id,
           type: 'button',
-          className: 'wcal-event wcal-event-task' + (event.overdue ? ' is-overdue' : ''),
+          'data-event-id': event.id,
+          'data-event-type': 'task',
+          className: 'wcal-event wcal-event-task' + (event.overdue ? ' is-overdue' : '') + (draggedId === event.id ? ' is-dragging' : ''),
           title: (event.parentTitle ? event.parentTitle + ' / ' : '') + String(task.title || '未命名任务'),
+          draggable: true,
+          onDragStart: function (reactEvent) { handleDragStart(reactEvent, event); },
+          onDragEnd: handleDragEnd,
           onClick: function () { openTaskFromCalendar(task); }
         },
           h('span', { className: 'wcal-event-dot' }),
@@ -342,8 +389,13 @@
       return h('button', {
         key: event.id,
         type: 'button',
-        className: 'wcal-event wcal-event-demand',
+        'data-event-id': event.id,
+        'data-event-type': 'demand',
+        className: 'wcal-event wcal-event-demand' + (draggedId === event.id ? ' is-dragging' : ''),
         title: demandNodeText(event) + ' · ' + String(event.title || ''),
+        draggable: true,
+        onDragStart: function (reactEvent) { handleDragStart(reactEvent, event); },
+        onDragEnd: handleDragEnd,
         onClick: function () { openItemFromCalendar(event.item); }
       },
         h('span', { className: 'wcal-event-dot' }),
@@ -397,8 +449,23 @@
           var more = events.length - visible.length;
           var className = 'wcal-cell' +
             (cell.key === todayStr ? ' is-today' : '') +
-            (cell.weekend ? ' is-weekend' : '');
-          return h('div', { key: cell.key, className: className },
+            (cell.weekend ? ' is-weekend' : '') +
+            (cell.key === dragOverKey ? ' is-dragover' : '');
+          return h('div', {
+            key: cell.key,
+            className: className,
+            'data-date': cell.key,
+            onDragOver: function (reactEvent) {
+              reactEvent.preventDefault();
+              if (reactEvent.dataTransfer) reactEvent.dataTransfer.dropEffect = 'move';
+              setDragOverKey(function (prev) { return prev === cell.key ? prev : cell.key; });
+            },
+            onDragLeave: function (reactEvent) {
+              if (reactEvent.currentTarget && reactEvent.relatedTarget && reactEvent.currentTarget.contains(reactEvent.relatedTarget)) return;
+              setDragOverKey(function (prev) { return prev === cell.key ? '' : prev; });
+            },
+            onDrop: function (reactEvent) { handleDrop(cell.key, reactEvent); }
+          },
             h('div', { className: 'wcal-cell-head' },
               h('button', {
                 type: 'button',
@@ -476,7 +543,7 @@
       h('div', { className: 'wcal-legend' },
         h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-task' }), tr('Tasks', '任务')),
         h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-demand' }), tr('Demand nodes', '需求节点')),
-        h('span', { className: 'wcal-legend-note' }, tr('Up to 3 items per day · click +N to see all', '每天最多显示 3 条，点击 +N 看当天全部')),
+        h('span', { className: 'wcal-legend-note' }, tr('Up to 3 items per day · click +N to see all · drag to reschedule', '每天最多显示 3 条，点击 +N 看当天全部 · 拖动可改期')),
         props.loadingTasks && h('span', { className: 'wcal-loading' }, tr('Loading tasks…', '任务读取中…'))
       ),
       h('div', { className: 'wcal-scroll' }, grid),

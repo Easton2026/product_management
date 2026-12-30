@@ -161,6 +161,7 @@
     var onOpenTasks = props.onOpenTasks || function () {};
     var onSaveItem = props.onSaveItem || null;
     var onDeleteItem = props.onDeleteItem || null;
+    var onUpdateDemand = props.onUpdateDemand || null;
     var onCreateSubSpec = props.onCreateSubSpec || null;
     var onReorderSubSpecs = props.onReorderSubSpecs || null;
     var versionSuggestions = props.versionSuggestions || [];
@@ -600,6 +601,61 @@
       setModalTask(null);
       setModalSpecId('');
       setModalVersionNo(clean);
+    };
+
+    var handleMoveTaskDeadline = function (task, dateKey) {
+      if (!task || !task.id || !dateKey) return Promise.reject(new Error('缺少任务或目标日期'));
+      if (!api) return Promise.reject(new Error('任务编辑服务不可用'));
+      setTasks(function (prev) {
+        return prev.map(function (t) {
+          return String(t.id) === String(task.id) ? Object.assign({}, t, { deadline: dateKey }) : t;
+        });
+      });
+      var request;
+      try {
+        if (isLocalTaskId(task.id)) {
+          if (!api.localTaskEdit) throw new Error('本地任务编辑服务不可用');
+          request = api.localTaskEdit({ id: task.id, deadline: dateKey });
+        } else {
+          if (!api.pzEditTask) throw new Error('PlanZeal 任务编辑服务不可用');
+          request = api.pzEditTask({ id: task.id, deadline: dateKey });
+        }
+      } catch (error) {
+        loadTasks(true);
+        showToast((error && error.message) || tr('Failed to update deadline', '更新截止日期失败'));
+        return Promise.reject(error);
+      }
+      return Promise.resolve(request).then(function () {
+        showToast(tr('Deadline updated', '截止日期已更新'));
+        loadTasks(true);
+      }).catch(function (error) {
+        loadTasks(true);
+        showToast((error && error.message) || tr('Failed to update deadline', '更新截止日期失败'));
+        throw error;
+      });
+    };
+
+    var handleMoveDemandNode = function (item, nodeKeys, dateKey) {
+      if (!item || !item.id || !Array.isArray(nodeKeys) || !nodeKeys.length || !dateKey) {
+        return Promise.reject(new Error('缺少需求节点或目标日期'));
+      }
+      if (!onUpdateDemand) return Promise.reject(new Error('需求日期编辑服务不可用'));
+      var patch = {};
+      nodeKeys.forEach(function (key) {
+        if (key === 'dev') patch.dev_date = dateKey;
+        else if (key === 'sit') patch.sit_date = dateKey;
+        else if (key === 'acceptance') patch.acceptance_date = dateKey;
+        else if (key === 'launch') patch.planned_launch_date = dateKey;
+      });
+      if (!Object.keys(patch).length) return Promise.resolve();
+      try {
+        onUpdateDemand(item.id, patch);
+        showToast(tr('Demand date updated', '需求节点日期已更新'));
+        return Promise.resolve();
+      } catch (error) {
+        showToast((error && error.message) || tr('Failed to update demand date', '更新需求节点日期失败'));
+        return Promise.reject(error);
+      }
     };
 
     useEffect(function () {
@@ -1051,7 +1107,9 @@
         todayStr: todayStr,
         loadingTasks: loadingTasks,
         onOpenTask: openTaskModal,
-        onOpenItem: openSpecModal
+        onOpenItem: openSpecModal,
+        onMoveTask: handleMoveTaskDeadline,
+        onMoveDemandNode: handleMoveDemandNode
       }),
       renderInPlaceModals()
     );
