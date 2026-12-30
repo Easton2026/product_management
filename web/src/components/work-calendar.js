@@ -290,14 +290,15 @@
     var _draggedId = useState('');
     var draggedId = _draggedId[0], setDraggedId = _draggedId[1];
     var draggedRef = useRef(null);
+    var calendarRef = useRef(null);
+    var wheelAccumRef = useRef(0);
+    var wheelLockRef = useRef(0);
     var data = useMemo(function () {
       return buildCalendarData(tasks, items, versionRecords, todayStr);
     }, [tasks, items, versionRecords, todayStr]);
     var cells = buildRangeCells(rangeStart, 4);
     var selectedEvents = selectedDay ? (data.eventsByDate[selectedDay] || []) : [];
-    var monthLabel = rangeTitle(rangeStart, cells.length ? cells[cells.length - 1].key : rangeStart);
     var weekdays = isZh() ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    var DAY_PREVIEW_LIMIT = 3;
 
     useEffect(function () {
       if (!selectedDay) return undefined;
@@ -305,6 +306,27 @@
       window.addEventListener('keydown', onKey);
       return function () { window.removeEventListener('keydown', onKey); };
     }, [selectedDay]);
+
+    useEffect(function () {
+      var node = calendarRef.current;
+      if (!node || !node.addEventListener) return undefined;
+      var onWheel = function (event) {
+        if (event.ctrlKey) return;
+        var rawDelta = Number(event.deltaY) || 0;
+        var delta = rawDelta * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
+        if (!delta) return;
+        event.preventDefault();
+        wheelAccumRef.current += delta;
+        var now = Date.now();
+        if (Math.abs(wheelAccumRef.current) < 60 || now - wheelLockRef.current < 140) return;
+        var direction = wheelAccumRef.current > 0 ? 1 : -1;
+        wheelAccumRef.current = 0;
+        wheelLockRef.current = now;
+        shiftRange(direction);
+      };
+      node.addEventListener('wheel', onWheel, { passive: false });
+      return function () { node.removeEventListener('wheel', onWheel); };
+    }, []);
 
     function shiftRange(delta) {
       setRangeStart(function (prev) {
@@ -445,8 +467,6 @@
       h('div', { className: 'wcal-grid' },
         cells.map(function (cell) {
           var events = data.eventsByDate[cell.key] || [];
-          var visible = events.slice(0, DAY_PREVIEW_LIMIT);
-          var more = events.length - visible.length;
           var className = 'wcal-cell' +
             (cell.key === todayStr ? ' is-today' : '') +
             (cell.weekend ? ' is-weekend' : '') +
@@ -476,12 +496,7 @@
               }, cell.day),
               events.length > 0 && h('span', { className: 'wcal-daycount' }, events.length)
             ),
-            h('div', { className: 'wcal-events' }, visible.map(renderEventChip)),
-            more > 0 && h('button', {
-              type: 'button',
-              className: 'wcal-more',
-              onClick: function () { setSelectedDay(cell.key); }
-            }, '+' + more + ' ' + tr('more', '更多'))
+            h('div', { className: 'wcal-events' }, events.map(renderEventChip))
           );
         })
       )
@@ -527,23 +542,18 @@
       }
     }
 
-    var section = h('section', { className: 'wcal' },
+    var section = h('section', { className: 'wcal', ref: calendarRef },
       h('div', { className: 'wcal-head' },
         h('div', { className: 'wcal-heading' },
-          h('h2', { className: 'wcal-title' }, tr('Work calendar', '工作日历')),
-          h('p', { className: 'wcal-sub' }, tr('Task deadlines and demand nodes (dev / test / UAT / release)', '任务截止日期 · 需求节点（开发 / 测试 / 验收 / 上线）'))
+          h('h2', { className: 'wcal-title' }, tr('Work calendar', '工作日历'))
         ),
         h('div', { className: 'wcal-controls' },
-          h('button', { type: 'button', className: 'wcal-navbtn', 'aria-label': tr('Previous period', '上一周期'), onClick: function () { shiftRange(-4); } }, '‹'),
-          h('span', { className: 'wcal-month' }, monthLabel),
-          h('button', { type: 'button', className: 'wcal-navbtn', 'aria-label': tr('Next period', '下一周期'), onClick: function () { shiftRange(4); } }, '›'),
           h('button', { type: 'button', className: 'wcal-todaybtn', onClick: goToday }, tr('Today', '今天'))
         )
       ),
       h('div', { className: 'wcal-legend' },
         h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-task' }), tr('Tasks', '任务')),
         h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-demand' }), tr('Demand nodes', '需求节点')),
-        h('span', { className: 'wcal-legend-note' }, tr('Up to 3 items per day · click +N to see all · drag to reschedule', '每天最多显示 3 条，点击 +N 看当天全部 · 拖动可改期')),
         props.loadingTasks && h('span', { className: 'wcal-loading' }, tr('Loading tasks…', '任务读取中…'))
       ),
       h('div', { className: 'wcal-scroll' }, grid),
