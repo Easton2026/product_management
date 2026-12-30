@@ -227,7 +227,7 @@
 
   function buildRangeCells(startKey, weekCount) {
     var start = parseDateKey(startKey) || new Date();
-    var totalDays = Math.max(1, Number(weekCount) || 6) * 7;
+    var totalDays = Math.max(1, Number(weekCount) || 4) * 7;
     var cells = [];
     for (var i = 0; i < totalDays; i++) {
       var date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12, 0, 0);
@@ -293,7 +293,7 @@
     var data = useMemo(function () {
       return buildCalendarData(tasks, items, versionRecords, todayStr);
     }, [tasks, items, versionRecords, todayStr]);
-    var cells = buildRangeCells(rangeStart);
+    var cells = buildRangeCells(rangeStart, 4);
     var selectedEvents = selectedDay ? (data.eventsByDate[selectedDay] || []) : [];
     var monthLabel = rangeTitle(rangeStart, cells.length ? cells[cells.length - 1].key : rangeStart);
     var weekdays = isZh() ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
