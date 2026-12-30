@@ -143,7 +143,7 @@
   }
   function Tabs({tab, go, center, right}) {
     const sections = [
-      [['weekly',tr('Today','工作台')],['inbox',tr('Inbox','收集箱')]],
+      [['weekly',tr('Today','工作台')],['inbox',tr('Inbox','收集箱')],['calendar',tr('Work calendar','工作日历')]],
       [['wenyuan',tr('My tasks','我的任务')],['goals',tr('My goals','我的目标')],['align',tr('Align up','向上对齐')]],
       [['review',tr('Weekly report','工作周报')],['analysis',tr('Effort','投入分析')]]
     ]

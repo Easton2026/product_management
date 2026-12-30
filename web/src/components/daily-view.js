@@ -173,7 +173,7 @@
     const api=window.KorinWork.editorApi();
     const [meta,setMeta]=useState({okrs:[],milestones:[]});
     const [quickGoal,setQuickGoal]=useState({});
-    useEffect(()=>{if(!props.weekly)api.pzMeta().then(setMeta).catch(e=>showToast(e.message))},[]);
+    useEffect(()=>{if(!props.weekly && !props.calendarOnly)api.pzMeta().then(setMeta).catch(e=>showToast(e.message))},[]);
     var now = useMemo(function () { return new Date(); }, []);
     var todayStr = useMemo(function () { return formatDateKey(now); }, [now]);
     var weekInfo = useMemo(function () { return getIsoWeekInfo(now); }, [now]);
@@ -896,7 +896,27 @@
     };
 
     // ====================================================
-    // Mode 2: Embedded Weekly Report View (100% reuse)
+    // Mode 2: Standalone Work Calendar tab
+    // ====================================================
+    if (props.calendarOnly) {
+      return h('div', { className: 'kw kw-daily' },
+        window.KorinWorkCalendar && h(window.KorinWorkCalendar.WorkCalendar, {
+          tasks: tasks,
+          items: items,
+          versionRecords: versionRecords,
+          todayStr: todayStr,
+          loadingTasks: loadingTasks,
+          onOpenTask: openTaskModal,
+          onOpenItem: openSpecModal,
+          onMoveTask: handleMoveTaskDeadline,
+          onMoveDemandNode: handleMoveDemandNode
+        }),
+        renderInPlaceModals()
+      );
+    }
+
+    // ====================================================
+    // Mode 3: Embedded Weekly Report View (100% reuse)
     // ====================================================
     if (props.weekly && window.WeeklyReviewView) {
       return h('div', { className: 'w-full' },
@@ -1100,17 +1120,6 @@
                 )
           )
       ),
-      window.KorinWorkCalendar && h(window.KorinWorkCalendar.WorkCalendar, {
-        tasks: tasks,
-        items: items,
-        versionRecords: versionRecords,
-        todayStr: todayStr,
-        loadingTasks: loadingTasks,
-        onOpenTask: openTaskModal,
-        onOpenItem: openSpecModal,
-        onMoveTask: handleMoveTaskDeadline,
-        onMoveDemandNode: handleMoveDemandNode
-      }),
       renderInPlaceModals()
     );
   }
