@@ -711,10 +711,11 @@
     var stats = useMemo(function () {
       var total = demandRows.length;
       var activeCount = demandRows.filter(function (r) { return r.status === '研发中' || r.status === '测试中' || r.status === '验收中'; }).length;
+      var designCount = demandRows.filter(function (r) { return r.status === '设计中'; }).length;
       var releasedCount = demandRows.filter(function (r) { return r.status === '已上线'; }).length;
       var blockerCount = demandRows.filter(function (r) { return r.hasBlocker; }).length;
       var poolCount = demandRows.filter(function (r) { return !r.version; }).length;
-      return { total: total, activeCount: activeCount, releasedCount: releasedCount, blockerCount: blockerCount, poolCount: poolCount };
+      return { total: total, activeCount: activeCount, designCount: designCount, releasedCount: releasedCount, blockerCount: blockerCount, poolCount: poolCount };
     }, [demandRows]);
 
     function showToast(msg) {
@@ -1462,9 +1463,9 @@
       // 2. 4 张舒展呼吸感 KPI 卡（固定单行 4 列平铺）
       h('section', { className: 'grid grid-cols-2 gap-3.5 sm:grid-cols-4' },
         [
-          { label: tr('All Specs', '全部需求'), val: stats.total, note: tr(stats.poolCount + ' unscheduled', stats.poolCount + ' 项未排期'), accent: '#0F172A', active: !filterStatus && !onlyBlockers && subView === 'all', onClick: function () { setFilterStatus(''); setOnlyBlockers(false); setSubView('all'); } },
+          { label: tr('Unscheduled', '未排期'), val: stats.poolCount, note: tr('No version assigned', '未关联版本'), accent: '#0F172A', active: !filterStatus && !onlyBlockers && subView === 'pool', onClick: function () { setFilterStatus(''); setOnlyBlockers(false); setSubView('pool'); } },
+          { label: tr('In Design', '设计中'), val: stats.designCount, note: tr('Spec in design', '方案设计中'), accent: '#BE123C', active: filterStatus === '设计中' && !onlyBlockers, onClick: function () { setFilterStatus(filterStatus === '设计中' ? '' : '设计中'); setOnlyBlockers(false); setSubView('all'); } },
           { label: tr('In Dev / UAT', '研发与测试中'), val: stats.activeCount, note: tr('Track UAT dates', '关注验收节点'), accent: '#0022AB', active: filterStatus === '测试中', onClick: function () { setFilterStatus(filterStatus === '测试中' ? '' : '测试中'); setOnlyBlockers(false); } },
-          { label: tr('Released', '已上线'), val: stats.releasedCount, note: tr('Delivered', '已交付生产'), accent: '#147A56', active: filterStatus === '已上线', onClick: function () { setFilterStatus(filterStatus === '已上线' ? '' : '已上线'); setOnlyBlockers(false); } },
           { label: tr('Blockers', '存在卡点'), val: stats.blockerCount, note: tr('Has blocker note', '需重点协调'), accent: '#C2410C', active: onlyBlockers, onClick: function () { setOnlyBlockers(!onlyBlockers); setFilterStatus(''); } }
         ].map(function (kpi) {
           return h('button', {
