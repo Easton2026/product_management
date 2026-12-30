@@ -562,13 +562,9 @@
       h('div', { className: 'wcal-legend' },
         h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-task' }), tr('Tasks', '任务')),
         h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-demand' }), tr('Demand nodes', '需求节点')),
-        props.loadingTasks && h('span', { className: 'wcal-loading' }, tr('Loading tasks…', '任务读取中…'))
-      ),
-      h('div', { className: 'wcal-scroll' }, grid),
-      h('div', { className: 'wcal-undated' },
         h('button', {
           type: 'button',
-          className: 'wcal-undated-toggle',
+          className: 'wcal-undated-stat',
           'aria-expanded': undatedOpen,
           onClick: function () { setUndatedOpen(!undatedOpen); }
         },
@@ -576,26 +572,28 @@
           h('span', { className: 'wcal-undated-count' }, data.noDeadlineTasks.length),
           h('span', { className: 'wcal-caret' }, undatedOpen ? '▾' : '▸')
         ),
-        undatedOpen && h('div', { className: 'wcal-undated-list' },
-          data.noDeadlineTasks.length > 0
-            ? data.noDeadlineTasks.map(function (task) {
-                var label = task.parentTitle
-                  ? task.parentTitle + ' / ' + task.title
-                  : String(task.title || '未命名任务');
-                return h('button', {
-                  key: 'undated:' + task.id,
-                  type: 'button',
-                  className: 'wcal-undated-item',
-                  title: label,
-                  onClick: function () { openTaskFromCalendar(task); }
-                },
-                  h('span', { className: 'wcal-undated-dot' }),
-                  h('span', { className: 'wcal-undated-name' }, label)
-                );
-              })
-            : h('div', { className: 'wcal-empty' }, tr('All tasks have deadlines', '所有任务都已设置截止日期'))
-        )
-      )
+        props.loadingTasks && h('span', { className: 'wcal-loading' }, tr('Loading tasks…', '任务读取中…'))
+      ),
+      undatedOpen && h('div', { className: 'wcal-undated-list is-top' },
+        data.noDeadlineTasks.length > 0
+          ? data.noDeadlineTasks.map(function (task) {
+              var label = task.parentTitle
+                ? task.parentTitle + ' / ' + task.title
+                : String(task.title || '未命名任务');
+              return h('button', {
+                key: 'undated:' + task.id,
+                type: 'button',
+                className: 'wcal-undated-item',
+                title: label,
+                onClick: function () { openTaskFromCalendar(task); }
+              },
+                h('span', { className: 'wcal-undated-dot' }),
+                h('span', { className: 'wcal-undated-name' }, label)
+              );
+            })
+          : h('div', { className: 'wcal-empty' }, tr('All tasks have deadlines', '所有任务都已设置截止日期'))
+      ),
+      h('div', { className: 'wcal-scroll' }, grid)
     );
 
     return h(React.Fragment, null, section, modal);
