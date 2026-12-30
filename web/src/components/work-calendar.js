@@ -126,6 +126,12 @@
     return String(a.id || '').localeCompare(String(b.id || ''));
   }
 
+  function filterCalendarEvents(events, type) {
+    var list = Array.isArray(events) ? events : [];
+    if (!type) return list;
+    return list.filter(function (event) { return event && event.type === type; });
+  }
+
   function buildCalendarData(tasks, items, versionRecords, todayStr) {
     var today = validDateKey(todayStr) || formatDateKey(new Date());
     var list = (Array.isArray(tasks) ? tasks : []).filter(Boolean);
@@ -285,6 +291,8 @@
     var selectedDay = _selectedDay[0], setSelectedDay = _selectedDay[1];
     var _undatedOpen = useState(false);
     var undatedOpen = _undatedOpen[0], setUndatedOpen = _undatedOpen[1];
+    var _legendFilter = useState('');
+    var legendFilter = _legendFilter[0], setLegendFilter = _legendFilter[1];
     var _dragOverKey = useState('');
     var dragOverKey = _dragOverKey[0], setDragOverKey = _dragOverKey[1];
     var _draggedId = useState('');
@@ -297,7 +305,7 @@
       return buildCalendarData(tasks, items, versionRecords, todayStr);
     }, [tasks, items, versionRecords, todayStr]);
     var cells = buildRangeCells(rangeStart, 4);
-    var selectedEvents = selectedDay ? (data.eventsByDate[selectedDay] || []) : [];
+    var selectedEvents = selectedDay ? filterCalendarEvents(data.eventsByDate[selectedDay] || [], legendFilter) : [];
     var weekdays = isZh() ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     var DAY_PREVIEW_LIMIT = 3;
 
@@ -338,6 +346,10 @@
 
     function goToday() {
       setRangeStart(startOfWeekKey(todayStr));
+    }
+
+    function toggleLegendFilter(type) {
+      setLegendFilter(function (prev) { return prev === type ? '' : type; });
     }
 
     function openTaskFromCalendar(task) {
@@ -467,7 +479,7 @@
       ),
       h('div', { className: 'wcal-grid' },
         cells.map(function (cell) {
-          var events = data.eventsByDate[cell.key] || [];
+          var events = filterCalendarEvents(data.eventsByDate[cell.key] || [], legendFilter);
           var visible = events.slice(0, DAY_PREVIEW_LIMIT);
           var more = events.length - visible.length;
           var className = 'wcal-cell' +
@@ -541,7 +553,9 @@
           h('div', { className: 'wcal-modal-list' },
             selectedEvents.length > 0
               ? selectedEvents.map(renderModalItem)
-              : h('div', { className: 'wcal-empty' }, tr('No tasks or demand nodes on this day', '当天没有任务或需求节点'))
+              : h('div', { className: 'wcal-empty' }, legendFilter
+                ? tr('No matching items on this day', '当天没有符合筛选的记录')
+                : tr('No tasks or demand nodes on this day', '当天没有任务或需求节点'))
           )
         )
       );
@@ -552,8 +566,20 @@
 
     var section = h('section', { className: 'wcal', ref: calendarRef },
       h('div', { className: 'wcal-legend' },
-        h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-task' }), tr('Tasks', '任务')),
-        h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-demand' }), tr('Demand nodes', '需求节点')),
+        h('button', {
+          type: 'button',
+          className: 'wcal-legend-filter is-task',
+          'aria-pressed': legendFilter === 'task',
+          title: tr('Click to show tasks only; click again for all', '点击只看任务，再点一次恢复全部'),
+          onClick: function () { toggleLegendFilter('task'); }
+        }, h('i', { className: 'wcal-legend-dot is-task' }), tr('Tasks', '任务')),
+        h('button', {
+          type: 'button',
+          className: 'wcal-legend-filter is-demand',
+          'aria-pressed': legendFilter === 'demand',
+          title: tr('Click to show demand nodes only; click again for all', '点击只看需求节点，再点一次恢复全部'),
+          onClick: function () { toggleLegendFilter('demand'); }
+        }, h('i', { className: 'wcal-legend-dot is-demand' }), tr('Demand nodes', '需求节点')),
         h('button', {
           type: 'button',
           className: 'wcal-undated-stat',
@@ -600,6 +626,7 @@
     startOfWeekKey: startOfWeekKey,
     buildRangeCells: buildRangeCells,
     compareCalendarEvents: compareCalendarEvents,
+    filterCalendarEvents: filterCalendarEvents,
     validDateKey: validDateKey
   };
 })();

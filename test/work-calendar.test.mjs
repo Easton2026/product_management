@@ -12,6 +12,7 @@ const {
   startOfWeekKey,
   buildRangeCells,
   compareCalendarEvents,
+  filterCalendarEvents,
 } = window.KorinWorkCalendar
 
 const task = (id, extra = {}) => ({
@@ -125,4 +126,11 @@ test('default calendar range starts on the Monday of the week containing today a
   assert.equal(cells[0].date.getDay(), 1)
   assert.equal(cells[27].key, '2027-01-24')
   assert.ok(cells.some(c => c.key === '2026-12-30'))
+})
+
+test('legend filter shows only matching event type, and clears back to all events', () => {
+  const events = [{ id: 't1', type: 'task' }, { id: 'd1', type: 'demand' }, { id: 'd2', type: 'demand' }]
+  assert.deepEqual(Array.from(filterCalendarEvents(events, 'task'), e => e.id), ['t1'])
+  assert.deepEqual(Array.from(filterCalendarEvents(events, 'demand'), e => e.id), ['d1', 'd2'])
+  assert.deepEqual(Array.from(filterCalendarEvents(events, ''), e => e.id), ['t1', 'd1', 'd2'])
 })
