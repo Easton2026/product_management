@@ -299,6 +299,7 @@
     var cells = buildRangeCells(rangeStart, 4);
     var selectedEvents = selectedDay ? (data.eventsByDate[selectedDay] || []) : [];
     var weekdays = isZh() ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    var DAY_PREVIEW_LIMIT = 3;
 
     useEffect(function () {
       if (!selectedDay) return undefined;
@@ -467,6 +468,8 @@
       h('div', { className: 'wcal-grid' },
         cells.map(function (cell) {
           var events = data.eventsByDate[cell.key] || [];
+          var visible = events.slice(0, DAY_PREVIEW_LIMIT);
+          var more = events.length - visible.length;
           var className = 'wcal-cell' +
             (cell.key === todayStr ? ' is-today' : '') +
             (cell.weekend ? ' is-weekend' : '') +
@@ -496,7 +499,12 @@
               }, cell.day),
               events.length > 0 && h('span', { className: 'wcal-daycount' }, events.length)
             ),
-            h('div', { className: 'wcal-events' }, events.map(renderEventChip))
+            h('div', { className: 'wcal-events' }, visible.map(renderEventChip)),
+            more > 0 && h('button', {
+              type: 'button',
+              className: 'wcal-more',
+              onClick: function () { setSelectedDay(cell.key); }
+            }, '+' + more + ' ' + tr('more', '更多'))
           );
         })
       )
