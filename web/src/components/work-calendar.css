@@ -17,6 +17,7 @@
 .kw-daily .wcal-legend-dot.is-demand{background:#d97706}
 .kw-daily .wcal-legend-note{color:#94a3b8}
 .kw-daily .wcal-loading{color:#0022ab}
+.kw-daily .wcal-legend .wcal-todaybtn{margin-left:auto}
 .kw-daily .wcal-scroll{overflow-x:auto}
 .kw-daily .wcal-grid-wrap{min-width:760px}
 .kw-daily .wcal-weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:#f8fafc;border:1px solid #e8edf5;border-bottom:0;border-radius:12px 12px 0 0}

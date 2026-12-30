@@ -551,14 +551,6 @@
     }
 
     var section = h('section', { className: 'wcal', ref: calendarRef },
-      h('div', { className: 'wcal-head' },
-        h('div', { className: 'wcal-heading' },
-          h('h2', { className: 'wcal-title' }, tr('Work calendar', '工作日历'))
-        ),
-        h('div', { className: 'wcal-controls' },
-          h('button', { type: 'button', className: 'wcal-todaybtn', onClick: goToday }, tr('Today', '今天'))
-        )
-      ),
       h('div', { className: 'wcal-legend' },
         h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-task' }), tr('Tasks', '任务')),
         h('span', { className: 'wcal-legend-item' }, h('i', { className: 'wcal-legend-dot is-demand' }), tr('Demand nodes', '需求节点')),
@@ -572,7 +564,8 @@
           h('span', { className: 'wcal-undated-count' }, data.noDeadlineTasks.length),
           h('span', { className: 'wcal-caret' }, undatedOpen ? '▾' : '▸')
         ),
-        props.loadingTasks && h('span', { className: 'wcal-loading' }, tr('Loading tasks…', '任务读取中…'))
+        props.loadingTasks && h('span', { className: 'wcal-loading' }, tr('Loading tasks…', '任务读取中…')),
+        h('button', { type: 'button', className: 'wcal-todaybtn', onClick: goToday }, tr('Today', '今天'))
       ),
       undatedOpen && h('div', { className: 'wcal-undated-list is-top' },
         data.noDeadlineTasks.length > 0
