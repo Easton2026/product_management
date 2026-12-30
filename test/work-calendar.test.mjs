@@ -9,6 +9,8 @@ const {
   buildCalendarData,
   buildDemandEvents,
   buildMonthCells,
+  startOfWeekKey,
+  buildRangeCells,
   compareCalendarEvents,
 } = window.KorinWorkCalendar
 
@@ -111,4 +113,16 @@ test('month grid starts on Monday and covers 6 weeks', () => {
   assert.equal(cells[41].key, '2027-01-10')
   assert.equal(cells.find(c => c.key === '2026-12-29').inMonth, true)
   assert.equal(cells.find(c => c.key === '2026-11-30').inMonth, false)
+})
+
+test('default calendar range starts on the Monday of the week containing today', () => {
+  assert.equal(startOfWeekKey('2026-12-30'), '2026-12-28')
+  assert.equal(startOfWeekKey('2026-12-28'), '2026-12-28')
+  assert.equal(startOfWeekKey('2027-01-03'), '2026-12-28')
+  const cells = buildRangeCells(startOfWeekKey('2026-12-30'))
+  assert.equal(cells.length, 42)
+  assert.equal(cells[0].key, '2026-12-28')
+  assert.equal(cells[0].date.getDay(), 1)
+  assert.equal(cells[41].key, '2027-02-07')
+  assert.ok(cells.some(c => c.key === '2026-12-30'))
 })

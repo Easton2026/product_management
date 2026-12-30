@@ -219,6 +219,28 @@
     return cells;
   }
 
+  function startOfWeekKey(dateKey) {
+    var date = parseDateKey(dateKey) || new Date();
+    var mondayOffset = (date.getDay() + 6) % 7;
+    return formatDateKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() - mondayOffset, 12, 0, 0));
+  }
+
+  function buildRangeCells(startKey, weekCount) {
+    var start = parseDateKey(startKey) || new Date();
+    var totalDays = Math.max(1, Number(weekCount) || 6) * 7;
+    var cells = [];
+    for (var i = 0; i < totalDays; i++) {
+      var date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12, 0, 0);
+      cells.push({
+        key: formatDateKey(date),
+        date: date,
+        day: date.getDate(),
+        weekend: date.getDay() === 0 || date.getDay() === 6
+      });
+    }
+    return cells;
+  }
+
   function isZh() {
     return !window.KorinI18n || window.KorinI18n.isZh();
   }
@@ -233,6 +255,18 @@
     return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', weekday: 'short' });
   }
 
+  function rangeTitle(startKey, endKey) {
+    var start = parseDateKey(startKey);
+    var end = parseDateKey(endKey);
+    if (!start || !end) return '';
+    if (isZh()) {
+      return start.getFullYear() + '年' + (start.getMonth() + 1) + '月' + start.getDate() + '日 – ' +
+        end.getFullYear() + '年' + (end.getMonth() + 1) + '月' + end.getDate() + '日';
+    }
+    var fmt = function (date) { return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
+    return fmt(start) + ' – ' + fmt(end);
+  }
+
   function WorkCalendar(props) {
     var React = window.React;
     if (!React) return null;
@@ -244,9 +278,8 @@
     var tasks = Array.isArray(props.tasks) ? props.tasks : [];
     var items = Array.isArray(props.items) ? props.items : [];
     var versionRecords = Array.isArray(props.versionRecords) ? props.versionRecords : [];
-    var todayDate = parseDateKey(todayStr) || new Date();
-    var _monthState = useState(function () { return { year: todayDate.getFullYear(), month: todayDate.getMonth() }; });
-    var monthState = _monthState[0], setMonthState = _monthState[1];
+    var _rangeStart = useState(function () { return startOfWeekKey(todayStr); });
+    var rangeStart = _rangeStart[0], setRangeStart = _rangeStart[1];
     var _selectedDay = useState('');
     var selectedDay = _selectedDay[0], setSelectedDay = _selectedDay[1];
     var _undatedOpen = useState(false);
@@ -254,12 +287,9 @@
     var data = useMemo(function () {
       return buildCalendarData(tasks, items, versionRecords, todayStr);
     }, [tasks, items, versionRecords, todayStr]);
-    var year = monthState.year, month = monthState.month;
-    var cells = buildMonthCells(year, month);
+    var cells = buildRangeCells(rangeStart);
     var selectedEvents = selectedDay ? (data.eventsByDate[selectedDay] || []) : [];
-    var monthLabel = isZh()
-      ? year + '年' + (month + 1) + '月'
-      : new Date(year, month, 1, 12).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    var monthLabel = rangeTitle(rangeStart, cells.length ? cells[cells.length - 1].key : rangeStart);
     var weekdays = isZh() ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     var DAY_PREVIEW_LIMIT = 3;
 
@@ -270,16 +300,15 @@
       return function () { window.removeEventListener('keydown', onKey); };
     }, [selectedDay]);
 
-    function changeMonth(delta) {
-      setMonthState(function (prev) {
-        var next = new Date(prev.year, prev.month + delta, 1, 12, 0, 0);
-        return { year: next.getFullYear(), month: next.getMonth() };
+    function shiftRange(delta) {
+      setRangeStart(function (prev) {
+        var date = parseDateKey(prev) || new Date();
+        return formatDateKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() + delta * 7, 12, 0, 0));
       });
     }
 
     function goToday() {
-      var d = parseDateKey(todayStr) || new Date();
-      setMonthState({ year: d.getFullYear(), month: d.getMonth() });
+      setRangeStart(startOfWeekKey(todayStr));
     }
 
     function openTaskFromCalendar(task) {
@@ -367,7 +396,6 @@
           var visible = events.slice(0, DAY_PREVIEW_LIMIT);
           var more = events.length - visible.length;
           var className = 'wcal-cell' +
-            (cell.inMonth ? '' : ' is-outside') +
             (cell.key === todayStr ? ' is-today' : '') +
             (cell.weekend ? ' is-weekend' : '');
           return h('div', { key: cell.key, className: className },
@@ -439,9 +467,9 @@
           h('p', { className: 'wcal-sub' }, tr('Task deadlines and demand nodes (dev / test / UAT / release)', '任务截止日期 · 需求节点（开发 / 测试 / 验收 / 上线）'))
         ),
         h('div', { className: 'wcal-controls' },
-          h('button', { type: 'button', className: 'wcal-navbtn', 'aria-label': tr('Previous month', '上个月'), onClick: function () { changeMonth(-1); } }, '‹'),
+          h('button', { type: 'button', className: 'wcal-navbtn', 'aria-label': tr('Previous period', '上一周期'), onClick: function () { shiftRange(-4); } }, '‹'),
           h('span', { className: 'wcal-month' }, monthLabel),
-          h('button', { type: 'button', className: 'wcal-navbtn', 'aria-label': tr('Next month', '下个月'), onClick: function () { changeMonth(1); } }, '›'),
+          h('button', { type: 'button', className: 'wcal-navbtn', 'aria-label': tr('Next period', '下一周期'), onClick: function () { shiftRange(4); } }, '›'),
           h('button', { type: 'button', className: 'wcal-todaybtn', onClick: goToday }, tr('Today', '今天'))
         )
       ),
@@ -493,6 +521,8 @@
     buildCalendarData: buildCalendarData,
     buildDemandEvents: buildDemandEvents,
     buildMonthCells: buildMonthCells,
+    startOfWeekKey: startOfWeekKey,
+    buildRangeCells: buildRangeCells,
     compareCalendarEvents: compareCalendarEvents,
     validDateKey: validDateKey
   };
